@@ -29,7 +29,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@astratra/ai": "^1.8.0 || ^2.0.0"
+    "@astratra/ai": "workspace:^1.8.0 || ^2.0.0"
   },
   "devDependencies": {
     "mongoose": "^9.12.1",

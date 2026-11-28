@@ -36,11 +36,11 @@
     "access": "public"
   },
   "dependencies": {
-    "@astratra/core": "^1.0.0",
-    "@astratra/mcp": "^1.0.0"
+    "@astratra/core": "workspace:^1.0.0",
+    "@astratra/mcp": "workspace:^1.0.0"
   },
   "peerDependencies": {
-    "@astratra/rag": ">=1.0.0",
+    "@astratra/rag": "workspace:>=1.0.0",
     "redis": ">=4"
   },
   "peerDependenciesMeta": {
@@ -52,8 +52,8 @@
     }
   },
   "devDependencies": {
-    "@astratra/rag": "^1.0.0",
-    "@astratra/resilience": "^1.0.0",
+    "@astratra/rag": "workspace:^1.0.0",
+    "@astratra/resilience": "workspace:^1.0.0",
     "jest": "30.4.2",
     "redis": "^6.3.1"
   },

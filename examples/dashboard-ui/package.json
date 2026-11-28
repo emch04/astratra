@@ -10,8 +10,8 @@
     "dev:backend": "node server/dev-backend.js"
   },
   "dependencies": {
-    "@astratra/saas-kit": "file:../../packages/saas-kit",
-    "@astratra/saas-kit-ui": "file:../../packages/saas-kit-ui",
+    "@astratra/saas-kit": "workspace:*",
+    "@astratra/saas-kit-ui": "workspace:*",
     "express": "^4.18.3 || ^5.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

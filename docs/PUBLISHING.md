@@ -19,10 +19,16 @@ Depuis le 1er octobre 2026, tous les paquets sont en 1.x ou plus.
   fin de vie : version mineure, pas majeure (décidé le 16 novembre 2026 pour
   Node 20 → 22).
 - Un paquet dont le contenu publié ne change pas garde sa version. Pour savoir
-  si un paquet a changé depuis sa publication, comparer
-  `npm pack --dry-run --json` (champ `shasum`) à `npm view <nom> dist.shasum`.
-- Les dépendances internes s'écrivent en caret sur une 1.x (`"^1.0.0"`), qui
-  suit les mineures. Un caret sur une `0.x` ne franchissait pas la mineure
+  si un paquet a changé depuis sa publication, comparer le contenu de
+  l'archive (`pnpm pack`, dans le dossier du paquet) à celui de la version en
+  ligne (`npm pack <nom>@<version>`) : liste des fichiers, fichiers un à un,
+  et `package.json` lu en JSON. Pas les empreintes (`shasum`) : pnpm n'écrit
+  pas l'archive octet pour octet comme npm (il range `scripts` à la fin du
+  `package.json`), donc l'empreinte diffère même quand rien n'a changé, au
+  moins jusqu'à la première publication faite par pnpm.
+- Les dépendances internes s'écrivent en caret sur une 1.x, précédé de
+  `workspace:` (`"workspace:^1.0.0"`) : pnpm les relie au dossier du dépôt, et
+  `pnpm pack` les publie en `"^1.0.0"`. La plage suit les mineures. Un caret sur une `0.x` ne franchissait pas la mineure
   (`^0.2.0` n'installait jamais la `0.3.0`) : c'est la raison du passage en 1.x.
 
 ## Avant de publier
@@ -34,32 +40,33 @@ Depuis le 1er octobre 2026, tous les paquets sont en 1.x ou plus.
    (`src/bricks.js`, `src/createProject.js`, gabarit mobile) ; ses tests
    comparent chaque plancher aux versions du dépôt. Changer ces planchers
    change le paquet publié : monter aussi sa version mineure.
-3. `npm install` à la racine pour mettre `package-lock.json` à jour.
+3. `pnpm install` à la racine pour mettre `pnpm-lock.yaml` à jour.
 4. Un nouveau paquet s'ajoute à `ORDER` dans `scripts/publish-all.sh`, après
    toutes ses dépendances internes (le script refuse de démarrer sinon).
    `scripts/verify-package-installation.js` lit `packages/` tout seul.
 5. Tout vérifier depuis la racine :
 
 ```bash
-npm test && npm run lint && npm run typecheck && npm run verify:packages
+pnpm test && pnpm run lint && pnpm run typecheck && pnpm run verify:packages
 ```
 
    Puis les tests des paquets liés à Express avec Express 4, comme le travail
    `express-4` de la CI (le dépôt s'installe avec Express 5) :
 
 ```bash
-npm install --no-save express@4
-npm test --workspace @astratra/agent --workspace @astratra/core \
-  --workspace @astratra/credentials --workspace @astratra/entitlements --workspace @astratra/i18n-server \
-  --workspace @astratra/payments --workspace @astratra/saas-kit --workspace @astratra/security \
-  --workspace @astratra/wallet --workspace @astratra/dashboard-ui-example
-npm ci
+printf "  express: '^4'\n" >> pnpm-workspace.yaml
+pnpm install --no-frozen-lockfile
+pnpm --workspace-concurrency=1 --filter @astratra/agent --filter @astratra/core \
+  --filter @astratra/credentials --filter @astratra/entitlements --filter @astratra/i18n-server \
+  --filter @astratra/payments --filter @astratra/saas-kit --filter @astratra/security \
+  --filter @astratra/wallet --filter @astratra/dashboard-ui-example test
+git checkout pnpm-workspace.yaml pnpm-lock.yaml && pnpm install
 ```
 
 6. Contrôler chaque archive qui partira :
 
 ```bash
-npm pack --dry-run --workspace @astratra/<nom>
+cd packages/<nom> && pnpm pack --dry-run
 ```
 
    Elle ne doit contenir que ce que liste `files` : pas de `__tests__`, pas de
@@ -72,8 +79,8 @@ npm pack --dry-run --workspace @astratra/<nom>
    fichier de données séparé et mentionné ; rien de GPL, AGPL, BSL, ELv2 ou
    FSL.
 8. Aucune vulnérabilité haute ou critique dans ce que chaque paquet publié
-   installe chez l'utilisateur. `npm audit --omit=dev` à la racine, puis, pour
-   chaque alerte haute ou critique, `npm explain <dépendance>` : elle bloque la
+   installe chez l'utilisateur. `pnpm audit --prod` à la racine, puis, pour
+   chaque alerte haute ou critique, `pnpm why -r <dépendance>` : elle bloque la
    publication seulement si elle arrive par les `dependencies` d'un paquet
    publié. À la racine, l'audit compte aussi les dépendances d'appairage et de
    développement des paquets (Expo pour `@astratra/native-ui`, promptfoo pour
@@ -172,6 +179,11 @@ Le script :
 - compare la version exacte au registre, pas l'étiquette `latest`, que npm
   met quelques minutes à rafraîchir après une publication.
 
+Chaque paquet est empaqueté par `pnpm pack`, qui remplace les `workspace:` par
+les vraies plages de versions, puis l'archive est envoyée par `npm publish`.
+`npm publish --workspace` n'est plus possible : npm publierait les
+`workspace:` tels quels, que personne ne saurait installer.
+
 npm demande de valider chaque paquet : un lien « Authenticate your account
 at… » à ouvrir dans le navigateur, ou le code 2FA. Le script laisse npm écrire
 directement dans le terminal pour que cette demande reste visible ; un
@@ -197,8 +209,8 @@ du web dans Chromium : un Chromium en retard est une faille ouverte. Une fois
 par mois (et dès qu'une faille critique de Chromium est annoncée) :
 
 1. Monter `playwright` dans les `devDependencies` de `@astratra/web-search`
-   à la dernière version, `npm install` à la racine, puis
-   `npm test -w @astratra/web-search` : les tests du navigateur tournent sur
+   à la dernière version, `pnpm install` à la racine, puis
+   `pnpm --filter @astratra/web-search test` : les tests du navigateur tournent sur
    le Chromium de cette version.
 2. Sur chaque serveur où tourne le service : `npm install playwright@<version>`
    dans son dossier, `PLAYWRIGHT_BROWSERS_PATH=… npx playwright install

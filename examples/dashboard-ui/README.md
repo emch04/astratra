@@ -9,7 +9,7 @@ sert seulement a tester l'integration avec un backend de developpement.
 Depuis la racine du repo :
 
 ```bash
-npm install
+pnpm install
 ```
 
 ## Backend de developpement
@@ -19,7 +19,7 @@ Cet exemple inclut un petit serveur Express qui importe `createSaasApp` depuis
 quelques settings et ecoute sur le port `4000`.
 
 ```bash
-npm run dev:backend --workspace @astratra/dashboard-ui-example
+pnpm --filter @astratra/dashboard-ui-example run dev:backend
 ```
 
 Comptes de test :
@@ -54,7 +54,7 @@ cp examples/dashboard-ui/.env.example examples/dashboard-ui/.env
 Lancer Vite contre le backend :
 
 ```bash
-npm run dev --workspace @astratra/dashboard-ui-example
+pnpm --filter @astratra/dashboard-ui-example run dev
 ```
 
 Le fichier `src/main.jsx` importe `AstratraDashboardApp` depuis
@@ -63,5 +63,5 @@ Le fichier `src/main.jsx` importe `AstratraDashboardApp` depuis
 Vérification de compilation :
 
 ```bash
-npm run build --workspace @astratra/dashboard-ui-example
+pnpm --filter @astratra/dashboard-ui-example run build
 ```

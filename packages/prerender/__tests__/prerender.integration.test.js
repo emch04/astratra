@@ -8,7 +8,8 @@ const { prerender, dependency } = require('../src');
 
 const FIXTURE = resolve(__dirname, 'fixtures', 'mini-site');
 const DIST = resolve(FIXTURE, 'dist');
-const VITE_BIN = resolve(__dirname, '..', '..', '..', 'node_modules', '.bin', 'vite');
+// vite est une devDependency de ce paquet : son binaire est dans le node_modules du paquet.
+const VITE_BIN = resolve(__dirname, '..', 'node_modules', '.bin', 'vite');
 
 function buildFixture() {
   rmSync(DIST, { recursive: true, force: true });

@@ -64,7 +64,9 @@ Humalis app is therefore an Astratra app, written as sentences.
   (`@astratra/saas-kit`, `@astratra/credentials`, `@astratra/wallet`,
   `@astratra/agent`, `@astratra/security`). The repository installs Express 5;
   CI also runs their tests with Express 4.
-- npm workspaces: the repository root is an npm workspace.
+- pnpm, to work in this repository: its root is a pnpm workspace (version
+  pinned in `packageManager`). Apps install the published packages with npm,
+  pnpm or any other client.
 - Docker, only for `@astratra/testkit` (throwaway MongoDB or PostgreSQL
   containers).
 
@@ -226,10 +228,10 @@ do not open a public issue for it.
 ## Development
 
 ```bash
-npm install
-npm test --workspaces
-npm run lint
-npm run typecheck
+pnpm install
+pnpm test
+pnpm run lint
+pnpm run typecheck
 ```
 
 Publishing rules (versions, order, checks) are in

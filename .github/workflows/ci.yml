@@ -25,24 +25,27 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
+
+      # pnpm à la version de `packageManager` (package.json), par Corepack.
+      - name: Enable pnpm
+        run: corepack enable pnpm
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
 
       - name: Typecheck
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       # Sans argument commun : « -- --runInBand » allait aussi aux paquets en
       # node --test, qui le lisaient comme un nom de fichier.
       - name: Run all workspace test suites
-        run: npm test --workspaces
+        run: pnpm test
 
       - name: Build dashboard UI example
-        run: npm run build --workspace @astratra/dashboard-ui-example
+        run: pnpm --filter @astratra/dashboard-ui-example run build
 
   package-installation:
     runs-on: ubuntu-latest
@@ -53,13 +56,15 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22.x
-          cache: npm
+
+      - name: Enable pnpm
+        run: corepack enable pnpm
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Install every packed public package in a clean project
-        run: npm run verify:packages
+        run: pnpm run verify:packages
 
   # Les paquets acceptent Express 4 et 5 ; le dépôt s'installe avec Express 5.
   # Ce travail rejoue, avec Express 4, les tests des paquets qui le touchent.
@@ -72,20 +77,29 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22.x
-          cache: npm
+
+      - name: Enable pnpm
+        run: corepack enable pnpm
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
+      # Express 4 forcé partout, comme `npm install --no-save express@4` le faisait :
+      # un forçage ajouté au bloc overrides de pnpm-workspace.yaml (le dernier du
+      # fichier), puis une installation qui recalcule le verrou sur la machine de CI.
       - name: Switch to Express 4
         run: |
-          npm install --no-save express@4
-          node -e "const v=require('express/package.json').version; if (!v.startsWith('4.')) { console.error('Express ' + v); process.exit(1); } console.log('Express ' + v)"
+          printf "  express: '^4'\n" >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+          for dir in packages/agent packages/core packages/credentials packages/entitlements packages/i18n-server packages/payments packages/saas-kit packages/security packages/wallet examples/dashboard-ui; do
+            (cd "$dir" && node -e "const v=require('express/package.json').version; if (!v.startsWith('4.')) { console.error(process.cwd() + ' : Express ' + v); process.exit(1); } console.log(process.cwd() + ' : Express ' + v)") || exit 1
+          done
 
       - name: Run the Express-related test suites
         run: >-
-          npm test
-          --workspace @astratra/agent --workspace @astratra/core
-          --workspace @astratra/credentials --workspace @astratra/entitlements --workspace @astratra/i18n-server
-          --workspace @astratra/payments --workspace @astratra/saas-kit --workspace @astratra/security
-          --workspace @astratra/wallet --workspace @astratra/dashboard-ui-example
+          pnpm --workspace-concurrency=1
+          --filter @astratra/agent --filter @astratra/core
+          --filter @astratra/credentials --filter @astratra/entitlements --filter @astratra/i18n-server
+          --filter @astratra/payments --filter @astratra/saas-kit --filter @astratra/security
+          --filter @astratra/wallet --filter @astratra/dashboard-ui-example
+          test

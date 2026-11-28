@@ -8,7 +8,10 @@ request. The detailed publishing procedure is in
 ## Prerequisites
 
 - Node.js 22 or later. Continuous integration runs on 22.x and 24.x.
-- npm (the repository is an npm workspace; use the `package-lock.json` as is).
+- pnpm, at the version pinned in the `packageManager` field of `package.json`
+  (the repository is a pnpm workspace; use the `pnpm-lock.yaml` as is). Any
+  installed pnpm switches to that version by itself; `corepack enable pnpm`
+  also works.
 - Docker, only if you work on `@astratra/testkit`, which starts throwaway
   database containers.
 
@@ -17,24 +20,24 @@ request. The detailed publishing procedure is in
 ```bash
 git clone <this repository>
 cd astratra
-npm install
+pnpm install
 ```
 
 Run commands from the repository root unless a step says otherwise.
 
 ## Tests
 
-Each package has its own test suite. Run one package with its workspace name:
+Each package has its own test suite. Run one package with its name:
 
 ```bash
-npm test -w @astratra/<name>          # for example: npm test -w @astratra/loyalty
-npm test -w create-astratra-app       # the generator is not scoped
+pnpm --filter @astratra/<name> test       # for example: pnpm --filter @astratra/loyalty test
+pnpm --filter create-astratra-app test    # the generator is not scoped
 ```
 
 Run every suite:
 
 ```bash
-npm test --workspaces
+pnpm test     # every package, one after the other
 ```
 
 A few suites need external services (a Python model server for
@@ -45,13 +48,13 @@ not run and why.
 ## Lint and typecheck
 
 ```bash
-npm run lint          # ESLint on the whole repository
-npm run typecheck     # TypeScript on each packages/*/typecheck.ts
-npm run verify:packages   # packs each public package and installs it in a clean project
+pnpm run lint          # ESLint on the whole repository
+pnpm run typecheck     # TypeScript on each packages/*/typecheck.ts
+pnpm run verify:packages   # packs each public package and installs it in a clean project
 ```
 
 Before you open a pull request, run at least the tests of every package you
-touched, `npm run lint` and `npm run typecheck`.
+touched, `pnpm run lint` and `pnpm run typecheck`.
 
 ## Versioning
 
@@ -69,8 +72,8 @@ Each package is versioned on its own, in its `package.json`, following semver:
 Changing anything under `packages/<name>/src` (code, comments or strings) counts
 as a change of the published content. In that case:
 
-1. Bump the package's version in its `package.json`, and update its entry in
-   `package-lock.json` (run `npm install` at the root).
+1. Bump the package's version in its `package.json`, then run `pnpm install`
+   at the root to update `pnpm-lock.yaml`.
 2. Add an entry to `CHANGELOG.md` describing the change.
 3. If a sibling package or the `create-astratra-app` templates depend on the
    new version, raise their minimum version too. `create-astratra-app` tests
@@ -144,7 +147,7 @@ database. Connection failures with a supplied URL fail the tests.
 ```bash
 REDIS_TEST_URL=redis://127.0.0.1:6390/15 \
 MONGO_TEST_URL=mongodb://127.0.0.1:27017/astratra_test \
-npm test -w @astratra/security -w @astratra/resilience -w @astratra/credentials
+pnpm --filter @astratra/security --filter @astratra/resilience --filter @astratra/credentials test
 ```
 
 The repository already uses `mongodb-memory-server` for local MongoDB tests;

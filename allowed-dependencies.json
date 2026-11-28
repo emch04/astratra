@@ -1,5 +1,5 @@
 {
-  "$comment": "Les dépendances externes permises dans les paquets (dependencies, optionalDependencies, peerDependencies). Une dépendance qui n'est pas ici fait échouer npm run lint : on l'ajoute seulement après avoir décidé qu'elle est nécessaire, avec sa raison. Les scripts d'installation permis sont ceux des outils de développement déjà présents.",
+  "$comment": "Les dépendances externes permises dans les paquets (dependencies, optionalDependencies, peerDependencies). Une dépendance qui n'est pas ici fait échouer pnpm run lint : on l'ajoute seulement après avoir décidé qu'elle est nécessaire, avec sa raison. Les scripts d'installation permis sont ceux des outils de développement déjà présents.",
   "dependencies": {
     "@babel/plugin-transform-modules-commonjs": "testkit : préréglage Jest pour faker (facultatif)",
     "@expo/fingerprint": "tooling : empreinte des projets Expo (appairage, facultatif)",

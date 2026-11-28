@@ -3,7 +3,7 @@
 
 /**
  * Les imports nommés depuis un module ES (import { createLogger } from '@astratra/core'), vérifiés à chaque
- * `npm run lint` : Node devine les noms d'un paquet CommonJS en lisant son fichier sans l'exécuter, et une seule valeur
+ * `pnpm run lint` : Node devine les noms d'un paquet CommonJS en lisant son fichier sans l'exécuter, et une seule valeur
  * écrite comme une expression dans l'objet exporté (require('./x'), module.prop, un objet en ligne) arrête cette
  * lecture. Les exports suivants disparaissent alors pour tout projet en module ES (un serveur produit par Humalis l'est).
  * Ici, chaque nom que require() donne doit aussi être un import nommé.

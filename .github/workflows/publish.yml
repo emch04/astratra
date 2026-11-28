@@ -6,7 +6,7 @@ on:
       workspace:
         # Saisie libre plutot qu'une liste : GitHub plafonne les listes de choix
         # a vingt options, et le depot en compte davantage. Un nom fautif fait
-        # echouer `npm publish --workspace` immediatement, sans rien publier.
+        # echouer l'etape d'empaquetage immediatement, sans rien publier.
         description: 'Nom npm du workspace, ex. @astratra/notify ou create-astratra-app'
         required: true
         type: string
@@ -29,13 +29,30 @@ jobs:
         with:
           node-version: 22.x
           registry-url: https://registry.npmjs.org
-          cache: npm
+
+      # pnpm à la version de `packageManager` (package.json), par Corepack.
+      - name: Enable pnpm
+        run: corepack enable pnpm
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
-      - name: Verify package
-        run: npm pack --workspace "$WORKSPACE" --dry-run
+      # pnpm empaquette (les liens `workspace:` redeviennent de vraies plages),
+      # npm publie cette archive avec sa provenance, comme avant.
+      - name: Pack package
+        run: |
+          dir=$(node -e '
+            const fs = require("fs");
+            for (const d of fs.readdirSync("packages")) {
+              const f = "packages/" + d + "/package.json";
+              if (fs.existsSync(f) && JSON.parse(fs.readFileSync(f, "utf8")).name === process.argv[1]) { console.log("packages/" + d); process.exit(0); }
+            }
+            console.error("workspace introuvable : " + process.argv[1]); process.exit(1);
+          ' "$WORKSPACE")
+          mkdir -p "$RUNNER_TEMP/pack"
+          (cd "$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/pack" --json) > "$RUNNER_TEMP/pack.json"
+          node -p "require(process.argv[1]).filename" "$RUNNER_TEMP/pack.json" > "$RUNNER_TEMP/archive.txt"
+          tar -tzf "$(cat "$RUNNER_TEMP/archive.txt")"
 
       - name: Publish with npm provenance
-        run: npm publish --workspace "$WORKSPACE" --access public --provenance
+        run: npm publish "$(cat "$RUNNER_TEMP/archive.txt")" --access public --provenance

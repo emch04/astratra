@@ -1,0 +1,37 @@
+# Le dépôt s'installe avec pnpm (version fixée par `packageManager` dans package.json).
+# Le store et le cache se règlent par machine (`pnpm config set --global storeDir …`),
+# jamais ici : un chemin de ce poste n'existe pas sur la CI.
+packages:
+  - packages/*
+  - examples/dashboard-ui
+
+# Chaque projet du dépôt garde son node_modules en liens vers le store de la machine,
+# au lieu d'une copie par projet : le store peut vivre sur un autre disque sans que
+# les paquets soient recopiés dans le dépôt.
+virtualStoreType: global
+
+# Un seul paquet hissé à la racine (node_modules/marked), pas de hissage global :
+# la configuration Jest de @astratra/collab, dans son package.json publié, charge
+# `<rootDir>/../../node_modules/marked/lib/marked.umd.js`. marked y vient de
+# @tiptap/markdown ; le déclarer dans collab changerait le package.json publié.
+publicHoistPattern:
+  - marked
+
+# Les scripts d'installation permis, les mêmes que sous npm (voir
+# allowed-dependencies.json, champ installScripts). Tout autre paquet qui en
+# réclamerait un fait échouer l'installation.
+allowBuilds:
+  cpu-features: true
+  esbuild: true
+  fsevents: true
+  mongodb-memory-server: true
+  protobufjs: true
+  ssh2: true
+  unrs-resolver: true
+
+# Les mêmes forçages que l'ancien champ `overrides` de npm.
+# Ce bloc reste le dernier du fichier : la CI (travail express-4) y ajoute une ligne.
+overrides:
+  xcode>uuid: ^11.1.1
+  basic-ftp: ^6.2.4
+  '@modelcontextprotocol/sdk>zod': ^4.6.6

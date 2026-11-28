@@ -47,8 +47,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@astratra/ai": "^1.15.0 || ^2.0.0",
-    "@astratra/mcp": "^1.0.0"
+    "@astratra/ai": "workspace:^1.15.0 || ^2.0.0",
+    "@astratra/mcp": "workspace:^1.0.0"
   },
   "peerDependencies": {
     "playwright": ">=1.48"

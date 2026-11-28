@@ -69,7 +69,9 @@ application Astratra, écrite comme des phrases.
   (`@astratra/saas-kit`, `@astratra/credentials`, `@astratra/wallet`,
   `@astratra/agent`, `@astratra/security`). Le dépôt s'installe avec Express 5 ;
   la CI rejoue aussi leurs tests avec Express 4.
-- npm workspaces : la racine du dépôt est un espace de travail npm.
+- pnpm, pour travailler dans ce dépôt : sa racine est un espace de travail
+  pnpm (version fixée par `packageManager`). Les applications installent les
+  paquets publiés avec npm, pnpm ou tout autre client.
 - Docker, seulement pour `@astratra/testkit` (conteneurs MongoDB ou PostgreSQL
   jetables).
 
@@ -236,10 +238,10 @@ les versions et les demandes de fusion. Pour signaler une vulnérabilité, voir
 ## Développement
 
 ```bash
-npm install
-npm test --workspaces
-npm run lint
-npm run typecheck
+pnpm install
+pnpm test
+pnpm run lint
+pnpm run typecheck
 ```
 
 Les règles de publication (versions, ordre, vérifications) sont dans

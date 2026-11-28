@@ -47,7 +47,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@astratra/native": "^1.0.0"
+    "@astratra/native": "workspace:^1.0.0"
   },
   "peerDependencies": {
     "expo-blur": ">=14",

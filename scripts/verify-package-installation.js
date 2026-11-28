@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '..');
 const packages = fs.readdirSync(path.join(root, 'packages'))
   .map((dir) => path.join(root, 'packages', dir, 'package.json'))
   .filter((file) => fs.existsSync(file))
-  .map((file) => JSON.parse(fs.readFileSync(file, 'utf8')))
+  .map((file) => ({ ...JSON.parse(fs.readFileSync(file, 'utf8')), dir: path.dirname(file) }))
   .filter((pkg) => !pkg.private)
   .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -33,12 +33,14 @@ fs.mkdirSync(tarballDir);
 fs.mkdirSync(projectDir);
 
 try {
-  const tarballs = packages.map(({ name }) => {
-    const output = execFileSync('npm', [
-      'pack', '--workspace', name, '--json', '--pack-destination', tarballDir
-    ], { cwd: root, encoding: 'utf8' });
-    const [{ filename }] = JSON.parse(output);
-    return path.join(tarballDir, filename);
+  /* Empaqueté par pnpm, comme à la publication : les liens `workspace:` y
+     redeviennent de vraies plages de versions. Installé ensuite par npm, comme
+     chez un consommateur. */
+  const tarballs = packages.map(({ dir }) => {
+    const output = execFileSync('pnpm', [
+      'pack', '--json', '--pack-destination', tarballDir
+    ], { cwd: dir, encoding: 'utf8' });
+    return path.resolve(tarballDir, JSON.parse(output).filename);
   });
 
   fs.writeFileSync(path.join(projectDir, 'package.json'), JSON.stringify({

@@ -15,8 +15,17 @@
 #
 # Avec un jeton d'AUTOMATISATION dans ~/.npmrc, aucun code n'est demandé — un
 # jeton classique ne suffit pas, npm applique quand même la 2FA.
+#
+# Le dépôt s'installe avec pnpm : les liens internes s'écrivent `workspace:^1.0.0`,
+# que npm ne sait pas lire. Chaque paquet est donc empaqueté par `pnpm pack`, qui
+# remet les vraies plages de versions, puis cette archive est envoyée par
+# `npm publish`, comme avant : même connexion, même validation, même journal.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+
+command -v pnpm >/dev/null || { echo "pnpm est introuvable : rien n'est publié."; exit 1; }
+archives=$(mktemp -d)
+trap 'rm -rf "$archives"' EXIT
 
 DRY=0
 [ "${1:-}" = "--dry-run" ] && DRY=1
@@ -148,11 +157,21 @@ for name in "${ORDER[@]}"; do
   printf "  →      %-28s %s → %s\n" "$name" "${pub_v:-absent}" "$local_v"
   [ "$DRY" = "1" ] && continue
 
+  # L'archive d'abord, sans rien envoyer : si pnpm échoue, rien n'est publié.
+  if ! archive=$(cd "$dir" && pnpm pack --pack-destination "$archives" --json | node -e '
+    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s).filename));
+  ') || [ ! -f "$archive" ]; then
+    echo
+    echo "ÉCHEC : $name — pnpm pack n'a pas produit l'archive (raison juste au-dessus). Rien n'est publié pour ce paquet."
+    echo "publiés : ${#published[@]} | en attente chez npm : ${#staged[@]} | déjà à jour : ${#skipped[@]}"
+    exit 1
+  fi
+
   # npm écrit directement dans le terminal, sans capture : il y affiche le lien
   # de validation (« Authenticate your account at… ») ou demande le code 2FA,
   # puis attend la réponse. Capturée, cette sortie restait invisible et chaque
   # publication échouait sans que personne ait pu valider (21/09/2026).
-  if npm publish --workspace "$name" --access public; then
+  if npm publish "$archive" --access public; then
     published+=("$name")
   elif npm_journal_dit "previously staged version \"$local_v\"" "$name"; then
     # E409 : npm a déjà accepté cette version et la garde « en attente »
