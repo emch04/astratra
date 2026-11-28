@@ -327,6 +327,8 @@ export function rankEntries(entries: FusedEntry[], request: SearchRequest, optio
 
 export function isPublicAddress(address: string): boolean;
 export function isBlockedHostname(hostname: string): boolean;
+/** Vrai pour une adresse de cette machine (ses interfaces), même publique. */
+export function isOwnAddress(address: string, own?: string[]): boolean;
 
 export const SAFE_FETCH_DEFAULTS: Readonly<{ timeoutMs: number; maxBytes: number; maxRedirects: number; ports: number[]; userAgent: string }>;
 export function safeFetch(url: string, options?: ReadingOptions & { lang?: string; signal?: AbortSignal; request?: (...args: any[]) => any; resolve?: (...args: any[]) => any }): Promise<{
@@ -475,6 +477,8 @@ export interface BrowserEngineOptions {
   allowHttp?: boolean;
   resolve?: (...args: any[]) => any;
   proxyPort?: number;
+  /** Les adresses de la machine, refusées même publiques (défaut : ses interfaces). */
+  ownAddresses?: () => string[];
   maxContexts?: number;
   queueMs?: number;
   maxQueue?: number;
@@ -523,7 +527,7 @@ export function createBrowserService(options: {
   isolation(): IsolationReport | null;
 };
 
-export function startEgressProxy(options?: { resolve?: (...args: any[]) => any; connect?: (...args: any[]) => any; ports?: number[]; allowHttp?: boolean; port?: number; host?: string; idleMs?: number; onRefused?: (event: { hostname: string; port: number; reason: string }) => void }): Promise<{
+export function startEgressProxy(options?: { resolve?: (...args: any[]) => any; connect?: (...args: any[]) => any; ports?: number[]; allowHttp?: boolean; port?: number; host?: string; idleMs?: number; ownAddresses?: () => string[]; onRefused?: (event: { hostname: string; port: number; reason: string }) => void }): Promise<{
   port: number; server: string; username: string; password: string; stats(): { tunnels: number; refused: number; open: number }; close(): Promise<void>;
 }>;
 
@@ -558,6 +562,8 @@ export const SIGNATURE_DIRECTORY_TYPE: string;
 export interface BrowserDeployOptions {
   port?: number;
   proxyPort?: number;
+  /** Les adresses de la machine, refusées même publiques (défaut : ses interfaces). */
+  ownAddresses?: () => string[];
   maxContexts?: number;
   queueMs?: number;
   infoUrl?: string;

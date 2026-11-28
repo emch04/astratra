@@ -236,8 +236,9 @@ function nftAddress(prefix, bits) {
 
 /**
  * Les règles nftables (à charger par `nft -f`) : l'utilisateur du service ne
- * peut sortir que vers des adresses publiques, son résolveur DNS et son
- * relais de sortie local. Toute autre adresse est jetée en sortie (la
+ * peut sortir que vers des adresses publiques qui ne sont pas celles de la
+ * machine (son adresse publique comprise), son résolveur DNS et son relais de
+ * sortie local. Toute autre adresse est jetée en sortie (la
  * connexion n'aboutit jamais), ce que vérifie le contrôle au démarrage.
  * @param {object} [options]
  * @param {string} [options.user]          Défaut "navigateur".
@@ -272,6 +273,7 @@ function createBrowserFirewall(options = {}) {
     '    ct state established,related accept',
     `    ip daddr 127.0.0.1 tcp dport ${proxyPort} accept comment "browser egress relay"`,
     ...dnsLines,
+    '    fib daddr type local drop comment "addresses of this machine, its public address included"',
     `    ip daddr { ${BLOCKED_IPV4.map(([prefix, bits]) => nftAddress(prefix, bits)).join(', ')} } drop comment "non-public IPv4"`,
     '    ip6 daddr != 2000::/3 drop comment "IPv6 outside global unicast"',
     `    ip6 daddr { ${BLOCKED_IPV6.filter(([prefix]) => /^[23]/.test(prefix)).map(([prefix, bits]) => nftAddress(prefix, bits)).join(', ')} } drop comment "reserved IPv6 inside 2000::/3"`,

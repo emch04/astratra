@@ -7,6 +7,7 @@
  * - le port doit être permis ;
  * - le nom est refusé sans résolution s'il est interne, puis résolu ICI ; si
  *   UNE de ses adresses n'est pas publique, la connexion est refusée ;
+ * - les adresses de la machine elle-même sont refusées, même publiques ;
  * - la connexion part vers l'adresse vérifiée elle-même : un DNS qui
  *   changerait de réponse (DNS rebinding) n'y gagne rien.
  *
@@ -23,7 +24,7 @@ const http = require('http');
 const net = require('net');
 const dns = require('dns');
 const crypto = require('crypto');
-const { isPublicAddress, isBlockedHostname } = require('../address');
+const { isPublicAddress, isBlockedHostname, isOwnAddress } = require('../address');
 
 function lookupAll(resolve, hostname) {
   return new Promise((resolvePromise, reject) => {
@@ -54,6 +55,7 @@ function splitTarget(value) {
  * @param {string} [options.host]         Défaut 127.0.0.1.
  * @param {number} [options.idleMs]       Défaut 30 s.
  * @param {Function} [options.onRefused]  ({ hostname, port, reason }) => void.
+ * @param {Function} [options.ownAddresses] () => string[] : les adresses de la machine (défaut : ses interfaces).
  */
 async function startEgressProxy(options = {}) {
   const resolve = options.resolve || dns.lookup;
@@ -78,7 +80,8 @@ async function startEgressProxy(options = {}) {
     if (!ports.has(port)) return { reason: 'port' };
     const host = hostname.replace(/^\[|\]$/g, '');
     if (isBlockedHostname(host)) return { reason: 'address' };
-    if (net.isIP(host)) return { address: host };
+    const own = typeof options.ownAddresses === 'function' ? options.ownAddresses() : undefined;
+    if (net.isIP(host)) return isOwnAddress(host, own) ? { reason: 'own_address' } : { address: host };
     let addresses;
     try {
       addresses = await lookupAll(resolve, host);
@@ -86,6 +89,7 @@ async function startEgressProxy(options = {}) {
       return { reason: 'dns' };
     }
     if (!addresses.length || addresses.some((address) => !isPublicAddress(address))) return { reason: 'address' };
+    if (addresses.some((address) => isOwnAddress(address, own))) return { reason: 'own_address' };
     return { address: addresses[0] };
   }
 

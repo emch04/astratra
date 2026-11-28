@@ -3,6 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-11-28 — `@astratra/web-search` 1.2.2 (à publier) : le navigateur intégré refuse les adresses de la machine elle-même
+
+### Versions
+`@astratra/web-search` 1.2.2.
+
+### Sécurité
+- Navigateur intégré : l'adresse **publique** de la machine qui fait tourner le service n'était refusée ni par le relais de sortie ni par le pare-feu, puisqu'elle est publique. Un service interne qui écoute sur toutes les adresses, caché de l'extérieur par un pare-feu d'entrée (ufw), restait joignable par ce chemin. Trouvé en installant le service sur un VPS ; sans conséquence là, où les services internes n'écoutent que sur 127.0.0.1. Les règles nftables (`createBrowserFirewall`) jettent maintenant toute adresse de la machine (`fib daddr type local drop`), et le relais comme le contrôle des requêtes refusent les adresses des interfaces de la machine (`own_address`). Nouvelle fonction `isOwnAddress` ; option `ownAddresses` de `createBrowserEngine` et `startEgressProxy`. Pour un service déjà installé : relancer `astratra-web-browser setup`, recopier le fichier `.nft` et `systemctl restart astratra-web-browser-firewall`.
+
 ## 2026-11-18 — `@astratra/mcp` 1.0.0 (à publier) : MCP sans le SDK officiel
 
 ### Ajouté

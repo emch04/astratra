@@ -8,6 +8,7 @@
  */
 
 const net = require('net');
+const os = require('os');
 
 /* Les mêmes listes servent au pare-feu du navigateur (createBrowserFirewall). */
 const BLOCKED_IPV4 = Object.freeze([
@@ -73,4 +74,29 @@ function isBlockedHostname(hostname) {
     || host.endsWith('.in-addr.arpa') || host.endsWith('.ip6.arpa');
 }
 
-module.exports = { isPublicAddress, isBlockedHostname, BLOCKED_IPV4, BLOCKED_IPV6 };
+/** Une adresse sous une forme comparable : minuscules, sans zone, IPv4 tirée d'une IPv4 mappée (::ffff:a.b.c.d). */
+function comparable(address) {
+  const text = String(address ?? '').toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (mapped) return mapped[1];
+  const groups = net.isIPv6(text) ? groupsOf(text) : null;
+  if (groups && groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    return `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`;
+  }
+  return groups ? groups.map((g) => g.toString(16)).join(':') : text;
+}
+
+/**
+ * Vrai pour une adresse de cette machine (ses interfaces), même publique :
+ * un service interne qui écoute sur toutes les adresses, caché de l'extérieur
+ * par un pare-feu d'entrée, se joint aussi par l'adresse publique de la machine.
+ * @param {string} address
+ * @param {string[]} [own]  les adresses de la machine (défaut : os.networkInterfaces()).
+ */
+function isOwnAddress(address, own) {
+  const list = own || Object.values(os.networkInterfaces()).flat().filter(Boolean).map((entry) => entry.address);
+  const wanted = comparable(address);
+  return list.some((entry) => comparable(entry) === wanted);
+}
+
+module.exports = { isPublicAddress, isBlockedHostname, isOwnAddress, BLOCKED_IPV4, BLOCKED_IPV6 };

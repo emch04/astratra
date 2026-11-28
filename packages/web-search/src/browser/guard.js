@@ -17,7 +17,7 @@
 
 const dns = require('dns');
 const net = require('net');
-const { isPublicAddress, isBlockedHostname } = require('../address');
+const { isPublicAddress, isBlockedHostname, isOwnAddress } = require('../address');
 
 const SECURE = new Set(['https:', 'wss:']);
 const PLAIN = new Set(['http:', 'ws:']);
@@ -38,6 +38,7 @@ function lookupAll(resolve, hostname) {
  * @param {number[]} [options.ports]     Défaut [443] (et 80 avec allowHttp).
  * @param {boolean} [options.allowHttp]  Défaut false.
  * @param {number} [options.dnsTtlMs]    Défaut 60 s.
+ * @param {Function} [options.ownAddresses] () => string[] : les adresses de la machine (défaut : ses interfaces).
  */
 function createRequestGuard(options = {}) {
   const resolve = options.resolve || dns.lookup;
@@ -75,7 +76,8 @@ function createRequestGuard(options = {}) {
     if (!ports.has(port)) return { ok: false, reason: 'port' };
     const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
     if (isBlockedHostname(hostname)) return { ok: false, reason: 'address' };
-    if (net.isIP(hostname)) return { ok: true, url };
+    const own = typeof options.ownAddresses === 'function' ? options.ownAddresses() : undefined;
+    if (net.isIP(hostname)) return isOwnAddress(hostname, own) ? { ok: false, reason: 'own_address' } : { ok: true, url };
     let addresses;
     try {
       addresses = await addressesOf(hostname);
@@ -83,6 +85,7 @@ function createRequestGuard(options = {}) {
       return { ok: false, reason: 'dns' };
     }
     if (!addresses.length || addresses.some((address) => !isPublicAddress(address))) return { ok: false, reason: 'address' };
+    if (addresses.some((address) => isOwnAddress(address, own))) return { ok: false, reason: 'own_address' };
     return { ok: true, url };
   }
 

@@ -178,7 +178,7 @@ function defaultFetchRobots({ userAgent, resolve }) {
 function createBrowserEngine(options = {}) {
   const settings = { ...DEFAULTS, ...Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) };
   const userAgent = options.userAgent || browserUserAgent({ infoUrl: options.infoUrl || DEFAULT_INFO_URL });
-  const guard = createRequestGuard({ resolve: options.resolve, ports: options.ports, allowHttp: options.allowHttp });
+  const guard = createRequestGuard({ resolve: options.resolve, ports: options.ports, allowHttp: options.allowHttp, ownAddresses: options.ownAddresses });
   const robots = options.robots === false ? null : (options.robotsCache || createRobotsCache({
     token: ROBOTS_AGENT_TOKEN,
     fetchRobots: options.fetchRobots || defaultFetchRobots({ userAgent, resolve: options.resolve })
@@ -211,6 +211,7 @@ function createBrowserEngine(options = {}) {
           connect: options.connect,
           ports: options.ports,
           allowHttp: options.allowHttp,
+          ownAddresses: options.ownAddresses,
           port: options.proxyPort ?? 0
         });
       }

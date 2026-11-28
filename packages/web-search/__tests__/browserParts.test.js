@@ -195,6 +195,13 @@ describe('contrôle des requêtes de la page', () => {
     if (!ok) expect(verdict.reason).toBe(reason);
   });
 
+  test('les adresses de la machine sont refusées, même publiques', async () => {
+    const own = createRequestGuard({ resolve, ownAddresses: () => ['93.184.216.34', 'fe80::1%eth0'] });
+    expect(await own.check('https://public.example/')).toEqual({ ok: false, reason: 'own_address' });
+    expect(await own.check('https://93.184.216.34/')).toEqual({ ok: false, reason: 'own_address' });
+    expect(await own.check('https://[::ffff:93.184.216.34]/')).toMatchObject({ ok: false });
+  });
+
   test('http permis pour les sous-ressources seulement, avec allowHttp', async () => {
     const lax = createRequestGuard({ resolve, allowHttp: true });
     expect((await lax.check('http://public.example/img.png')).ok).toBe(true);
@@ -275,6 +282,27 @@ describe('relais de sortie', () => {
     expect(seen).toEqual([]);
   });
 
+  test('une adresse publique de la machine elle-même : refusée', async () => {
+    const own = await startEgressProxy({
+      resolve: (host, _o, cb) => cb(null, [{ address: '93.184.216.34', family: 4 }]),
+      ports: [443],
+      ownAddresses: () => ['93.184.216.34'],
+      connect: () => { seen.push('connexion interdite'); return net.connect({ host: '127.0.0.1', port: target.address().port }); }
+    });
+    try {
+      seen.length = 0;
+      const status = await new Promise((resolve) => {
+        const req = http.request({ host: '127.0.0.1', port: own.port, method: 'CONNECT', path: 'moi.example:443', headers: { 'proxy-authorization': `Basic ${Buffer.from(`${own.username}:${own.password}`).toString('base64')}` } });
+        req.on('connect', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+        req.end();
+      });
+      expect(status).toBe(403);
+      expect(seen).toEqual([]);
+    } finally {
+      await own.close();
+    }
+  });
+
   test('sans identifiant : 407', async () => {
     seen.length = 0;
     expect((await tunnel('public.example:443', { auth: false })).status).toBe(407);
@@ -289,6 +317,21 @@ describe('relais de sortie', () => {
       req.end();
     });
     expect(status).toBe(403);
+  });
+});
+
+describe('adresses de la machine', () => {
+  const { isOwnAddress } = require('../src/address');
+  test('formes comparées : zone, IPv4 mappée, IPv6 abrégée', () => {
+    expect(isOwnAddress('161.97.142.125', ['161.97.142.125'])).toBe(true);
+    expect(isOwnAddress('::ffff:161.97.142.125', ['161.97.142.125'])).toBe(true);
+    expect(isOwnAddress('2001:0db8:0000:0000:0000:0000:0000:0001', ['2001:db8::1'])).toBe(true);
+    expect(isOwnAddress('fe80::1', ['fe80::1%eth0'])).toBe(true);
+    expect(isOwnAddress('93.184.216.34', ['161.97.142.125'])).toBe(false);
+  });
+  test('par défaut, les interfaces de cette machine', () => {
+    expect(isOwnAddress('127.0.0.1')).toBe(true);
+    expect(isOwnAddress('93.184.216.34')).toBe(false);
   });
 });
 
@@ -384,6 +427,8 @@ describe('déploiement', () => {
     for (const range of ['10.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10']) expect(rules).toContain(range);
     expect(rules).toContain('ip6 daddr != 2000::/3 drop');
     expect(rules.indexOf('dport 5009 accept')).toBeLessThan(rules.indexOf('127.0.0.0/8'));
+    expect(rules).toContain('fib daddr type local drop');
+    expect(rules.indexOf('udp dport 53 accept')).toBeLessThan(rules.indexOf('fib daddr type local drop'));
     expect(() => createBrowserFirewall({ dnsServers: ['resolver.example'] })).toThrow(/IP/);
     expect(() => createBrowserFirewall({ user: 'root' })).toThrow(/root/);
   });

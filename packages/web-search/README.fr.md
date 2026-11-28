@@ -315,8 +315,10 @@ Chaque protection tient si une autre cède :
   WebSocket, images, `fetch` des scripts et DNS rebinding sont couverts.
   WebRTC est coupé.
 - **Pare-feu système, obligatoire** : les règles nftables refusent à
-  l'utilisateur `navigateur` toute sortie vers une adresse non publique, sauf
-  le résolveur DNS et le relais.
+  l'utilisateur `navigateur` toute sortie vers une adresse non publique ou
+  vers une adresse de la machine elle-même (son adresse publique comprise),
+  sauf le résolveur DNS et le relais. Le relais refuse aussi les adresses de
+  la machine.
 - **Contrôle au démarrage** : le service tente de joindre la boucle locale,
   une adresse privée de la machine et `169.254.169.254` ; si l'une répond, il
   refuse de démarrer (`isolation_failed`). `/health` donne le résultat.

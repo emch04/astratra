@@ -379,3 +379,23 @@ pare-feu est rechargé et le service démarre seul, « isolation ok ».
 
 Plus tard, à décider : une image de conteneur durcie (cloisonnement de
 Chromium et pare-feu dans le conteneur) pour les hébergeurs à conteneurs.
+
+### Installation sur le VPS et correction du 28 novembre 2026
+
+Installé sur un serveur réel avec l'accord du responsable (1.2.1 depuis npm) :
+Node 22 à part dans `/opt/node` (le Node 20 du système, utilisé par d'autres
+applications, n'est pas touché), Chromium dans `/opt/ms-playwright` (aucune
+bibliothèque système ne manquait ; deux paquets de polices ajoutés), utilisateur
+`navigateur`, groupe `astratra-browser` (avec l'utilisateur de l'application
+cliente), jeton, pare-feu, profil AppArmor, service : « isolation ok ».
+L'application cliente n'y est pas encore branchée (redémarrage de son
+gestionnaire de processus et réglages dans son dépôt).
+
+En vérifiant, un trou latent : l'adresse publique de la machine n'était
+refusée ni par le relais ni par le pare-feu, puisqu'elle est publique. Un
+service interne qui écouterait sur toutes les adresses, caché par ufw, serait
+joignable par là (ce n'est pas le cas sur le VPS : les services internes
+écoutent sur 127.0.0.1). Corrigé en 1.2.2 : `fib daddr type local drop` dans
+les règles nftables, et refus des adresses des interfaces (`own_address`) dans
+le relais et le contrôle des requêtes.
+

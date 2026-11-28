@@ -303,8 +303,9 @@ Each protection holds if another one gives way:
   WebSockets, images, script `fetch` calls and DNS rebinding are covered.
   WebRTC is off.
 - **System firewall, mandatory**: the nftables rules refuse the `navigateur`
-  user any outgoing connection to a non-public address, except the DNS
-  resolver and the relay.
+  user any outgoing connection to a non-public address or to an address of the
+  machine itself (its public address included), except the DNS resolver and
+  the relay. The relay refuses the machine's addresses too.
 - **Startup check**: the service tries to reach loopback, a private address of
   the machine and `169.254.169.254`; if one answers, it refuses to start
   (`isolation_failed`). `/health` reports the result.
