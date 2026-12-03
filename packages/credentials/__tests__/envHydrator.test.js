@@ -143,7 +143,7 @@ describe('env hydrator', () => {
     const env = { SECRET_KEY: 'sk_test_local' };
     const cipher = createFieldCipher({ key: generateFieldEncryptionKey() });
     const store = createMemoryCredentialStore([
-      { key: 'SECRET_KEY', value: cipher.encrypt('sk_live_real'), secret: true }
+      { key: 'SECRET_KEY', value: cipher.encrypt('sk_live_real', { tenant: null, environment: null, name: 'SECRET_KEY', version: 0 }), secret: true }
     ]);
     const vault = createCredentialVault({ store, catalog, cipher, env, guard });
     const hydrator = createEnvHydrator({ vault, env, guard });

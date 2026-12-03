@@ -77,7 +77,7 @@ describe('credential vault', () => {
     const cipher = createFieldCipher({ key: generateFieldEncryptionKey() });
     const store = createMemoryCredentialStore([
       { key: 'GROQ_API_KEY', value: 'not-a-valid-payload', secret: true },
-      { key: 'SECRET_KEY', value: cipher.encrypt('sk_test_ok'), secret: true }
+      { key: 'SECRET_KEY', value: cipher.encrypt('sk_test_ok', { tenant: null, environment: null, name: 'SECRET_KEY', version: 0 }), secret: true }
     ]);
     const errors = [];
     const { vault } = build({ store, cipher, logger: { warn() {}, error: (m) => errors.push(m) } });
@@ -165,7 +165,7 @@ describe('credential vault', () => {
     });
     const cipher = createFieldCipher({ key: generateFieldEncryptionKey() });
     const store = createMemoryCredentialStore([
-      { key: 'SECRET_KEY', value: cipher.encrypt('sk_live_real'), secret: true }
+      { key: 'SECRET_KEY', value: cipher.encrypt('sk_live_real', { tenant: null, environment: null, name: 'SECRET_KEY', version: 0 }), secret: true }
     ]);
     const { vault } = build({ store, cipher, guard, env: { SECRET_KEY: 'sk_test_local' } });
 

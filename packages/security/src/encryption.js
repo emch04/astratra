@@ -45,10 +45,23 @@ const decodePart = (part) => {
 
 const malformed = () => new Error('createFieldCipher.decrypt received a malformed payload.');
 
+/**
+ * Le contexte authentifié : un texte (« table.champ »), ou un objet de valeurs simples (celui que @astratra/credentials
+ * passe à son coffre : { tenant, environment, name, version }), écrit de façon canonique (propriétés triées) et
+ * étiqueté, pour qu'un objet ne soit jamais confondu avec un texte.
+ */
 const contextOf = (context) => {
   if (context === undefined || context === null) return '';
-  if (typeof context !== 'string') throw new Error('createFieldCipher: the context must be a string (for example "table.field").');
-  return context;
+  if (typeof context === 'string') return context;
+  if (typeof context === 'object' && !Array.isArray(context) && Object.getPrototypeOf(context) === Object.prototype) {
+    const entries = Object.keys(context).sort().map((name) => {
+      const value = context[name];
+      if (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) throw new Error('createFieldCipher: a context object holds simple values only (text, number, boolean, null).');
+      return [name, value];
+    });
+    return `\0object\0${JSON.stringify(entries)}`;
+  }
+  throw new Error('createFieldCipher: the context must be a string (for example "table.field") or an object of simple values.');
 };
 
 /**

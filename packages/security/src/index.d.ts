@@ -161,6 +161,9 @@ export interface MongoSanitizeOptions {
  */
 export function createMongoSanitizeMiddleware(options?: MongoSanitizeOptions): RequestHandler;
 
+/** The authenticated context: a text ("table.field"), or an object of simple values (as @astratra/credentials passes), canonical. */
+export type FieldCipherContext = string | object;
+
 export interface FieldCipherKey {
   /** A 32-byte AES-256 key, as a Buffer or a base64/hex-encoded string. */
   key: Buffer | string;
@@ -192,13 +195,13 @@ export interface FieldCipher {
   /** The id of the key that encrypts. */
   readonly currentKeyId: string;
   /** Encrypts a value (AES-256-GCM) as v2.<key>.<iv>.<tag>.<ciphertext>; version, key id and context are authenticated. */
-  encrypt(plaintext: string | number, context?: string): string;
+  encrypt(plaintext: string | number, context?: FieldCipherContext): string;
   /** Decrypts a value produced by encrypt() (or the legacy format). Throws if the key is wrong, unknown, revoked, or the payload was tampered with. */
-  decrypt(payload: string, context?: string): string;
+  decrypt(payload: string, context?: FieldCipherContext): string;
   /** True for a legacy value, or one encrypted by another key than the current one. */
   needsReencrypt(payload: string): boolean;
   /** Decrypts then encrypts again with the current key. */
-  reencrypt(payload: string, context?: string): string;
+  reencrypt(payload: string, context?: FieldCipherContext): string;
 }
 
 /**

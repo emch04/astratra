@@ -28,7 +28,9 @@ const build = (rows = []) => {
   return { store, rotation: createCredentialRotation({ store, catalog, from: OLD, to: NEW }) };
 };
 
-const row = (key, cipher, value, secret = true) => ({ key, value: cipher ? cipher.encrypt(value) : value, secret });
+// Le contexte que le coffre authentifie avec chaque valeur (rowContext) : une ligne fabriquée ici le porte aussi.
+const contexte = (key) => ({ tenant: null, environment: null, name: key, version: 0 });
+const row = (key, cipher, value, secret = true) => ({ key, value: cipher ? cipher.encrypt(value, contexte(key)) : value, secret });
 
 describe('credential rotation', () => {
   test('plan() writes nothing and says what it would do', async () => {
@@ -47,7 +49,7 @@ describe('credential rotation', () => {
     const report = await rotation.apply();
 
     expect(report).toMatchObject({ rotated: 1, written: 1 });
-    expect(NEW.decrypt((await store.findAll())[0].value)).toBe('gsk-1');
+    expect(NEW.decrypt((await store.findAll())[0].value, contexte('GROQ_API_KEY'))).toBe('gsk-1');
   });
 
   test('a value already migrated is recognised, not touched', async () => {
@@ -79,7 +81,7 @@ describe('credential rotation', () => {
 
     expect(report).toMatchObject({ already: 1, rotated: 1, written: 1 });
     for (const stored of await store.findAll()) {
-      expect(() => NEW.decrypt(stored.value)).not.toThrow();
+      expect(() => NEW.decrypt(stored.value, contexte(stored.key))).not.toThrow();
     }
   });
 
@@ -180,7 +182,7 @@ describe('the vault during a rotation', () => {
 
     await vault.set('GROQ_API_KEY', 'gsk-2');
 
-    expect(NEW.decrypt((await store.findAll())[0].value)).toBe('gsk-2');
+    expect(NEW.decrypt((await store.findAll())[0].value, { ...contexte('GROQ_API_KEY'), version: (await store.findAll())[0].version ?? 0 })).toBe('gsk-2');
   });
 
   test('the status screen still shows a not-yet-migrated key correctly', async () => {

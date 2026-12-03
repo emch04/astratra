@@ -25,6 +25,7 @@ Chaque package Astratra est versionné indépendamment.
 - `@astratra/saas-kit` : jetons ML-DSA (exigent `serverSessions`, le cookie et le `token` rendu portent alors l'identifiant de session) ; `jwtVerificationKeys` (jeu de clés), `jwtRevokedKeyIds`.
 
 ### Changé (attention)
+- `createFieldCipher` accepte un contexte objet de valeurs simples (celui que `@astratra/credentials` passe à son coffre), écrit de façon canonique et étiqueté. Sans cela, la 1.16.0 refusait le coffre de credentials (31 essais de credentials en échec, trouvés par l'essai du code produit par Humalis avec les paquets locaux) ; les essais de credentials fabriquent désormais leurs lignes avec le contexte du coffre.
 - `createFieldCipher` : l'ancien format à trois parties n'est plus lu sans fin. Il faut `legacyUntil` (une date) pour le lire pendant une transition ; sans date, ou après elle, il est refusé. `acceptLegacy: true` exige `legacyUntil`.
 
 ### Sécurité

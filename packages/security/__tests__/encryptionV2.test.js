@@ -91,6 +91,36 @@ describe('createFieldCipher v2 : essais d\'attaque', () => {
     expect(cipher.needsReencrypt(ancien)).toBe(true);
   });
 
+  test("un contexte objet (celui que @astratra/credentials passe au coffre) : écrit de façon canonique, l'ordre des propriétés ne compte pas, un autre contexte ne déchiffre pas", () => {
+    const cipher = createFieldCipher({ key: generateFieldEncryptionKey() });
+    const contexte = { tenant: null, environment: null, name: 'STRIPE_SECRET_KEY', version: 3 };
+    const chiffre = cipher.encrypt('sk_test_123', contexte);
+    expect(cipher.decrypt(chiffre, { version: 3, name: 'STRIPE_SECRET_KEY', environment: null, tenant: null })).toBe('sk_test_123');
+    expect(() => cipher.decrypt(chiffre, { ...contexte, version: 4 })).toThrow();
+    expect(() => cipher.decrypt(chiffre, { ...contexte, name: 'AUTRE' })).toThrow();
+    expect(() => cipher.decrypt(chiffre)).toThrow();
+    // Un objet n'est jamais confondu avec le texte de sa forme canonique : l'étiquette diffère.
+    expect(() => cipher.decrypt(chiffre, JSON.stringify(contexte))).toThrow();
+    // Seulement des valeurs simples : un objet imbriqué ou une fonction sont refusés.
+    expect(() => cipher.encrypt('x', { a: { b: 1 } })).toThrow(/context/);
+    expect(() => cipher.encrypt('x', { a: () => 1 })).toThrow(/context/);
+  });
+
+  test("le coffre de @astratra/credentials fonctionne avec ce chiffreur (écrire, relire, version suivante)", async () => {
+    let credentials;
+    try {
+      credentials = require('@astratra/credentials');
+    } catch {
+      return;
+    }
+    const cipher = createFieldCipher({ key: generateFieldEncryptionKey() });
+    const store = credentials.createMemoryCredentialStore();
+    const catalog = credentials.createCredentialCatalog({ spaces: [{ id: 'tout', label: 'Tout', keys: [{ key: 'CLE_ESSAI', label: 'Essai' }] }] });
+    const vault = credentials.createCredentialVault({ store, cipher, catalog, env: {}, cacheMs: 0 });
+    await vault.set('CLE_ESSAI', 'valeur-1');
+    expect(await vault.get('CLE_ESSAI')).toBe('valeur-1');
+  });
+
   test('rotation sans coupure : la nouvelle clé chiffre, l\'ancienne déchiffre encore ce qu\'elle avait chiffré', () => {
     const ancienne = generateFieldEncryptionKey();
     const nouvelle = generateFieldEncryptionKey();
