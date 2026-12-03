@@ -124,7 +124,7 @@ est dans [CHANGELOG.md](CHANGELOG.md).
 | Paquet | Version | Rôle |
 |---|---|---|
 | [`@astratra/core`](packages/core/README.md) | 1.3.0 | Réponses d'API, erreurs, journaux, identifiants de requête, configuration par variables d'environnement, jeton d'accès d'un compte de service Google, téléversements, chaînes de validation des requêtes |
-| [`@astratra/security`](packages/security/README.md) | 1.15.1 | JWT et RBAC, limitation de débit (mémoire ou Redis), CSP, WAF heuristique, passkeys WebAuthn, HMAC entre services, journal d'audit chaîné |
+| [`@astratra/security`](packages/security/README.md) | 1.16.0 | JWT et RBAC, limitation de débit (mémoire ou Redis), CSP, WAF heuristique, passkeys WebAuthn, HMAC entre services, journal d'audit chaîné |
 | [`@astratra/credentials`](packages/credentials/README.md) | 1.2.1 | Clés de service chiffrées en base, modifiables depuis l'interface sans redémarrage |
 | [`@astratra/entitlements`](packages/entitlements/README.md) | 1.1.0 | Plans, fonctionnalités, gardes de facturation et de statut, isolation par locataire qui échoue fermée, invitations par lien, quotas et budgets d'IA |
 | [`@astratra/flags`](packages/flags/README.md) | 1.1.0 | Drapeaux de fonctionnalités et expériences déterministes : ciblage, déploiement progressif, fournisseur compatible OpenFeature |
@@ -172,7 +172,7 @@ est dans [CHANGELOG.md](CHANGELOG.md).
 
 | Paquet | Version | Rôle |
 |---|---|---|
-| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 2.1.1 | Démarrage côté serveur : `createSaasApp()` assemble utilisateurs, authentification, réglages, notifications et tableau de bord |
+| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 2.2.0 | Démarrage côté serveur : `createSaasApp()` assemble utilisateurs, authentification, réglages, notifications et tableau de bord |
 | [`@astratra/store-mongo`](packages/store-mongo/README.md) | 1.2.0 | Adaptateurs de persistance MongoDB (Mongoose) pour les magasins du SaaS |
 | [`@astratra/store-postgres`](packages/store-postgres/README.md) | 1.2.0 | Adaptateurs de persistance PostgreSQL (`pg`) pour les magasins du SaaS |
 | [`@astratra/saas-kit-ui`](packages/saas-kit-ui/README.md) | 1.5.0 | Tableau de bord React pour `@astratra/saas-kit`, barre de retours 👍/👎 |

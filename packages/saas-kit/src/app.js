@@ -48,6 +48,11 @@ function normalizeOptions(options = {}) {
   }
 
   const jwtAlgorithms = options.jwtAlgorithms || ['HS256'];
+  /* "kid" in every access token: which key signed it, so a key can rotate
+     (or be revoked) without guessing. Letters, digits, "-" and "_" only. */
+  if (options.jwtKeyId !== undefined && (typeof options.jwtKeyId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(options.jwtKeyId))) {
+    throw new Error('createSaasApp: options.jwtKeyId must be 1 to 64 letters, digits, "-" or "_".');
+  }
   const usersStore = options.usersStore || createMemoryUsersStore();
   const settingsStore = options.settingsStore || createMemorySettingsStore();
   const revocationStore = options.revocationStore || createMemoryRevocationStore();

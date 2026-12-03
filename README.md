@@ -118,7 +118,7 @@ package is in [CHANGELOG.md](CHANGELOG.md).
 | Package | Version | What it does |
 |---|---|---|
 | [`@astratra/core`](packages/core/README.md) | 1.3.0 | API responses, errors, logs, request IDs, environment configuration, Google service account access tokens, uploads, request validation chains |
-| [`@astratra/security`](packages/security/README.md) | 1.15.1 | JWT and RBAC, rate limiting (memory or Redis), CSP, heuristic WAF, WebAuthn passkeys, HMAC between services, chained audit log |
+| [`@astratra/security`](packages/security/README.md) | 1.16.0 | JWT and RBAC, rate limiting (memory or Redis), CSP, heuristic WAF, WebAuthn passkeys, HMAC between services, chained audit log |
 | [`@astratra/credentials`](packages/credentials/README.md) | 1.2.1 | Encrypted service keys stored in your database, editable from the interface without a restart |
 | [`@astratra/entitlements`](packages/entitlements/README.md) | 1.1.0 | Plans, features, billing and status guards, tenant isolation that fails closed, invitations by link, AI quotas and budgets |
 | [`@astratra/flags`](packages/flags/README.md) | 1.1.0 | Deterministic feature flags and experiments: targeting, gradual rollout, OpenFeature-compatible provider |
@@ -166,7 +166,7 @@ package is in [CHANGELOG.md](CHANGELOG.md).
 
 | Package | Version | What it does |
 |---|---|---|
-| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 2.1.1 | Backend starter: `createSaasApp()` assembles users, authentication, settings, notifications and dashboard routes |
+| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 2.2.0 | Backend starter: `createSaasApp()` assembles users, authentication, settings, notifications and dashboard routes |
 | [`@astratra/store-mongo`](packages/store-mongo/README.md) | 1.2.0 | MongoDB (Mongoose) persistence adapters for the SaaS stores |
 | [`@astratra/store-postgres`](packages/store-postgres/README.md) | 1.2.0 | PostgreSQL (`pg`) persistence adapters for the SaaS stores |
 | [`@astratra/saas-kit-ui`](packages/saas-kit-ui/README.md) | 1.5.0 | React dashboard for `@astratra/saas-kit`, 👍/👎 feedback bar |

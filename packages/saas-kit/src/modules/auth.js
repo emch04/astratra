@@ -64,6 +64,7 @@ function createAuthRoutes(options) {
     {
       expiresIn: options.jwtExpiresIn || '1h',
       algorithm: options.jwtAlgorithms[0],
+      ...(options.jwtKeyId !== undefined ? { keyid: options.jwtKeyId } : {}),
       ...(options.jwtIssuer ? { issuer: options.jwtIssuer } : {}),
       ...(options.jwtAudience ? { audience: options.jwtAudience } : {})
     }

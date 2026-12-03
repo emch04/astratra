@@ -44,8 +44,8 @@ describe('field encryption', () => {
   test('a tampered ciphertext fails to decrypt (authenticated encryption)', () => {
     const cipher = createFieldCipher({ key: generateFieldEncryptionKey() });
     const encrypted = cipher.encrypt('secret');
-    const [iv, authTag, ciphertext] = encrypted.split('.');
-    const tampered = [iv, authTag, `${ciphertext.slice(0, -2)}zz`].join('.');
+    const [version, keyId, iv, authTag, ciphertext] = encrypted.split('.');
+    const tampered = [version, keyId, iv, authTag, `${ciphertext.slice(0, -2)}zz`].join('.');
 
     expect(() => cipher.decrypt(tampered)).toThrow();
   });
@@ -65,7 +65,7 @@ describe('field encryption', () => {
 describe('createFieldCipher.decrypt: what is refused', () => {
   const { createFieldCipher: make, generateFieldEncryptionKey: newKey } = require('../src');
 
-  test('a payload that is not three dotted parts is refused', () => {
+  test('a payload that is neither three nor five dotted parts is refused', () => {
     const cipher = make({ key: newKey() });
     for (const payload of ['', null, undefined, 'abc', 'a.b', 'a.b.c.d']) {
       expect(() => cipher.decrypt(payload)).toThrow(/malformed/);
@@ -74,21 +74,21 @@ describe('createFieldCipher.decrypt: what is refused', () => {
 
   test('a truncated authentication tag is refused, even when its bytes are the real ones', () => {
     const cipher = make({ key: newKey() });
-    const [iv, tag, data] = cipher.encrypt('secret').split('.');
+    const [version, keyId, iv, tag, data] = cipher.encrypt('secret').split('.');
     const full = Buffer.from(tag, 'base64url');
     for (const length of [4, 8, 12, 15]) {
       const short = full.subarray(0, length).toString('base64url');
-      expect(() => cipher.decrypt([iv, short, data].join('.'))).toThrow();
+      expect(() => cipher.decrypt([version, keyId, iv, short, data].join('.'))).toThrow(/malformed/);
     }
   });
 
   test('a changed nonce (IV) is refused', () => {
     const cipher = make({ key: newKey() });
-    const [iv, tag, data] = cipher.encrypt('secret').split('.');
+    const [version, keyId, iv, tag, data] = cipher.encrypt('secret').split('.');
     const other = Buffer.from(iv, 'base64url');
     other[0] ^= 1;
-    expect(() => cipher.decrypt([other.toString('base64url'), tag, data].join('.'))).toThrow();
-    expect(() => cipher.decrypt(['', tag, data].join('.'))).toThrow();
+    expect(() => cipher.decrypt([version, keyId, other.toString('base64url'), tag, data].join('.'))).toThrow();
+    expect(() => cipher.decrypt([version, keyId, '', tag, data].join('.'))).toThrow();
   });
 
   test('a key string that decodes to neither 32 bytes of base64 nor of hex is refused, as is a key of another type', () => {

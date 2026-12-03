@@ -2,6 +2,7 @@ module.exports = {
   ...require('./codes'),
   ...require('./cors'),
   ...require('./encryption'),
+  ...require('./envelope'),
   ...require('./jwt'),
   ...require('./totp'),
   ...require('./jwtAuth'),

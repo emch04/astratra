@@ -73,6 +73,9 @@ mutantes, puis 404 et gestion d'erreurs.
 
 `jwtAlgorithms` vaut `['HS256']` par defaut. `jwtIssuer` et `jwtAudience` sont
 optionnels, mais recommandes des qu'une app sort du simple developpement local.
+`jwtKeyId` (depuis la 2.2.0) est ecrit en `kid` dans l'en-tete de chaque jeton
+d'acces : il dit quelle cle a signe, pour changer de cle (ou en revoquer une)
+sans deviner.
 
 ## Ajouter tes propres routes
 

@@ -35,6 +35,7 @@ const app = createSaasApp({
   jwtSecret: 'secret',
   legacyJwtSecret: 'legacy',
   jwtExpiresIn: '2h',
+  jwtKeyId: 'cle-2026',
   usersStore,
   settingsStore,
   notify: async (userId, notification) => ({ userId, notification, sent: true }),

@@ -3,6 +3,19 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-03 — `@astratra/security` 1.16.0 et `@astratra/saas-kit` 2.2.0 (à publier) : agilité cryptographique
+
+### Versions
+`@astratra/security` 1.16.0, `@astratra/saas-kit` 2.2.0.
+
+### Ajouté
+- `createFieldCipher` v2 : `v2.<clé>.<iv>.<étiquette>.<chiffré>` ; la version, l'identifiant de clé et un contexte (« table.champ ») sont dans les données associées d'AES-GCM. Plusieurs clés (`keys`) : la première chiffre, toutes déchiffrent ; `needsReencrypt`, `reencrypt`, `currentKeyId`, `revokedKeyIds`, `acceptLegacy`, `fieldKeyIdOf`. L'ancien format à trois parties reste lu.
+- `createEnvelope`, `envelopeKeyIdOf`, `ENVELOPE_ALGORITHMS` : l'enveloppe signée versionnée (en-tête signé : version, usage, algorithmes, identifiants de clés ; une signature par algorithme). Ce qui est accepté vient de la configuration, jamais de l'en-tête : aucune rétrogradation. Politiques `classique`, `transition` (date de fin obligatoire, ancien format lu seulement avec les clés marquées `legacy`) et `hybride` (refusée tant que le registre n'a pas d'algorithme post-quantique). Registre fermé (ES256 aujourd'hui).
+- `@astratra/saas-kit` : option `jwtKeyId`, écrite en `kid` dans l'en-tête de chaque jeton d'accès.
+
+### Sécurité
+- Essais d'attaque : ancien format encore lu, rotation sans coupure, `alg` changé, `kid` inconnu ou révoqué, en-tête tronqué, version abaissée, usage échangé, signature retirée, contexte échangé ; fuzzing des deux formats (10 000 altérations chacun).
+
 ## 2026-11-28 — `@astratra/web-search` 1.2.2 (à publier) : le navigateur intégré refuse les adresses de la machine elle-même
 
 ### Versions

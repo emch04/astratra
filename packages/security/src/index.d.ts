@@ -161,27 +161,103 @@ export interface MongoSanitizeOptions {
  */
 export function createMongoSanitizeMiddleware(options?: MongoSanitizeOptions): RequestHandler;
 
-export interface FieldCipherOptions {
+export interface FieldCipherKey {
   /** A 32-byte AES-256 key, as a Buffer or a base64/hex-encoded string. */
   key: Buffer | string;
+  /** Its name in the v2 format; by default a truncated, labelled SHA-256 fingerprint of the key (fieldKeyIdOf). */
+  id?: string;
+}
+
+export interface FieldCipherOptions {
+  /** A 32-byte AES-256 key, as a Buffer or a base64/hex-encoded string. Either key or keys. */
+  key?: Buffer | string;
+  /** Several keys, for rotation without downtime: the first encrypts, all decrypt. */
+  keys?: FieldCipherKey[];
+  /** Keys refused even when still listed (a compromised key). */
+  revokedKeyIds?: string[];
+  /** false once every value is rewritten: the legacy three-part format is then refused. Default true. */
+  acceptLegacy?: boolean;
+  /** Authenticated context for every call (for example "table.field"); a per-call context overrides it. */
+  context?: string;
 }
 
 export interface FieldCipher {
-  /** Encrypts a value (AES-256-GCM) into a single opaque string, safe to store in any field/column. */
-  encrypt(plaintext: string | number): string;
-  /** Decrypts a value produced by encrypt(). Throws if the key is wrong or the payload was tampered with. */
-  decrypt(payload: string): string;
+  /** The id of the key that encrypts. */
+  readonly currentKeyId: string;
+  /** Encrypts a value (AES-256-GCM) as v2.<key>.<iv>.<tag>.<ciphertext>; version, key id and context are authenticated. */
+  encrypt(plaintext: string | number, context?: string): string;
+  /** Decrypts a value produced by encrypt() (or the legacy format). Throws if the key is wrong, unknown, revoked, or the payload was tampered with. */
+  decrypt(payload: string, context?: string): string;
+  /** True for a legacy value, or one encrypted by another key than the current one. */
+  needsReencrypt(payload: string): boolean;
+  /** Decrypts then encrypts again with the current key. */
+  reencrypt(payload: string, context?: string): string;
 }
 
 /**
  * Field-level encryption for values written to a store you control — Astratra
  * doesn't sit between your app and your database, so nothing upstream
  * encrypts data for you. Generate a key with generateFieldEncryptionKey()
- * once and keep it as a secret; rotating it makes old ciphertexts
- * undecryptable.
+ * once and keep it as a secret. To rotate it, put the new key first in
+ * `keys` and keep the old one until needsReencrypt() finds nothing.
  */
 export function createFieldCipher(options: FieldCipherOptions): FieldCipher;
 export function generateFieldEncryptionKey(): string;
+/** The v2 id of a key: a labelled SHA-256 fingerprint, truncated to 96 bits. */
+export function fieldKeyIdOf(key: Buffer | string): string;
+
+export type EnvelopePolicy = 'classique' | 'transition' | 'hybride';
+
+export interface EnvelopeVerificationKey {
+  alg: string;
+  /** A public key (PEM, DER or KeyObject); a private key is accepted and reduced to its public half. */
+  key: unknown;
+  /** By default envelopeKeyIdOf(key). */
+  id?: string;
+  /** Marked old: the application's legacy format may still be verified with it, in transition and before transitionUntil. */
+  legacy?: boolean;
+}
+
+export interface EnvelopeOptions {
+  /** The usage label, signed with every envelope (domain separation): "service", "jeton", "micrologiciel"… */
+  usage: string;
+  policy: EnvelopePolicy;
+  /** The algorithms every envelope must carry, in order (closed registry: ENVELOPE_ALGORITHMS). */
+  algorithms: string[];
+  /** The private key of each algorithm, to seal. */
+  signingKeys?: Record<string, unknown>;
+  verificationKeys?: EnvelopeVerificationKey[];
+  revokedKeyIds?: string[];
+  /** Required in transition: after it, the legacy format is refused. */
+  transitionUntil?: Date | number | string;
+  maxLength?: number;
+  now?: () => number;
+}
+
+export type EnvelopeRefusal = 'malformed' | 'too-long' | 'version' | 'usage' | 'algorithm' | 'key-unknown' | 'key-revoked' | 'bad-signature';
+
+export type EnvelopeVerdict =
+  | { valid: true; body: Buffer; keyIds: string[]; algorithms: string[] }
+  | { valid: false; reason: EnvelopeRefusal };
+
+export interface Envelope {
+  /** header.body.signature… : the header (version, usage, algorithms, key ids) is signed with the body. */
+  seal(body: string | Buffer): string;
+  /** Accepted only if the header names exactly the configured usage and algorithms, known keys, and every signature holds. */
+  open(envelope: unknown): EnvelopeVerdict;
+  /** The keys the application's legacy format may still be verified with, right now (transition only). */
+  legacyKeys(): { alg: string; id: string; key: import('crypto').KeyObject }[];
+  readonly policy: EnvelopePolicy;
+  readonly usage: string;
+  readonly algorithms: string[];
+  readonly transitionUntil: number | null;
+}
+
+/** A signed, versioned envelope: what is accepted comes from these options only, never from the received header. */
+export function createEnvelope(options: EnvelopeOptions): Envelope;
+/** The id of a key: SHA-256 of its public key (SPKI, DER), base64url, truncated to 96 bits. */
+export function envelopeKeyIdOf(key: unknown): string;
+export const ENVELOPE_ALGORITHMS: Readonly<Record<string, Readonly<{ family: 'classique' | 'post-quantique'; signatureLength: number }>>>;
 
 export interface AuthMiddlewareOptions<TDecoded = Record<string, unknown>> {
   secret: string;

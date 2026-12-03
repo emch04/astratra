@@ -1,0 +1,6 @@
+{
+  "usage": "service",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEE4Xw8Mb89E+LPdMKs17JOqFePKMx\njvh6ogDC21JTiBYPnc+K3S1k5TQTG1KwLIfaQuRAi4zKn4/v6Q33HmaFXQ==\n-----END PUBLIC KEY-----\n",
+  "body": "{\"de\":\"catalogue\",\"vers\":\"commandes\",\"numero\":\"vecteur-1\"}",
+  "envelope": "eyJ2IjoxLCJ1Ijoic2VydmljZSIsImFsZyI6WyJFUzI1NiJdLCJraWQiOlsiTTV5N0M3LVV6TUhSV0IxUCJdfQ.eyJkZSI6ImNhdGFsb2d1ZSIsInZlcnMiOiJjb21tYW5kZXMiLCJudW1lcm8iOiJ2ZWN0ZXVyLTEifQ.6JkAM3szmlvPZuOHKsmpvkUhcYAXEtvMN_7R-ie-EHUabncxK8itm_A6G0sPEV1qa3cXX2SWkPt2ZO9g17fT3g"
+}

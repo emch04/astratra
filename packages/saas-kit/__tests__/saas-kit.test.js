@@ -316,6 +316,19 @@ test('login tokens work with configured JWT issuer and audience', async () => {
   assert.equal(response.body.success, true);
 });
 
+test('jwtKeyId : chaque jeton d\'accès nomme sa clé (kid), et un kid mal formé est refusé à la création', async () => {
+  const { app } = createTestApp({ jwtKeyId: 'cle-2026-12' });
+  const token = await login(app, 'owner@example.test');
+  assert.equal(jwt.decode(token, { complete: true }).header.kid, 'cle-2026-12');
+  const response = await request(app, 'GET', '/dashboard/summary', { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(response.status, 200);
+  for (const jwtKeyId of ['', 'a.b', 42, 'x'.repeat(65)]) {
+    assert.throws(() => createTestApp({ jwtKeyId }), /jwtKeyId/);
+  }
+  const sans = await login(createTestApp().app, 'owner@example.test');
+  assert.equal(jwt.decode(sans, { complete: true }).header.kid, undefined);
+});
+
 test('production mode requires an explicit JWT secret', () => {
   const previousNodeEnv = process.env.NODE_ENV;
   const previousJwtSecret = process.env.JWT_SECRET;

@@ -112,6 +112,8 @@ export interface CreateSaasAppOptions {
   legacyJwtSecret?: string;
   jwtExpiresIn?: string | number;
   jwtAlgorithms?: string[];
+  /** Written as "kid" in the header of every access token: says which key signed it, so keys can rotate. */
+  jwtKeyId?: string;
   jwtIssuer?: string;
   jwtAudience?: string | string[];
   usersStore?: UsersStore;

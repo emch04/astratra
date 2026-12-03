@@ -327,3 +327,21 @@ async function exerciseIdTokens(): Promise<void> {
 }
 
 void exerciseIdTokens;
+
+/* ────────────────────────── Agilité : chiffreur v2 et enveloppe ────────────────────────── */
+
+import { createEnvelope, createFieldCipher as makeFieldCipher, envelopeKeyIdOf, ENVELOPE_ALGORITHMS, fieldKeyIdOf } from './src';
+import type { Envelope, EnvelopeVerdict, FieldCipher } from './src';
+
+function exerciseAgility(): void {
+  const cipher: FieldCipher = makeFieldCipher({ keys: [{ key: 'a'.repeat(44), id: 'k2' }, { key: 'b'.repeat(44) }], revokedKeyIds: ['k0'], acceptLegacy: true, context: 't.c' });
+  const stored = cipher.encrypt('x', 't.c');
+  void [cipher.decrypt(stored, 't.c'), cipher.needsReencrypt(stored), cipher.reencrypt(stored), cipher.currentKeyId, fieldKeyIdOf('a'.repeat(44))];
+  const env: Envelope = createEnvelope({ usage: 'service', policy: 'transition', transitionUntil: '2027-03-01', algorithms: ['ES256'], signingKeys: { ES256: 'pem' }, verificationKeys: [{ alg: 'ES256', key: 'pem', legacy: true }] });
+  const verdict: EnvelopeVerdict = env.open(env.seal('corps'));
+  if (verdict.valid) void [verdict.body.length, verdict.keyIds];
+  else void verdict.reason;
+  void [env.legacyKeys().map((k) => k.id), envelopeKeyIdOf('pem'), ENVELOPE_ALGORITHMS.ES256.family];
+}
+
+void exerciseAgility;

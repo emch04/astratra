@@ -4,6 +4,9 @@ const ALGORITHM = 'aes-256-gcm';
 const KEY_LENGTH = 32;
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
+const VERSION = 'v2';
+const KEY_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 const normalizeKey = (key) => {
   if (Buffer.isBuffer(key)) {
@@ -25,62 +28,154 @@ const normalizeKey = (key) => {
 };
 
 /**
+ * L'identifiant d'une clé de chiffrement : une empreinte SHA-256 (étiquetée, tronquée à 96 bits) de la clé. Il dit
+ * quelle clé a chiffré, sans rien dire de la clé elle-même.
+ */
+const fieldKeyIdOf = (key) => crypto.createHash('sha256').update('astratra-field-key-id\0').update(normalizeKey(key)).digest('base64url').slice(0, 16);
+
+/** Les données associées d'AES-GCM : la version, la clé annoncée et le contexte sont authentifiés avec le contenu. */
+const associatedData = (keyId, context) => Buffer.from(`astratra-field\0${VERSION}\0${keyId}\0${context}`, 'utf8');
+
+/** Un morceau base64url canonique : aucun autre texte ne doit décoder vers les mêmes octets. */
+const decodePart = (part) => {
+  if (!BASE64URL.test(part)) return null;
+  const bytes = Buffer.from(part, 'base64url');
+  return bytes.toString('base64url') === part ? bytes : null;
+};
+
+const malformed = () => new Error('createFieldCipher.decrypt received a malformed payload.');
+
+const contextOf = (context) => {
+  if (context === undefined || context === null) return '';
+  if (typeof context !== 'string') throw new Error('createFieldCipher: the context must be a string (for example "table.field").');
+  return context;
+};
+
+/**
  * Field-level encryption for values you write to a store yourself —
  * Astratra never touches your data on its way to a database, so nothing
  * upstream of this can encrypt it for you. AES-256-GCM, authenticated
  * (tamper-evident: a modified ciphertext or wrong key fails to decrypt
  * rather than silently returning garbage).
  *
- * Generate a key once: crypto.randomBytes(32).toString('base64'), store it
- * as a secret (env var), never in the repo. Rotating the key means old
- * ciphertexts become undecryptable — plan a re-encryption path if you
- * expect to rotate.
+ * Format v2 : « v2.<clé>.<iv>.<étiquette>.<chiffré> ». La version, l'identifiant de la clé et le contexte (par exemple
+ * « table.champ ») entrent dans les données associées : annoncer une autre clé, une autre version, ou recopier la
+ * valeur dans un autre champ fait échouer le déchiffrement. L'iv (96 bits) est tiré au hasard à chaque chiffrement :
+ * au-delà de 2³² valeurs chiffrées avec une même clé (NIST SP 800-38D), changez de clé.
  *
- * const cipher = createFieldCipher({ key: process.env.FIELD_ENCRYPTION_KEY });
- * const stored = cipher.encrypt('4242-4242-4242-4242');  // single string, safe for any column/field
- * const plain = cipher.decrypt(stored);
+ * Plusieurs clés (rotation sans coupure) : la première de `keys` chiffre, toutes déchiffrent ce qu'elles ont chiffré.
+ * `needsReencrypt` et `reencrypt` réécrivent peu à peu les anciennes valeurs ; ensuite l'ancienne clé se retire.
+ * L'ancien format à trois parties (`iv.étiquette.chiffré`, sans clé nommée) est encore lu, essayé avec chaque clé,
+ * tant que `acceptLegacy` n'est pas `false`. `revokedKeyIds` refuse une clé compromise même encore listée.
+ *
+ * Generate a key once: generateFieldEncryptionKey(), store it as a secret
+ * (env var), never in the repo.
+ *
+ * const cipher = createFieldCipher({ keys: [{ key: process.env.FIELD_KEY_2027 }, { key: process.env.FIELD_KEY_2026 }] });
+ * const stored = cipher.encrypt('4242-4242-4242-4242', 'cards.number');
+ * const plain = cipher.decrypt(stored, 'cards.number');
  */
 const createFieldCipher = (options = {}) => {
-  const key = normalizeKey(options.key);
+  if (options.key !== undefined && options.keys !== undefined) {
+    throw new Error('createFieldCipher takes either options.key or options.keys, not both.');
+  }
+  const given = options.keys !== undefined ? options.keys : [{ key: options.key }];
+  if (!Array.isArray(given) || given.length === 0) throw new Error('createFieldCipher requires at least one key.');
+  const revoked = new Set(options.revokedKeyIds || []);
+  const keys = new Map();
+  for (const entry of given) {
+    const key = normalizeKey(entry && entry.key);
+    const id = entry.id !== undefined ? entry.id : fieldKeyIdOf(key);
+    if (typeof id !== 'string' || !KEY_ID.test(id)) throw new Error('createFieldCipher: a key id is letters, digits, "-" or "_" (1 to 64).');
+    if (keys.has(id)) throw new Error(`createFieldCipher: the key id "${id}" is given twice.`);
+    keys.set(id, key);
+  }
+  const [currentKeyId, currentKey] = keys.entries().next().value;
+  if (revoked.has(currentKeyId)) throw new Error(`createFieldCipher: the current key "${currentKeyId}" is revoked; put a new key first.`);
+  const acceptLegacy = options.acceptLegacy !== false;
+  const fixedContext = contextOf(options.context);
 
-  return {
-    encrypt(plaintext) {
+  const decryptWith = (key, iv, authTag, ciphertext, aad) => {
+    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
+    if (aad) decipher.setAAD(aad);
+    decipher.setAuthTag(authTag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  };
+
+  /** Les parties décodées, ou une erreur : jamais une lecture à moitié. */
+  const parse = (payload) => {
+    if (typeof payload !== 'string') throw malformed();
+    const parts = payload.split('.');
+    if (parts.length === 3) {
+      const [iv, authTag, ciphertext] = parts.map(decodePart);
+      if (!iv || !authTag || !ciphertext || iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) throw malformed();
+      return { legacy: true, iv, authTag, ciphertext };
+    }
+    if (parts.length !== 5) throw malformed();
+    if (parts[0] !== VERSION) throw new Error('createFieldCipher.decrypt received an unknown version.');
+    const keyId = parts[1];
+    if (!KEY_ID.test(keyId)) throw malformed();
+    const [iv, authTag, ciphertext] = parts.slice(2).map(decodePart);
+    // Étiquette de 16 octets exactement : GCM accepte sinon une étiquette raccourcie (4 octets), bien plus facile à forger.
+    if (!iv || !authTag || !ciphertext || iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) throw malformed();
+    return { legacy: false, keyId, iv, authTag, ciphertext };
+  };
+
+  const cipher = {
+    currentKeyId,
+
+    encrypt(plaintext, context) {
       if (plaintext === null || plaintext === undefined) {
         throw new Error('createFieldCipher.encrypt requires a non-null value.');
       }
+      const ctx = context === undefined ? fixedContext : contextOf(context);
       const iv = crypto.randomBytes(IV_LENGTH);
-      const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
-      const ciphertext = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
-      const authTag = cipher.getAuthTag();
-      return [iv.toString('base64url'), authTag.toString('base64url'), ciphertext.toString('base64url')].join('.');
+      const c = crypto.createCipheriv(ALGORITHM, currentKey, iv, { authTagLength: AUTH_TAG_LENGTH });
+      c.setAAD(associatedData(currentKeyId, ctx));
+      const ciphertext = Buffer.concat([c.update(String(plaintext), 'utf8'), c.final()]);
+      return [VERSION, currentKeyId, iv.toString('base64url'), c.getAuthTag().toString('base64url'), ciphertext.toString('base64url')].join('.');
     },
 
-    decrypt(payload) {
-      const parts = String(payload || '').split('.');
-      if (parts.length !== 3) {
-        throw new Error('createFieldCipher.decrypt received a malformed payload.');
+    decrypt(payload, context) {
+      const ctx = context === undefined ? fixedContext : contextOf(context);
+      const parsed = parse(payload);
+      if (parsed.legacy) {
+        if (!acceptLegacy) throw new Error('createFieldCipher.decrypt: the legacy format is no longer accepted (acceptLegacy: false).');
+        // L'ancien format ne nomme pas sa clé : chaque clé non révoquée est essayée. Il n'a ni version ni contexte.
+        for (const [id, key] of keys) {
+          if (revoked.has(id)) continue;
+          try {
+            return decryptWith(key, parsed.iv, parsed.authTag, parsed.ciphertext, null);
+          } catch {
+            /* la clé suivante */
+          }
+        }
+        throw new Error('createFieldCipher.decrypt: no key decrypts this legacy payload (wrong key, or tampered).');
       }
-      const [ivPart, authTagPart, ciphertextPart] = parts;
-      const iv = Buffer.from(ivPart, 'base64url');
-      const authTag = Buffer.from(authTagPart, 'base64url');
-      const ciphertext = Buffer.from(ciphertextPart, 'base64url');
-      // Étiquette de 16 octets exactement : GCM accepte sinon une étiquette
-      // raccourcie (4 octets), bien plus facile à forger.
-      if (iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) {
-        throw new Error('createFieldCipher.decrypt received a malformed payload.');
-      }
+      if (revoked.has(parsed.keyId)) throw new Error(`createFieldCipher.decrypt: the key "${parsed.keyId}" is revoked.`);
+      const key = keys.get(parsed.keyId);
+      if (!key) throw new Error(`createFieldCipher.decrypt: unknown key "${parsed.keyId}".`);
+      return decryptWith(key, parsed.iv, parsed.authTag, parsed.ciphertext, associatedData(parsed.keyId, ctx));
+    },
 
-      const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
-      decipher.setAuthTag(authTag);
-      const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-      return plaintext.toString('utf8');
+    /** Vrai pour une valeur de l'ancien format, ou chiffrée par une autre clé que la clé courante. */
+    needsReencrypt(payload) {
+      const parsed = parse(payload);
+      return parsed.legacy || parsed.keyId !== currentKeyId;
+    },
+
+    /** Déchiffre puis chiffre de nouveau avec la clé courante (même contexte). */
+    reencrypt(payload, context) {
+      return cipher.encrypt(cipher.decrypt(payload, context), context);
     }
   };
+  return cipher;
 };
 
 const generateFieldEncryptionKey = () => crypto.randomBytes(KEY_LENGTH).toString('base64');
 
 module.exports = {
   createFieldCipher,
-  generateFieldEncryptionKey
+  generateFieldEncryptionKey,
+  fieldKeyIdOf
 };

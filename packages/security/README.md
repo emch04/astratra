@@ -103,14 +103,71 @@ pour chiffrer un champ sensible avant de l'écrire dans n'importe quel store :
 const { createFieldCipher, generateFieldEncryptionKey } = require('@astratra/security');
 
 // Une fois, à la mise en place — garde la clé en secret (variable d'env),
-// jamais dans le dépôt. La faire tourner rend les anciennes valeurs
-// indéchiffrables : prévois un plan de ré-encryption si tu veux la changer.
+// jamais dans le dépôt.
 console.log(generateFieldEncryptionKey());
 
 const cipher = createFieldCipher({ key: process.env.FIELD_ENCRYPTION_KEY });
-const stored = cipher.encrypt('4242-4242-4242-4242'); // string unique, safe pour n'importe quel champ/colonne
-const plain = cipher.decrypt(stored);
+const stored = cipher.encrypt('4242-4242-4242-4242', 'cartes.numero'); // v2.<clé>.<iv>.<étiquette>.<chiffré>
+const plain = cipher.decrypt(stored, 'cartes.numero');
 ```
+
+Le format v2 nomme sa clé, et la version, la clé et le **contexte** (ici
+`cartes.numero`) entrent dans les données associées d'AES-GCM : une valeur
+recopiée dans un autre champ, ou qui annonce une autre clé ou une autre
+version, ne se déchiffre pas. L'iv (96 bits) est neuf à chaque chiffrement :
+au-delà de 2³² valeurs chiffrées avec une même clé, change de clé.
+
+### Changer de clé sans coupure
+
+1. Ajoute la nouvelle clé **en tête** de `keys` ; garde l'ancienne derrière.
+   La nouvelle chiffre, les deux déchiffrent.
+2. Réécris peu à peu : `if (cipher.needsReencrypt(v)) v = cipher.reencrypt(v, contexte)`.
+3. Quand plus rien ne demande à être réécrit, retire l'ancienne clé.
+
+```js
+const cipher = createFieldCipher({
+  keys: [{ key: process.env.FIELD_KEY_2027 }, { key: process.env.FIELD_KEY_2026 }],
+  revokedKeyIds: [],      // une clé compromise : son identifiant ici, elle ne déchiffre plus rien
+  acceptLegacy: true      // false une fois l'ancien format (iv.étiquette.chiffré) entièrement réécrit
+});
+```
+
+L'ancien format à trois parties (versions ≤ 1.15) reste lu, essayé avec
+chaque clé, tant que `acceptLegacy` n'est pas `false`.
+
+## Enveloppe signée, versionnée (agilité cryptographique)
+
+`createEnvelope` signe un corps avec un en-tête qui dit tout : version,
+usage, algorithmes, identifiant de chaque clé (`envelopeKeyIdOf` :
+empreinte SHA-256 tronquée de la clé publique). Une signature par
+algorithme ; toutes doivent tenir.
+
+```js
+const { createEnvelope } = require('@astratra/security');
+
+const env = createEnvelope({
+  usage: 'service',                 // signé avec chaque enveloppe : une enveloppe d'un usage ne vaut pas pour un autre
+  policy: 'classique',              // ou 'transition' (avec transitionUntil), ou 'hybride' (post-quantique, à venir)
+  algorithms: ['ES256'],            // registre fermé : ENVELOPE_ALGORITHMS
+  signingKeys: { ES256: process.env.SERVICE_PRIVATE_KEY },
+  verificationKeys: [{ alg: 'ES256', key: autreServicePublicKey }],
+  revokedKeyIds: []
+});
+const scelle = env.seal(JSON.stringify({ de: 'catalogue' }));
+const verdict = env.open(scelle); // { valid: true, body, keyIds } ou { valid: false, reason }
+```
+
+**Aucune rétrogradation** : ce qui est accepté (usage, algorithmes, clés,
+politique) vient de ces options, jamais de l'en-tête reçu. L'en-tête doit
+nommer exactement les algorithmes configurés : une signature retirée, un
+`alg` réécrit, une version abaissée, un `kid` inconnu ou révoqué, un
+en-tête tronqué sont refusés. En `transition`, `legacyKeys()` donne les
+seules clés (marquées `legacy: true`) avec lesquelles ton ancien format peut
+encore être vérifié, jusqu'à `transitionUntil` ; après, plus aucune.
+
+Pour changer de clé de signature : publie la nouvelle clé publique aux
+vérificateurs (ils gardent l'ancienne), puis signe avec la nouvelle, puis
+retire l'ancienne des vérificateurs.
 
 ## CORS
 
