@@ -428,3 +428,47 @@ avecOpenssl(`interopérabilité avec OpenSSL (${openssl ? openssl.version : 'abs
     expect(verifyJwt(`${entree}.${signature.toString('base64url')}`, publicJwk, { algorithms: ['ML-DSA-65-ES256'] }).sub).toBe('openssl');
   });
 });
+
+describe('ES256 avec les clés JWK de generateJwtKeyPair (correctif 1.16.1)', () => {
+  /* En 1.16.0, signJwt refusait la clé privée ES256 que rend generateJwtKeyPair('ES256') (« the key cannot be read for
+     ES256 ») : une JWK n'était lue que pour la vérification, ML-DSA-65 et le composite. */
+  const { privateJwk, publicJwk } = generateJwtKeyPair('ES256');
+
+  test('signJwt signe avec la clé privée JWK ; verifyJwt lit avec la publique, en objet, en texte ou dans un jeu de clés', () => {
+    const jeton = signJwt({ sub: 'u1' }, privateJwk, { algorithm: 'ES256', expiresIn: 60 });
+    const entete = JSON.parse(Buffer.from(jeton.split('.')[0], 'base64url').toString());
+    expect(entete).toEqual({ alg: 'ES256', typ: 'JWT', kid: privateJwk.kid });
+    expect(verifyJwt(jeton, publicJwk, { algorithms: ['ES256'] }).sub).toBe('u1');
+    expect(verifyJwt(jeton, JSON.stringify(publicJwk), { algorithms: ['ES256'] }).sub).toBe('u1');
+    expect(verifyJwt(jeton, { keys: [publicJwk] }, { algorithms: ['ES256'] }).sub).toBe('u1');
+    // La même clé en PEM vérifie aussi : c'est bien une signature ES256 ordinaire.
+    const pem = crypto.createPublicKey({ key: publicJwk, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
+    expect(verifyJwt(jeton, pem, { algorithms: ['ES256'] }).sub).toBe('u1');
+    expect(verifyJwt(signJwt({ sub: 'u2' }, JSON.stringify(privateJwk), { algorithm: 'ES256' }), publicJwk, { algorithms: ['ES256'] }).sub).toBe('u2');
+  });
+
+  test("une clé privée JWK d'une autre clé ne vérifie pas ; une clé publique JWK ne signe pas", () => {
+    const jeton = signJwt({ sub: 'u1' }, privateJwk, { algorithm: 'ES256' });
+    const autre = generateJwtKeyPair('ES256');
+    expect(() => verifyJwt(jeton, { ...autre.publicJwk, kid: undefined }, { algorithms: ['ES256'] })).toThrow('invalid signature');
+    expect(() => signJwt({ sub: 'u1' }, publicJwk, { algorithm: 'ES256' })).toThrow('a private key is needed to sign with ES256');
+  });
+
+  test("une clé JWK écrite pour un autre algorithme est refusée, jamais lue pour celui qu'on demande", () => {
+    expect(() => signJwt({ sub: 'u1' }, privateJwk, { algorithm: 'ES384' })).toThrow('this JWK is for ES256, not ES384');
+    expect(() => signJwt({ sub: 'u1' }, privateJwk, { algorithm: 'RS256' })).toThrow('this JWK is for ES256, not RS256');
+    const sansAlg = { ...privateJwk };
+    delete sansAlg.alg;
+    expect(() => signJwt({ sub: 'u1' }, sansAlg, { algorithm: 'ES384' })).toThrow('"alg" parameter "ES384" requires curve "secp384r1"');
+    expect(() => signJwt({ sub: 'u1' }, privateJwk, { algorithm: 'HS256' })).toThrow();
+    // La partie privée d'une autre clé avec la partie publique de celle-ci : Node la lit, le pack la refuse.
+    expect(() => signJwt({ sub: 'u1' }, { ...privateJwk, d: generateJwtKeyPair('ES256').privateJwk.d }, { algorithm: 'ES256' })).toThrow('the private and public parts of the ES256 JWK do not match');
+    expect(() => signJwt({ sub: 'u1' }, { ...privateJwk, d: 'abc' }, { algorithm: 'ES256' })).toThrow(/cannot be read|do not match/);
+    expect(() => signJwt({ sub: 'u1' }, { ...privateJwk, d: undefined, kty: 'EC' }, { algorithm: 'ES256' })).toThrow('a private key is needed to sign with ES256');
+    // Une clé RSA en JWK aussi (RS256), et une partie privée d'une autre clé RSA refusée.
+    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' });
+    const autreRsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' });
+    expect(verifyJwt(signJwt({ sub: 'r' }, rsa, { algorithm: 'RS256' }), { kty: 'RSA', n: rsa.n, e: rsa.e }, { algorithms: ['RS256'] }).sub).toBe('r');
+    expect(() => signJwt({ sub: 'r' }, { ...autreRsa, n: rsa.n }, { algorithm: 'RS256' })).toThrow(/do not match|cannot be read/);
+  });
+});

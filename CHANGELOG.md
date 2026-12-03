@@ -3,6 +3,18 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-03 — `@astratra/security` 1.16.1 (à publier) : `signJwt` lit la clé privée ES256 en JWK
+
+### Versions
+`@astratra/security` 1.16.1 (seulement ce correctif ; rien d'autre ne change).
+
+### Corrigé
+- `signJwt` refusait la clé privée ES256 au format JWK que rend `generateJwtKeyPair('ES256')` (« the key cannot be read for ES256 ») : une JWK n'était lue que pour vérifier, et pour ML-DSA-65 et le composite. Une clé JWK EC ou RSA (en objet ou en texte JSON) signe désormais ; une JWK sans `d` est une clé publique, qui ne signe pas.
+
+### Sécurité
+- Une JWK dont l'`alg` écrit n'est pas celui demandé est refusée (« this JWK is for ES256, not ES384 »), jamais lue pour un autre algorithme.
+- Une JWK privée dont la partie privée n'est pas celle de sa partie publique est refusée : Node la lit sans rien dire et garde `x`, `y` tels quels. Le point public est recalculé depuis `d` (ECDH de `node:crypto`) ; une clé RSA signe un essai vérifié avec `n`, `e`. Deux mutations (sans ce contrôle, sans le contrôle de l'`alg`) tuées par les essais.
+
 ## 2026-12-03 — `@astratra/security` 1.16.0 et `@astratra/saas-kit` 2.2.0 (à publier) : agilité cryptographique, jetons et signatures hybrides post-quantiques
 
 ### Versions
