@@ -28,6 +28,65 @@ const optionalRecoveryStoreMethods = [
   'consumeRecoveryCode'
 ];
 
+/*
+ * Les clés d'accès hybrides (post-quantique). WebAuthn ne connaît pas encore de signature post-quantique : une clé
+ * d'accès signe en ES256 (ou RS256, EdDSA), et SimpleWebAuthn la vérifie. Un appareil qui sait faire mieux (l'application
+ * de bureau sur un Mac à Secure Enclave ML-DSA) présente, à côté, une seconde clé dans l'extension « astratraPq » :
+ *
+ * - options d'enregistrement : extensions.astratraPq = { version: 1, algorithms: ['ML-DSA-65'] } ;
+ * - enregistrement : clientExtensionResults.astratraPq = { alg, publicKey, signature }, la signature portant sur
+ *   l'objet d'attestation (donc la clé ES256 et son identifiant) suivi de SHA-256(clientDataJSON) (donc le défi),
+ *   avec le contexte ML-DSA « astratra-webauthn-pq-v1 create » : la possession de la seconde clé, liée à celle-ci ;
+ * - connexion : clientExtensionResults.astratraPq = { alg, signature }, sur les octets mêmes que signe
+ *   l'authentificateur (authenticatorData || SHA-256(clientDataJSON)), contexte « astratra-webauthn-pq-v1 get ».
+ *
+ * Une clé enregistrée avec sa seconde clé exige toujours les deux signatures (aucune rétrogradation) ; une extension
+ * présente mais fausse est refusée, jamais lue comme une clé classique. Le registre est fermé (ML-DSA-65, RFC 9964 :
+ * clé de 1 952 octets, signature de 3 309). requirePostQuantum refuse en plus toute clé classique.
+ */
+const WEBAUTHN_PQ_EXTENSION = 'astratraPq';
+const WEBAUTHN_PQ_VERSION = 1;
+const PQ_REGISTRY = { 'ML-DSA-65': { publicKeyLength: 1952, signatureLength: 3309 } };
+const WEBAUTHN_PQ_ALGORITHMS = Object.keys(PQ_REGISTRY);
+const PQ_CONTEXT = {
+  create: Buffer.from('astratra-webauthn-pq-v1 create'),
+  get: Buffer.from('astratra-webauthn-pq-v1 get')
+};
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+
+const sha256 = (data) => crypto.createHash('sha256').update(data).digest();
+
+/** Un morceau base64url canonique, ou null. */
+const decodeCanonical = (text) => {
+  if (typeof text !== 'string' || !BASE64URL.test(text)) return null;
+  const bytes = Buffer.from(text, 'base64url');
+  return bytes.toString('base64url') === text ? bytes : null;
+};
+
+/** L'extension reçue, ou null si l'appareil n'en a pas envoyé. */
+const pqExtensionOf = (response) => {
+  const results = response && response.clientExtensionResults;
+  if (!results || typeof results !== 'object' || results[WEBAUTHN_PQ_EXTENSION] === undefined) return null;
+  return results[WEBAUTHN_PQ_EXTENSION];
+};
+
+/** Vrai si la signature ML-DSA est bonne. Une forme fausse rend faux, jamais une exception. */
+const pqSignatureMatches = (alg, publicKey, signed, signature, context) => {
+  const spec = PQ_REGISTRY[alg];
+  if (!spec || !Buffer.isBuffer(publicKey) || publicKey.length !== spec.publicKeyLength || !Buffer.isBuffer(signature) || signature.length !== spec.signatureLength) return false;
+  let key;
+  try {
+    key = crypto.createPublicKey({ key: { kty: 'AKP', alg, pub: publicKey.toString('base64url') }, format: 'jwk' });
+  } catch {
+    throw new Error('ML-DSA-65 needs Node 24.8 or newer (node:crypto with ML-DSA and its context).');
+  }
+  try {
+    return crypto.verify(null, signed, { key, context }, signature);
+  } catch {
+    return false;
+  }
+};
+
 const createError = (message, statusCode) => {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -154,7 +213,9 @@ const createWebauthnService = (store, options = {}) => {
         excludeCredentials: existing.map((credential) => ({
           id: credential.credentialID || credential.id,
           transports: credential.transports || []
-        }))
+        })),
+        // Ignorée par un navigateur ; l'application de bureau y lit qu'elle peut présenter sa clé post-quantique.
+        extensions: { [WEBAUTHN_PQ_EXTENSION]: { version: WEBAUTHN_PQ_VERSION, algorithms: WEBAUTHN_PQ_ALGORITHMS } }
       });
 
       await store.saveChallenge(userId, registrationOptions.challenge, 'registration', {
@@ -186,6 +247,24 @@ const createWebauthnService = (store, options = {}) => {
         throw createError('WebAuthn registration verification failed.', 400);
       }
 
+      // La seconde clé (post-quantique) : présente, elle doit être juste ; absente, la clé reste classique.
+      const extension = pqExtensionOf(response);
+      let pq = null;
+      if (extension !== null) {
+        const alg = extension && extension.alg;
+        const publicKey = decodeCanonical(extension && extension.publicKey);
+        const signature = decodeCanonical(extension && extension.signature);
+        const attestationObject = decodeCanonical(response.response && response.response.attestationObject);
+        const clientDataJSON = decodeCanonical(response.response && response.response.clientDataJSON);
+        const signed = attestationObject && clientDataJSON ? Buffer.concat([attestationObject, sha256(clientDataJSON)]) : null;
+        if (!PQ_REGISTRY[alg] || !signed || !pqSignatureMatches(alg, publicKey, signed, signature, PQ_CONTEXT.create)) {
+          throw createError('WebAuthn post-quantum key verification failed.', 400);
+        }
+        pq = { pqAlg: alg, pqPublicKey: publicKey.toString('base64url') };
+      } else if (options.requirePostQuantum) {
+        throw createError('This server requires a post-quantum (hybrid) passkey.', 400);
+      }
+
       const existing = await store.getCredentialsForUser(userId);
       const isFirstDevice = existing.length === 0;
       const { credential } = verification.registrationInfo;
@@ -195,7 +274,8 @@ const createWebauthnService = (store, options = {}) => {
         publicKey: publicKeyToBase64Url(credential.publicKey),
         counter: credential.counter,
         transports: credential.transports || [],
-        deviceName: deviceName || 'Device'
+        deviceName: deviceName || 'Device',
+        ...(pq || {})
       });
 
       const recoveryCodes = isFirstDevice ? await service.generateRecoveryCodes(userId) : null;
@@ -260,6 +340,20 @@ const createWebauthnService = (store, options = {}) => {
 
       if (!verification.verified) {
         throw createError('WebAuthn authentication verification failed.', 401);
+      }
+
+      // Une clé enregistrée hybride exige aussi sa signature post-quantique, de l'algorithme enregistré.
+      if (stored.pqPublicKey !== undefined && stored.pqPublicKey !== null) {
+        const extension = pqExtensionOf(response);
+        const authenticatorData = decodeCanonical(response.response && response.response.authenticatorData);
+        const clientDataJSON = decodeCanonical(response.response && response.response.clientDataJSON);
+        const signature = decodeCanonical(extension && extension.signature);
+        const signed = authenticatorData && clientDataJSON ? Buffer.concat([authenticatorData, sha256(clientDataJSON)]) : null;
+        if (!extension || extension.alg !== stored.pqAlg || !signed || !pqSignatureMatches(stored.pqAlg, publicKeyFromBase64Url(stored.pqPublicKey), signed, signature, PQ_CONTEXT.get)) {
+          throw createError('WebAuthn post-quantum signature verification failed.', 401);
+        }
+      } else if (options.requirePostQuantum) {
+        throw createError('This server requires a post-quantum (hybrid) passkey.', 401);
       }
 
       await store.updateCredentialCounter(credentialID, verification.authenticationInfo.newCounter);
@@ -367,6 +461,8 @@ module.exports = {
   createMemoryWebauthnStore,
   rpConfigForRequest,
   hashRecoveryCode,
+  WEBAUTHN_PQ_EXTENSION,
+  WEBAUTHN_PQ_ALGORITHMS,
   CHALLENGE_TTL_MS,
   RECOVERY_CODE_COUNT
 };

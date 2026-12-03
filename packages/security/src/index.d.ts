@@ -482,7 +482,14 @@ export interface WebauthnOptions {
   recoveryCodeCount?: number;
   recoveryCodeSecret?: string;
   rpName?: string;
+  /** Refuse every classical passkey: only hybrid ones (ES256 + ML-DSA-65, extension astratraPq) register and sign in. */
+  requirePostQuantum?: boolean;
 }
+
+/** The name of the hybrid passkey extension ("astratraPq"), in registration options and client extension results. */
+export const WEBAUTHN_PQ_EXTENSION: 'astratraPq';
+/** The closed registry of post-quantum algorithms for hybrid passkeys. */
+export const WEBAUTHN_PQ_ALGORITHMS: readonly ['ML-DSA-65'];
 
 export interface WebauthnCredential {
   id?: string;
@@ -500,6 +507,9 @@ export interface WebauthnCredentialToSave {
   counter: number;
   transports: string[];
   deviceName: string;
+  /** Hybrid passkeys only: the post-quantum algorithm and public key (base64url); both signatures are then required. */
+  pqAlg?: 'ML-DSA-65';
+  pqPublicKey?: string;
 }
 
 export type WebauthnChallengeType = 'registration' | 'authentication';
