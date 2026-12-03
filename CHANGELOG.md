@@ -3,6 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-03 — `@astratra/collab` 1.1.1 (à publier) : le client se charge sous pnpm
+
+### Versions
+`@astratra/collab` 1.1.1.
+
+### Corrigé
+- `@tiptap/extension-collaboration` demande `@tiptap/y-tiptap` comme pair, que collab ne fournissait pas : le gestionnaire de paquets en prenait une d'office, et la 3.0.9 charge `prosemirror-transform` sans le déclarer. Sous npm, ce paquet est hissé et tout marche ; sous pnpm (aucun hissage), `require('@astratra/collab')` et son client échouaient (« Cannot find module 'prosemirror-transform' »), et `pnpm run lint` aussi (contrôle des imports nommés). collab déclare désormais `@tiptap/y-tiptap` ^3.0.10, la première version qui déclare `prosemirror-transform` (3.3.1 au verrou). Essai : le client chargé par un vrai Node, sans le `NODE_PATH` que pose le lanceur de pnpm (il cachait le défaut).
+
 ## 2026-12-03 — `@astratra/security` 1.16.0 et `@astratra/saas-kit` 2.2.0 (à publier) : agilité cryptographique, jetons et signatures hybrides post-quantiques
 
 ### Versions

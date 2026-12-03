@@ -16,6 +16,7 @@
     "@tiptap/pm": "collab : ProseMirror",
     "@tiptap/starter-kit": "collab : éditeur",
     "@tiptap/static-renderer": "collab : rendu côté serveur",
+    "@tiptap/y-tiptap": "collab : le pair de @tiptap/extension-collaboration, à partir de 3.0.10 (la première qui déclare prosemirror-transform, sans quoi le client ne se charge pas sous pnpm)",
     "expo-blur": "native-ui (appairage)",
     "expo-glass-effect": "native-ui (appairage)",
     "expo-haptics": "native-ui (appairage)",
