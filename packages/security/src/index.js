@@ -4,6 +4,7 @@ module.exports = {
   ...require('./encryption'),
   ...require('./envelope'),
   ...require('./jwt'),
+  ...require('./serverSessions'),
   ...require('./totp'),
   ...require('./jwtAuth'),
   ...require('./passwordHashing'),

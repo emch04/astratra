@@ -127,13 +127,17 @@ au-delà de 2³² valeurs chiffrées avec une même clé, change de clé.
 ```js
 const cipher = createFieldCipher({
   keys: [{ key: process.env.FIELD_KEY_2027 }, { key: process.env.FIELD_KEY_2026 }],
-  revokedKeyIds: [],      // une clé compromise : son identifiant ici, elle ne déchiffre plus rien
-  acceptLegacy: true      // false une fois l'ancien format (iv.étiquette.chiffré) entièrement réécrit
+  revokedKeyIds: [],          // une clé compromise : son identifiant ici, elle ne déchiffre plus rien
+  legacyUntil: '2027-06-30'   // l'ancien format (iv.étiquette.chiffré) est lu jusqu'à cette date, puis refusé
 });
 ```
 
-L'ancien format à trois parties (versions ≤ 1.15) reste lu, essayé avec
-chaque clé, tant que `acceptLegacy` n'est pas `false`.
+L'ancien format à trois parties (versions ≤ 1.15) n'est plus lu sans fin
+(depuis la 1.16.0) : seulement jusqu'à `legacyUntil`, comme la politique
+`transition` des enveloppes, essayé avec chaque clé. Sans date, ou après
+elle, il est refusé : réécris les anciennes valeurs avant (`needsReencrypt`
+les reconnaît toujours). `acceptLegacy: true` exige une date ;
+`acceptLegacy: false` le refuse tout de suite.
 
 ## Enveloppe signée, versionnée (agilité cryptographique)
 
@@ -147,8 +151,8 @@ const { createEnvelope } = require('@astratra/security');
 
 const env = createEnvelope({
   usage: 'service',                 // signé avec chaque enveloppe : une enveloppe d'un usage ne vaut pas pour un autre
-  policy: 'classique',              // ou 'transition' (avec transitionUntil), ou 'hybride' (post-quantique, à venir)
-  algorithms: ['ES256'],            // registre fermé : ENVELOPE_ALGORITHMS
+  policy: 'classique',              // ou 'transition' (avec transitionUntil), ou 'hybride' (ES256 + ML-DSA-65)
+  algorithms: ['ES256'],            // registre fermé : ENVELOPE_ALGORITHMS (ES256, ML-DSA-65)
   signingKeys: { ES256: process.env.SERVICE_PRIVATE_KEY },
   verificationKeys: [{ alg: 'ES256', key: autreServicePublicKey }],
   revokedKeyIds: []
@@ -168,6 +172,31 @@ encore être vérifié, jusqu'à `transitionUntil` ; après, plus aucune.
 Pour changer de clé de signature : publie la nouvelle clé publique aux
 vérificateurs (ils gardent l'ancienne), puis signe avec la nouvelle, puis
 retire l'ancienne des vérificateurs.
+
+### Hybride : ES256 et ML-DSA-65 (post-quantique)
+
+```js
+const env = createEnvelope({
+  usage: 'service',
+  policy: 'hybride',
+  algorithms: ['ES256', 'ML-DSA-65'],   // deux signatures, toutes deux exigées
+  signingKeys: { ES256: ecPrivee, 'ML-DSA-65': mldsaPrivee },   // generateKeyPairSync('ml-dsa-65') (Node 24.8 et plus)
+  verificationKeys: [{ alg: 'ES256', key: ecPublique }, { alg: 'ML-DSA-65', key: mldsaPublique }]
+});
+```
+
+ML-DSA-65 (FIPS 204, contexte vide) signe la même entrée étiquetée que ES256 ;
+la séparation des domaines est dans l'étiquette signée. Une enveloppe à qui l'on
+a retiré la signature ML-DSA est refusée, même si elle ressemble à une enveloppe
+classique valide.
+
+Passer un parc de services à l'hybride sans coupure : `policy: 'transition'`
+avec les algorithmes hybrides et `transitionUntil`. L'enveloppe écrite est
+hybride ; une enveloppe classique (ES256 seul) se lit encore, jusqu'à la date,
+**seulement** avec une clé marquée `legacy: true` (un service pas encore à
+jour), jamais avec la clé d'un service déjà hybride (`open` rend alors
+`classical: true`). `sealClassical(corps)` écrit aussi le format classique
+pendant ce temps, pour les services pas encore à jour.
 
 ## CORS
 
@@ -273,7 +302,8 @@ Depuis la 1.15.1, les jetons sont signés et vérifiés par le paquet (`signJwt`
 `verifyJwt`, `decodeJwt`), sans jsonwebtoken : même forme de jeton, mêmes options,
 mêmes erreurs (`JsonWebTokenError`, `TokenExpiredError`, `NotBeforeError`),
 comparés à jsonwebtoken 9 sur 120 signatures et 936 vérifications enregistrées.
-HS256/384/512, RS256/384/512, PS256/384/512, ES256/384/512.
+HS256/384/512, RS256/384/512, PS256/384/512, ES256/384/512, et depuis la 1.16.0
+ML-DSA-65 et le composite ML-DSA-65-ES256 (post-quantique, voir plus bas).
 
 ```js
 const { signJwt, verifyJwt } = require('@astratra/security');
@@ -301,6 +331,48 @@ absence de session d'un pipeline mal monté. Un routeur monté séparément de
 `createSaasApp()` (au lieu de passer par `options.extendRoutes`) est le cas
 le plus courant où ça arrive — voir
 [`docs/guides/custom-routes-wiring.md`](../../docs/guides/custom-routes-wiring.md).
+
+### Jetons post-quantiques : ML-DSA-65 et ML-DSA-65-ES256
+
+- **ML-DSA-65** suit la RFC 9964 : clé JWK de type `AKP` (`pub` = clé publique
+  FIPS 204, `priv` = graine de 32 octets), contexte vide, signature de 3 309 octets.
+- **ML-DSA-65-ES256** suit `draft-ietf-jose-pq-composite-sigs-07` (qui renvoie à la
+  RFC 10073) : `M' = Prefix || Label || 0x00 || SHA-512(entrée)`, puis ML-DSA-65
+  sur `M'` avec l'étiquette `COMPSIG-MLDSA65-ECDSA-P256-SHA512` en contexte, et
+  ECDSA P-256/SHA-256 sur `M'` en DER ; les deux exigées, le DER canonique exigé.
+  La révision suivie est écrite dans l'en-tête signé (`pqrev`) : on pourra suivre
+  la version finale sans casser les jetons d'avant (`compositeRevisions`).
+  Vérifié sur les vecteurs des deux documents, et avec `openssl` (3.6, 4.1).
+- Registre fermé : ni ML-DSA-44, ni ML-DSA-87, ni les autres composites.
+
+```js
+const { generateJwtKeyPair, signJwt, verifyJwt } = require('@astratra/security');
+
+const { privateJwk, publicJwk } = generateJwtKeyPair('ML-DSA-65-ES256'); // kid = empreinte RFC 7638
+const token = signJwt({ id: user.id }, privateJwk, { algorithm: 'ML-DSA-65-ES256', expiresIn: '15m' }); // kid rempli
+// Un jeu de clés : le kid choisit (rotation sans coupure) ; un kid absent ou inconnu est refusé.
+const claims = verifyJwt(token, { keys: [publicJwk, ancienneClePublique] }, { algorithms: ['ML-DSA-65-ES256'], revokedKeyIds: [] });
+```
+
+Un jeton composite fait environ 5 ko : **il ne tient pas dans un cookie**
+(4 096 octets). Garde-le côté serveur (`createServerSessions`, ci-dessous) ;
+`@astratra/saas-kit` l'exige avec ces algorithmes.
+
+### Sessions côté serveur (jetons trop gros pour un cookie)
+
+```js
+const { createServerSessions, createMemoryServerSessionStore } = require('@astratra/security');
+const sessions = createServerSessions({ store: monMagasin }); // { save, find, delete, deleteForUser? }
+const id = await sessions.open({ token, userId: user.id, expiresAt: exp * 1000 }); // 64 caractères hexadécimaux
+const jeton = await sessions.resolve(id); // null : inconnu, échu, fermé ou altéré
+```
+
+Le client ne garde que l'identifiant (cookie, ou Bearer d'une application). Le
+magasin ne garde rien d'utilisable seul : l'empreinte de l'identifiant (jamais
+l'identifiant) et le jeton chiffré (AES-256-GCM) avec une clé tirée de
+l'identifiant (HKDF-SHA-256). Un autre service lit une session avec un `find`
+qui appelle le service des comptes : il n'envoie que l'empreinte, ne reçoit que
+le contenu chiffré.
 
 ## Sessions cookie HttpOnly + CSRF
 

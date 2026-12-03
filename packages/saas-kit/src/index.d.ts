@@ -108,7 +108,17 @@ export interface ExtendRoutesContext {
 }
 
 export interface CreateSaasAppOptions {
-  jwtSecret?: string;
+  /** A secret (HS256), a private key (ES256), or a private AKP JWK (ML-DSA-65-ES256) in the accounts service. */
+  jwtSecret?: import('@astratra/security').JwtKey;
+  /** The keys tokens are verified with, when not jwtSecret: a JWK Set chosen by "kid", for rotation without downtime. */
+  jwtVerificationKeys?: import('@astratra/security').JwtKey;
+  /** Key ids refused even when still configured (a compromised key). */
+  jwtRevokedKeyIds?: string[];
+  /**
+   * Required with ML-DSA tokens (too big for a cookie): the token stays on the server, the cookie and the returned
+   * "token" carry a short session id. In another service, a store whose find reads the accounts service.
+   */
+  serverSessions?: { store: import('@astratra/security').ServerSessionStore };
   legacyJwtSecret?: string;
   jwtExpiresIn?: string | number;
   jwtAlgorithms?: string[];

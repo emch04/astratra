@@ -13,6 +13,19 @@ const crypto = require('node:crypto');
  *     comparée en temps constant, un en-tête « crit » est refusé (aucune extension n'est comprise) ;
  *   - la charge doit être un objet JSON, et le jeton ne dépasse pas `maxTokenLength` (16 Kio par défaut) ;
  *   - toute entrée abîmée est refusée par une JsonWebTokenError, jamais par une autre exception.
+ *
+ * Post-quantique (PQ2) :
+ *   - ML-DSA-65 selon la RFC 9964 (ML-DSA dans JOSE) : clé AKP (« pub » la clé publique de FIPS 204, « priv » la graine
+ *     de 32 octets), contexte vide, signature de 3 309 octets ;
+ *   - le composite ML-DSA-65-ES256 selon draft-ietf-jose-pq-composite-sigs-07, qui renvoie à la RFC 10073 :
+ *       M' = Prefix || Label || 0x00 (contexte vide) || SHA-512(entrée signée)
+ *       signature = ML-DSA-65.Sign(M', contexte = Label) || ECDSA P-256 / SHA-256 (M') en DER (Ecdsa-Sig-Value)
+ *     clé AKP : « pub » = clé ML-DSA || point X9.62 non compressé, « priv » = graine || ECPrivateKey exacte (sans
+ *     publicKey). Les deux signatures sont exigées ; la partie ECDSA doit être en DER canonique. La révision suivie est
+ *     écrite dans l'en-tête signé (« pqrev ») : on pourra suivre la version finale sans casser les jetons d'avant ;
+ *   - le registre est fermé : ni ML-DSA-44, ni ML-DSA-87, ni les autres composites ;
+ *   - une clé peut être un jeu de clés JWK ({ keys: [...] }) : le « kid » de l'en-tête choisit la clé (rotation sans
+ *     coupure), un « kid » absent ou inconnu est refusé ; `revokedKeyIds` refuse une clé compromise.
  */
 
 class JsonWebTokenError extends Error {
@@ -39,11 +52,29 @@ class NotBeforeError extends JsonWebTokenError {
 const HASH = { 256: 'sha256', 384: 'sha384', 512: 'sha512' };
 const EC_CURVE = { ES256: 'prime256v1', ES384: 'secp384r1', ES512: 'secp521r1' };
 const EC_SIGNATURE_LENGTH = { ES256: 64, ES384: 96, ES512: 132 };
-const ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512'];
+const ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'ML-DSA-65', 'ML-DSA-65-ES256'];
+/** La révision du brouillon des signatures composites JOSE suivie par ce paquet (écrite dans l'en-tête « pqrev »). */
+const COMPOSITE_REVISION = 'draft-ietf-jose-pq-composite-sigs-07';
+const COMPOSITE_REVISIONS = [COMPOSITE_REVISION];
+const MLDSA65 = { publicLength: 1952, signatureLength: 3309, seedLength: 32 };
+/** Le composite de la RFC 10073, tel que le brouillon JOSE -07 l'enregistre (tableaux 4 et 6). */
+const COMPOSITE = {
+  'ML-DSA-65-ES256': {
+    prefix: Buffer.from('CompositeAlgorithmSignatures2025', 'ascii'),
+    label: Buffer.from('COMPSIG-MLDSA65-ECDSA-P256-SHA512', 'ascii'),
+    preHash: 'sha512',
+    ecHash: 'sha256',
+    curve: 'P-256',
+    coordinate: 32,
+    // ECPrivateKey de P-256 (RFC 5915), sans le champ publicKey : octets avant et après d (brouillon -07, tableau 3).
+    ecPrivatePrefix: Buffer.from('30310201010420', 'hex'),
+    ecPrivateSuffix: Buffer.from('a00a06082a8648ce3d030107', 'hex')
+  }
+};
 const DEFAULT_MAX_TOKEN_LENGTH = 16 * 1024;
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
 
-const family = (alg) => alg.slice(0, 2);
+const family = (alg) => (alg === 'ML-DSA-65' ? 'ML' : COMPOSITE[alg] ? 'CM' : alg.slice(0, 2));
 const hashOf = (alg) => HASH[alg.slice(2)];
 
 /* Les durées écrites comme jsonwebtoken les lisait (module ms) : un nombre de secondes, ou un texte « 15m », « 2 days »,
@@ -103,8 +134,233 @@ function decodeJwt(token, { complete = false } = {}) {
 
 const looksLikePem = (text) => /-----BEGIN [A-Z ]*KEY-----/.test(text) || /-----BEGIN CERTIFICATE-----/.test(text);
 
+/* ───────────── Post-quantique : clés AKP (RFC 9964), composite (RFC 10073 / brouillon JOSE -07), jeux de clés ───────────── */
+
+const isJwk = (key) => Boolean(key) && typeof key === 'object' && !Buffer.isBuffer(key) && typeof key.type !== 'string' && typeof key.kty === 'string';
+
+/** Une clé JWK donnée en texte (variable d'environnement) : l'objet ; sinon la valeur telle quelle. */
+function jwkFromText(key) {
+  if (typeof key !== 'string' || !key.trimStart().startsWith('{')) return key;
+  try {
+    return JSON.parse(key);
+  } catch {
+    throw new JsonWebTokenError('the JWK cannot be read');
+  }
+}
+
+/** Un champ base64url exact d'une clé, de la longueur attendue (ou entre deux longueurs). */
+function keyBytes(jwk, name, min, max = min) {
+  const bytes = decodeSegment(jwk[name]);
+  if (!bytes || bytes.length < min || bytes.length > max) throw new JsonWebTokenError(`the "${name}" of the ${jwk.alg} key is malformed`);
+  return bytes;
+}
+
+const pqUnavailable = () => new JsonWebTokenError('ML-DSA needs Node.js 24.8 or later (node:crypto with OpenSSL 3.5)');
+
+/** Une clé ML-DSA-65 : AKP (RFC 9964), PEM/DER (SPKI, PKCS #8) ou KeyObject ; jamais une clé d'une autre famille. */
+function mldsaKey(key, usage) {
+  const given = jwkFromText(key);
+  let keyObject;
+  if (isJwk(given)) {
+    if (given.kty !== 'AKP' || given.alg !== 'ML-DSA-65') throw new JsonWebTokenError('"alg" parameter "ML-DSA-65" requires an AKP key for ML-DSA-65');
+    const pub = keyBytes(given, 'pub', MLDSA65.publicLength);
+    try {
+      if (usage === 'sign') {
+        const seed = keyBytes(given, 'priv', MLDSA65.seedLength);
+        keyObject = crypto.createPrivateKey({ key: { kty: 'AKP', alg: 'ML-DSA-65', pub: pub.toString('base64url'), priv: seed.toString('base64url') }, format: 'jwk' });
+        // RFC 9964, 7.4 : une clé publique qui ne va pas avec la graine est refusée.
+        if (crypto.createPublicKey(keyObject).export({ format: 'jwk' }).pub !== pub.toString('base64url')) throw new JsonWebTokenError('the "pub" and "priv" of the ML-DSA-65 key do not match');
+      } else {
+        keyObject = crypto.createPublicKey({ key: { kty: 'AKP', alg: 'ML-DSA-65', pub: pub.toString('base64url') }, format: 'jwk' });
+      }
+    } catch (error) {
+      if (error instanceof JsonWebTokenError) throw error;
+      throw typeof crypto.generateKeyPairSync !== 'function' ? pqUnavailable() : new JsonWebTokenError('the key cannot be read for ML-DSA-65');
+    }
+  } else {
+    try {
+      if (given && typeof given === 'object' && typeof given.type === 'string' && !Buffer.isBuffer(given)) keyObject = given;
+      else if (usage === 'sign') keyObject = crypto.createPrivateKey(given);
+      else keyObject = crypto.createPublicKey(given);
+    } catch {
+      throw new JsonWebTokenError('the key cannot be read for ML-DSA-65');
+    }
+  }
+  if (keyObject.type === 'secret' || keyObject.asymmetricKeyType !== 'ml-dsa-65') throw new JsonWebTokenError('"alg" parameter "ML-DSA-65" requires an ML-DSA-65 key');
+  if (usage === 'sign' && keyObject.type !== 'private') throw new JsonWebTokenError('a private key is needed to sign with ML-DSA-65');
+  if (usage === 'verify' && keyObject.type === 'private') keyObject = crypto.createPublicKey(keyObject);
+  return keyObject;
+}
+
+/**
+ * Une clé composite : seulement une clé AKP de cet algorithme (brouillon -07, 4.1). « pub » : la clé ML-DSA (1 952
+ * octets) puis le point X9.62 non compressé (65 octets) ; « priv » : la graine (32 octets) puis l'ECPrivateKey exacte
+ * (51 octets, sans publicKey : toute autre écriture est refusée, 4.2.2). Les deux parties privées doivent aller avec les
+ * deux parties publiques.
+ */
+function compositeKey(alg, key, usage) {
+  const spec = COMPOSITE[alg];
+  const jwk = jwkFromText(key);
+  if (!isJwk(jwk) || jwk.kty !== 'AKP' || jwk.alg !== alg) throw new JsonWebTokenError(`"alg" parameter "${alg}" requires an AKP key for ${alg}`);
+  const pointLength = 1 + 2 * spec.coordinate;
+  const pub = keyBytes(jwk, 'pub', MLDSA65.publicLength + pointLength);
+  const point = pub.subarray(MLDSA65.publicLength);
+  if (point[0] !== 0x04) throw new JsonWebTokenError(`the ECDSA public key of the ${alg} key must be an uncompressed point`);
+  const x = point.subarray(1, 1 + spec.coordinate).toString('base64url');
+  const y = point.subarray(1 + spec.coordinate).toString('base64url');
+  const mldsaPub = pub.subarray(0, MLDSA65.publicLength).toString('base64url');
+  try {
+    if (usage === 'sign') {
+      const priv = keyBytes(jwk, 'priv', MLDSA65.seedLength + spec.ecPrivatePrefix.length + spec.coordinate + spec.ecPrivateSuffix.length);
+      const ec = priv.subarray(MLDSA65.seedLength);
+      if (!ec.subarray(0, spec.ecPrivatePrefix.length).equals(spec.ecPrivatePrefix) || !ec.subarray(ec.length - spec.ecPrivateSuffix.length).equals(spec.ecPrivateSuffix)) {
+        throw new JsonWebTokenError(`the ECPrivateKey of the ${alg} key is not encoded as the draft requires`);
+      }
+      const d = ec.subarray(spec.ecPrivatePrefix.length, spec.ecPrivatePrefix.length + spec.coordinate).toString('base64url');
+      const mldsa = crypto.createPrivateKey({ key: { kty: 'AKP', alg: 'ML-DSA-65', pub: mldsaPub, priv: priv.subarray(0, MLDSA65.seedLength).toString('base64url') }, format: 'jwk' });
+      const ecdsa = crypto.createPrivateKey({ key: { kty: 'EC', crv: spec.curve, x, y, d }, format: 'jwk' });
+      const derivedEc = crypto.createPublicKey(ecdsa).export({ format: 'jwk' });
+      if (crypto.createPublicKey(mldsa).export({ format: 'jwk' }).pub !== mldsaPub || derivedEc.x !== x || derivedEc.y !== y) {
+        throw new JsonWebTokenError(`the "pub" and "priv" of the ${alg} key do not match`);
+      }
+      return { composite: alg, mldsa, ecdsa };
+    }
+    return {
+      composite: alg,
+      mldsa: crypto.createPublicKey({ key: { kty: 'AKP', alg: 'ML-DSA-65', pub: mldsaPub }, format: 'jwk' }),
+      ecdsa: crypto.createPublicKey({ key: { kty: 'EC', crv: spec.curve, x, y }, format: 'jwk' })
+    };
+  } catch (error) {
+    if (error instanceof JsonWebTokenError) throw error;
+    throw new JsonWebTokenError(`the key cannot be read for ${alg}`);
+  }
+}
+
+/** M' de la RFC 10073 (3.2) : Prefix || Label || len(ctx) || ctx || PH(M), le contexte vide (brouillon -07, 4.1). */
+const messageRepresentative = (spec, input) => Buffer.concat([spec.prefix, spec.label, Buffer.from([0]), crypto.createHash(spec.preHash).update(input).digest()]);
+
+/**
+ * Ecdsa-Sig-Value lue exactement comme le brouillon -07 l'écrit (4.2.1) : SEQUENCE de deux INTEGER, longueurs sur un
+ * octet, aucun zéro de tête en trop, aucun entier négatif, rien après. Rend r || s (P1363), ou null.
+ */
+function ecdsaSigValueToRaw(der, size) {
+  if (der.length < 8 || der.length > 2 * (size + 3) + 2 || der[0] !== 0x30 || der[1] !== der.length - 2) return null;
+  const values = [];
+  let at = 2;
+  for (let n = 0; n < 2; n += 1) {
+    if (der[at] !== 0x02) return null;
+    const length = der[at + 1];
+    if (length < 1 || length > size + 1 || at + 2 + length > der.length) return null;
+    const value = der.subarray(at + 2, at + 2 + length);
+    if (value[0] >= 0x80) return null;
+    if (value[0] === 0x00 && (length === 1 || value[1] < 0x80)) return null;
+    const trimmed = value[0] === 0x00 ? value.subarray(1) : value;
+    if (trimmed.length > size) return null;
+    values.push(Buffer.concat([Buffer.alloc(size - trimmed.length), trimmed]));
+    at += 2 + length;
+  }
+  return at === der.length ? Buffer.concat(values) : null;
+}
+
+function compositeSign(alg, input, key) {
+  const spec = COMPOSITE[alg];
+  const mPrime = messageRepresentative(spec, Buffer.from(input));
+  const mldsaSignature = crypto.sign(null, mPrime, { key: key.mldsa, context: spec.label });
+  const ecdsaSignature = crypto.sign(spec.ecHash, mPrime, { key: key.ecdsa, dsaEncoding: 'der' });
+  return Buffer.concat([mldsaSignature, ecdsaSignature]);
+}
+
+/** Vrai seulement si les deux parties sont bonnes (RFC 10073, 3.3). Une partie mal formée suffit à refuser. */
+function compositeVerify(alg, input, signature, key) {
+  const spec = COMPOSITE[alg];
+  if (signature.length < MLDSA65.signatureLength + 8 || signature.length > MLDSA65.signatureLength + 2 * (spec.coordinate + 3) + 2) return false;
+  const raw = ecdsaSigValueToRaw(signature.subarray(MLDSA65.signatureLength), spec.coordinate);
+  if (!raw) return false;
+  const mPrime = messageRepresentative(spec, Buffer.from(input));
+  return crypto.verify(null, mPrime, { key: key.mldsa, context: spec.label }, signature.subarray(0, MLDSA65.signatureLength))
+    && crypto.verify(spec.ecHash, mPrime, { key: key.ecdsa, dsaEncoding: 'ieee-p1363' }, raw);
+}
+
+/** L'empreinte JWK de la RFC 7638 (les membres exigés, dans l'ordre, sans blanc ; SHA-256 ; base64url). */
+const THUMBPRINT_MEMBERS = { AKP: ['alg', 'kty', 'pub'], EC: ['crv', 'kty', 'x', 'y'], RSA: ['e', 'kty', 'n'], OKP: ['crv', 'kty', 'x'], oct: ['k', 'kty'] };
+function jwkThumbprint(jwk) {
+  const given = jwkFromText(jwk);
+  const members = isJwk(given) && THUMBPRINT_MEMBERS[given.kty];
+  if (!members || !members.every((m) => typeof given[m] === 'string')) throw new JsonWebTokenError('jwkThumbprint needs a JWK with its required members');
+  const canonical = `{${members.map((m) => `${JSON.stringify(m)}:${JSON.stringify(given[m])}`).join(',')}}`;
+  return crypto.createHash('sha256').update(canonical, 'utf8').digest('base64url');
+}
+
+/**
+ * Une paire de clés neuve en JWK, « kid » = empreinte RFC 7638 : ES256, ML-DSA-65 ou ML-DSA-65-ES256 (les deux parties
+ * tirées ensemble, jamais reprises d'une autre clé : RFC 10073, 3.1). La clé publique n'a jamais « priv » ni « d ».
+ */
+function generateJwtKeyPair(alg) {
+  let privateJwk;
+  if (alg === 'ES256') {
+    const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    privateJwk = { ...privateKey.export({ format: 'jwk' }), alg };
+  } else if (alg === 'ML-DSA-65') {
+    let pair;
+    try {
+      pair = crypto.generateKeyPairSync('ml-dsa-65');
+    } catch {
+      throw pqUnavailable();
+    }
+    const exported = pair.privateKey.export({ format: 'jwk' });
+    privateJwk = { kty: 'AKP', alg, pub: exported.pub, priv: exported.priv };
+  } else if (COMPOSITE[alg]) {
+    const spec = COMPOSITE[alg];
+    let mldsa;
+    try {
+      mldsa = crypto.generateKeyPairSync('ml-dsa-65').privateKey.export({ format: 'jwk' });
+    } catch {
+      throw pqUnavailable();
+    }
+    const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
+    const pub = Buffer.concat([Buffer.from(mldsa.pub, 'base64url'), Buffer.from([0x04]), Buffer.from(ec.x, 'base64url'), Buffer.from(ec.y, 'base64url')]);
+    const priv = Buffer.concat([Buffer.from(mldsa.priv, 'base64url'), spec.ecPrivatePrefix, Buffer.from(ec.d, 'base64url'), spec.ecPrivateSuffix]);
+    privateJwk = { kty: 'AKP', alg, pub: pub.toString('base64url'), priv: priv.toString('base64url') };
+  } else {
+    throw new JsonWebTokenError('generateJwtKeyPair takes ES256, ML-DSA-65 or ML-DSA-65-ES256');
+  }
+  privateJwk.kid = jwkThumbprint(privateJwk);
+  const publicJwk = Object.fromEntries(Object.entries(privateJwk).filter(([member]) => member !== 'priv' && member !== 'd'));
+  return { privateJwk, publicJwk };
+}
+
+/**
+ * La clé de vérification d'un jeton. Un jeu de clés ({ keys: [...] }) : le « kid » de l'en-tête choisit, il doit y être
+ * une seule fois, et l'« alg » de la clé (s'il est écrit) doit être celui de l'en-tête. Une clé révoquée est refusée.
+ */
+function verificationKeyFor(header, key, options) {
+  const revoked = new Set(options.revokedKeyIds || []);
+  const given = jwkFromText(key);
+  if (given && typeof given === 'object' && !Buffer.isBuffer(given) && Array.isArray(given.keys)) {
+    if (typeof header.kid !== 'string' || !header.kid) throw new JsonWebTokenError('the token names no key (kid) for this key set');
+    if (revoked.has(header.kid)) throw new JsonWebTokenError('the key of this token is revoked');
+    const found = given.keys.filter((k) => k && typeof k === 'object' && k.kid === header.kid);
+    if (found.length !== 1) throw new JsonWebTokenError(found.length ? 'the key set has the same kid twice' : 'unknown key (kid)');
+    if (found[0].alg !== undefined && found[0].alg !== header.alg) throw new JsonWebTokenError('the key of this kid is for another algorithm');
+    return found[0].kty === 'AKP' || family(header.alg) === 'CM' ? found[0] : crypto.createPublicKey({ key: found[0], format: 'jwk' });
+  }
+  const ownKid = isJwk(given) && typeof given.kid === 'string' ? given.kid : undefined;
+  if (ownKid !== undefined && typeof header.kid === 'string' && header.kid !== ownKid) throw new JsonWebTokenError('unknown key (kid)');
+  if ((typeof header.kid === 'string' && revoked.has(header.kid)) || (ownKid !== undefined && revoked.has(ownKid))) throw new JsonWebTokenError('the key of this token is revoked');
+  if (isJwk(given) && given.kty !== 'AKP' && family(header.alg) !== 'HS') {
+    try {
+      return crypto.createPublicKey({ key: given, format: 'jwk' });
+    } catch {
+      throw new JsonWebTokenError(`the key cannot be read for ${header.alg}`);
+    }
+  }
+  return given;
+}
+
 /** La clé pour l'algorithme, vérifiée : une clé d'une autre famille est refusée (pas de confusion d'algorithme). */
 function keyFor(alg, key, usage) {
+  if (family(alg) === 'ML') return mldsaKey(key, usage);
+  if (family(alg) === 'CM') return compositeKey(alg, key, usage);
   if (family(alg) === 'HS') {
     if (key && typeof key === 'object' && typeof key.type === 'string' && !Buffer.isBuffer(key)) {
       if (key.type !== 'secret') throw new JsonWebTokenError(`secretOrPublicKey must be a symmetric key when using ${alg}`);
@@ -136,6 +392,8 @@ function keyFor(alg, key, usage) {
 }
 
 function signatureOf(alg, input, key) {
+  if (family(alg) === 'ML') return crypto.sign(null, Buffer.from(input), key);
+  if (family(alg) === 'CM') return compositeSign(alg, input, key);
   const hash = hashOf(alg);
   if (family(alg) === 'HS') return crypto.createHmac(hash, key).update(input).digest();
   if (family(alg) === 'ES') return crypto.sign(hash, Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });
@@ -144,6 +402,20 @@ function signatureOf(alg, input, key) {
 }
 
 function signatureMatches(alg, input, signature, key) {
+  if (family(alg) === 'ML') {
+    try {
+      return signature.length === MLDSA65.signatureLength && crypto.verify(null, Buffer.from(input), key, signature);
+    } catch {
+      return false;
+    }
+  }
+  if (family(alg) === 'CM') {
+    try {
+      return compositeVerify(alg, input, signature, key);
+    } catch {
+      return false;
+    }
+  }
   const hash = hashOf(alg);
   if (family(alg) === 'HS') {
     const expected = crypto.createHmac(hash, key).update(input).digest();
@@ -190,17 +462,21 @@ function signJwt(payload, key, options = {}) {
     if (claims[claim] !== undefined) throw new JsonWebTokenError(`Bad "options.${option}" option. The payload already has an "${claim}" property.`);
     claims[claim] = options[option];
   }
-  const header = { alg, typ: 'JWT', ...(options.keyid !== undefined ? { kid: options.keyid } : {}), ...(options.header || {}) };
+  // « kid » : celui demandé, sinon celui de la clé JWK (une clé neuve de generateJwtKeyPair en a toujours un).
+  const given = jwkFromText(key);
+  const keyid = options.keyid !== undefined ? options.keyid : isJwk(given) && typeof given.kid === 'string' ? given.kid : undefined;
+  const header = { alg, typ: 'JWT', ...(keyid !== undefined ? { kid: keyid } : {}), ...(COMPOSITE[alg] ? { pqrev: COMPOSITE_REVISION } : {}), ...(options.header || {}) };
   header.alg = alg;
   const input = `${encodeJson(header)}.${encodeJson(claims)}`;
-  return `${input}.${signatureOf(alg, input, keyFor(alg, key, 'sign')).toString('base64url')}`;
+  return `${input}.${signatureOf(alg, input, keyFor(alg, given, 'sign')).toString('base64url')}`;
 }
 
 /**
- * Vérifie un jeton et rend sa charge. Options : algorithms (obligatoire), issuer (texte ou liste), audience (texte,
- * expression ou liste), subject, jwtid, clockTolerance (secondes), clockTimestamp, maxAge, maxTokenLength, complete.
+ * Vérifie une signature JWS compacte et rend { header, payload (octets), signature } sans rien lire de la charge.
+ * Options : algorithms (obligatoire), maxTokenLength, revokedKeyIds, compositeRevisions (les révisions du brouillon des
+ * composites acceptées ; par défaut celle de ce paquet). La clé peut être un jeu de clés JWK ({ keys: [...] }).
  */
-function verifyJwt(token, key, options = {}) {
+function verifyJws(token, key, options = {}) {
   const algorithms = options.algorithms;
   if (!Array.isArray(algorithms) || !algorithms.length || !algorithms.every((a) => ALGORITHMS.includes(a))) {
     throw new JsonWebTokenError('verifyJwt needs options.algorithms (one or more of ' + ALGORITHMS.join(', ') + ')');
@@ -216,9 +492,25 @@ function verifyJwt(token, key, options = {}) {
   if (!parts[2]) throw new JsonWebTokenError('jwt signature is required');
   const signature = decodeSegment(parts[2]);
   if (!signature) throw new JsonWebTokenError('invalid signature');
-  const verificationKey = keyFor(header.alg, key, 'verify');
+  if (COMPOSITE[header.alg]) {
+    // La révision vient de l'en-tête signé ; celles qu'on accepte viennent de la configuration (et de ce paquet).
+    const revision = header.pqrev === undefined ? COMPOSITE_REVISION : header.pqrev;
+    const accepted = options.compositeRevisions || COMPOSITE_REVISIONS;
+    if (typeof revision !== 'string' || !accepted.includes(revision) || !COMPOSITE_REVISIONS.includes(revision)) throw new JsonWebTokenError('unsupported composite revision');
+  }
+  const verificationKey = keyFor(header.alg, verificationKeyFor(header, key, options), 'verify');
   if (!signatureMatches(header.alg, `${parts[0]}.${parts[1]}`, signature, verificationKey)) throw new JsonWebTokenError('invalid signature');
+  return { header, payload: decodeSegment(parts[1]) || Buffer.alloc(0), signature: parts[2] };
+}
 
+/**
+ * Vérifie un jeton et rend sa charge. Options : algorithms (obligatoire), issuer (texte ou liste), audience (texte,
+ * expression ou liste), subject, jwtid, clockTolerance (secondes), clockTimestamp, maxAge, maxTokenLength, complete,
+ * revokedKeyIds, compositeRevisions. La clé peut être un jeu de clés JWK ({ keys: [...] }) : le « kid » choisit.
+ */
+function verifyJwt(token, key, options = {}) {
+  const { header } = verifyJws(token, key, options);
+  const parts = token.split('.');
   const payload = parseJsonSegment(parts[1]);
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new JsonWebTokenError('invalid token');
   const now = options.clockTimestamp !== undefined ? options.clockTimestamp : Math.floor(Date.now() / 1000);
@@ -253,4 +545,4 @@ function verifyJwt(token, key, options = {}) {
   return options.complete ? { header, payload, signature: parts[2] } : payload;
 }
 
-module.exports = { signJwt, verifyJwt, decodeJwt, JsonWebTokenError, TokenExpiredError, NotBeforeError, JWT_ALGORITHMS: ALGORITHMS };
+module.exports = { signJwt, verifyJwt, verifyJws, decodeJwt, generateJwtKeyPair, jwkThumbprint, JsonWebTokenError, TokenExpiredError, NotBeforeError, JWT_ALGORITHMS: ALGORITHMS, COMPOSITE_REVISION };

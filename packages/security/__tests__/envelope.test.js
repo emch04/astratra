@@ -45,7 +45,7 @@ describe("l'enveloppe : le format", () => {
   });
 
   test('le registre des algorithmes est fermé : un algorithme hors registre est refusé à la création', () => {
-    expect(Object.keys(ENVELOPE_ALGORITHMS)).toEqual(['ES256']);
+    expect(Object.keys(ENVELOPE_ALGORITHMS)).toEqual(['ES256', 'ML-DSA-65']);
     expect(() => createEnvelope(reglages({ algorithms: ['HS256'] }))).toThrow(/not in the registry/);
     expect(() => createEnvelope(reglages({ algorithms: ['none'] }))).toThrow(/not in the registry/);
     expect(() => createEnvelope(reglages({ algorithms: [] }))).toThrow(/at least one/);

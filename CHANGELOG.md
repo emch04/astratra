@@ -3,18 +3,32 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
-## 2026-12-03 — `@astratra/security` 1.16.0 et `@astratra/saas-kit` 2.2.0 (à publier) : agilité cryptographique
+## 2026-12-03 — `@astratra/security` 1.16.0 et `@astratra/saas-kit` 2.2.0 (à publier) : agilité cryptographique, jetons et signatures hybrides post-quantiques
 
 ### Versions
 `@astratra/security` 1.16.0, `@astratra/saas-kit` 2.2.0.
 
 ### Ajouté
-- `createFieldCipher` v2 : `v2.<clé>.<iv>.<étiquette>.<chiffré>` ; la version, l'identifiant de clé et un contexte (« table.champ ») sont dans les données associées d'AES-GCM. Plusieurs clés (`keys`) : la première chiffre, toutes déchiffrent ; `needsReencrypt`, `reencrypt`, `currentKeyId`, `revokedKeyIds`, `acceptLegacy`, `fieldKeyIdOf`. L'ancien format à trois parties reste lu.
-- `createEnvelope`, `envelopeKeyIdOf`, `ENVELOPE_ALGORITHMS` : l'enveloppe signée versionnée (en-tête signé : version, usage, algorithmes, identifiants de clés ; une signature par algorithme). Ce qui est accepté vient de la configuration, jamais de l'en-tête : aucune rétrogradation. Politiques `classique`, `transition` (date de fin obligatoire, ancien format lu seulement avec les clés marquées `legacy`) et `hybride` (refusée tant que le registre n'a pas d'algorithme post-quantique). Registre fermé (ES256 aujourd'hui).
+- `createFieldCipher` v2 : `v2.<clé>.<iv>.<étiquette>.<chiffré>` ; la version, l'identifiant de clé et un contexte (« table.champ ») sont dans les données associées d'AES-GCM. Plusieurs clés (`keys`) : la première chiffre, toutes déchiffrent ; `needsReencrypt`, `reencrypt`, `currentKeyId`, `revokedKeyIds`, `acceptLegacy`, `fieldKeyIdOf`. L'ancien format à trois parties reste lu pendant une transition datée (`legacyUntil`, voir plus bas).
+- `createEnvelope`, `envelopeKeyIdOf`, `ENVELOPE_ALGORITHMS` : l'enveloppe signée versionnée (en-tête signé : version, usage, algorithmes, identifiants de clés ; une signature par algorithme). Ce qui est accepté vient de la configuration, jamais de l'en-tête : aucune rétrogradation. Politiques `classique`, `transition` (date de fin obligatoire, ancien format lu seulement avec les clés marquées `legacy`) et `hybride` (ES256 + ML-DSA-65, voir plus bas). Registre fermé (ES256, ML-DSA-65).
 - `@astratra/saas-kit` : option `jwtKeyId`, écrite en `kid` dans l'en-tête de chaque jeton d'accès.
 
 ### Sécurité
 - Essais d'attaque : ancien format encore lu, rotation sans coupure, `alg` changé, `kid` inconnu ou révoqué, en-tête tronqué, version abaissée, usage échangé, signature retirée, contexte échangé ; fuzzing des deux formats (10 000 altérations chacun).
+
+### Ajouté — post-quantique (PQ2 : jetons et signatures hybrides)
+- Jetons `ML-DSA-65` (RFC 9964, clé AKP, contexte vide) et composite `ML-DSA-65-ES256` (draft-ietf-jose-pq-composite-sigs-07, RFC 10073 : préhachage SHA-512, étiquette en contexte de ML-DSA, ECDSA en DER canonique, les deux exigées), avec les vecteurs des deux documents. La révision suivie est écrite dans l'en-tête signé (`pqrev`, `COMPOSITE_REVISION`, option `compositeRevisions`).
+- `verifyJws`, `generateJwtKeyPair` (ES256, ML-DSA-65, ML-DSA-65-ES256 ; kid = empreinte RFC 7638), `jwkThumbprint`. Une clé de vérification peut être un jeu de clés JWK (`{ keys }`) : le `kid` choisit, absent ou inconnu refusé ; `revokedKeyIds`. `signJwt` reprend le `kid` d'une clé JWK.
+- `createEnvelope` : `ML-DSA-65` entre au registre fermé ; politique `hybride` (ES256 + ML-DSA-65) ; `transition` vers l'hybride (une enveloppe classique lue seulement avec une clé `legacy`, jusqu'à la date ; `sealClassical`).
+- `createServerSessions`, `createMemoryServerSessionStore`, `isServerSessionId` : le jeton reste sur le serveur, le client garde un identifiant court ; le magasin ne garde que l'empreinte de l'identifiant et le jeton chiffré avec une clé tirée de l'identifiant.
+- `createAuthMiddleware` : `extractToken` peut être asynchrone ; `revokedKeyIds`, `compositeRevisions`.
+- `@astratra/saas-kit` : jetons ML-DSA (exigent `serverSessions`, le cookie et le `token` rendu portent alors l'identifiant de session) ; `jwtVerificationKeys` (jeu de clés), `jwtRevokedKeyIds`.
+
+### Changé (attention)
+- `createFieldCipher` : l'ancien format à trois parties n'est plus lu sans fin. Il faut `legacyUntil` (une date) pour le lire pendant une transition ; sans date, ou après elle, il est refusé. `acceptLegacy: true` exige `legacyUntil`.
+
+### Sécurité
+- Essais d'attaque : composite à moitié faux, signature ML-DSA ou ECDSA retirée, partie ML-DSA d'une autre clé, DER non canonique, `alg` substitué (ES256, ML-DSA-65), révision inconnue, clé composite mal formée, `kid` inconnu, en double ou révoqué, clé d'un jeu marquée pour un autre algorithme ; enveloppe hybride (signature retirée, en-tête réécrit en classique, clé déjà hybride présentée en classique) ; fuzzing. 25 mutations du module des jetons, toutes tuées. Interopérabilité avec `openssl` 3.6.4 et 4.1.0 (Node embarque OpenSSL 3.5.6) dans les deux sens.
 
 ## 2026-11-28 — `@astratra/web-search` 1.2.2 (à publier) : le navigateur intégré refuse les adresses de la machine elle-même
 

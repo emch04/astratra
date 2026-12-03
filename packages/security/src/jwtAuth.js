@@ -61,7 +61,9 @@ const verificationOptionsFrom = (options = {}) => ({
   ...(options.issuer ? { issuer: options.issuer } : {}),
   ...(options.audience ? { audience: options.audience } : {}),
   ...(options.clockTolerance !== undefined ? { clockTolerance: options.clockTolerance } : {}),
-  ...(options.maxAge ? { maxAge: options.maxAge } : {})
+  ...(options.maxAge ? { maxAge: options.maxAge } : {}),
+  ...(options.revokedKeyIds ? { revokedKeyIds: options.revokedKeyIds } : {}),
+  ...(options.compositeRevisions ? { compositeRevisions: options.compositeRevisions } : {})
 });
 
 /* Un jeton émis « dans le futur » (iat après maintenant) échappait à « déconnecter partout », qui révoque ce qui a été
@@ -122,7 +124,8 @@ const createAuthMiddleware = (options = {}) => {
 
   return async (req, res, next) => {
     try {
-      const token = extractToken(req);
+      // Peut être asynchrone : une session côté serveur redonne le jeton à partir de l'identifiant du cookie.
+      const token = await extractToken(req);
       if (!token) {
         return res.status(401).json(unauthorizedMessage);
       }

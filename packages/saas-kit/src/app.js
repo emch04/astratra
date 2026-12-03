@@ -21,7 +21,9 @@ const {
   createSecurityAuditLogger,
   createSecurityHeadersMiddleware,
   createWafMiddleware,
-  DEFAULT_SESSION_COOKIE_NAME
+  DEFAULT_SESSION_COOKIE_NAME,
+  createServerSessions,
+  isServerSessionId
 } = require('@astratra/security');
 const createAuthRoutes = require('./modules/auth');
 const createDashboardRoutes = require('./modules/dashboard');
@@ -48,6 +50,14 @@ function normalizeOptions(options = {}) {
   }
 
   const jwtAlgorithms = options.jwtAlgorithms || ['HS256'];
+  /* Post-quantique (ML-DSA-65, ML-DSA-65-ES256) : un tel jeton (3 à 5 ko de signature) ne tient pas dans un cookie
+     (4 096 octets). Il reste donc sur le serveur : serverSessions est exigé, et le navigateur ou l'application ne
+     reçoivent qu'un identifiant de session court. */
+  const postQuantum = jwtAlgorithms.some((alg) => alg.startsWith('ML-DSA'));
+  if (postQuantum && !(options.serverSessions && options.serverSessions.store)) {
+    throw new Error('createSaasApp: ' + jwtAlgorithms.join(', ') + ' tokens do not fit in a cookie; give options.serverSessions ({ store }) so the token stays on the server.');
+  }
+  const serverSessions = options.serverSessions && options.serverSessions.store ? createServerSessions({ store: options.serverSessions.store }) : null;
   /* "kid" in every access token: which key signed it, so a key can rotate
      (or be revoked) without guessing. Letters, digits, "-" and "_" only. */
   if (options.jwtKeyId !== undefined && (typeof options.jwtKeyId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(options.jwtKeyId))) {
@@ -95,6 +105,7 @@ function normalizeOptions(options = {}) {
     ...options,
     jwtSecret,
     jwtAlgorithms,
+    serverSessions,
     jwtIssuer: options.jwtIssuer,
     jwtAudience: options.jwtAudience,
     usersStore,
@@ -173,7 +184,7 @@ function createSaasApp(options = {}) {
   app.use(createApiLimiter(normalized.apiRateLimit));
 
   const sessionCookieName = (normalized.cookie && normalized.cookie.name) || DEFAULT_SESSION_COOKIE_NAME;
-  const extractToken = normalized.extractToken || ((req) => {
+  const presented = (req) => {
     const cookieToken = req.cookies && req.cookies[sessionCookieName];
     if (cookieToken) return cookieToken;
     const authorization = req.headers && req.headers.authorization;
@@ -181,11 +192,23 @@ function createSaasApp(options = {}) {
       return authorization.slice('Bearer '.length);
     }
     return null;
-  });
+  };
+  /* Une session côté serveur : le cookie (ou le Bearer d'une application) porte l'identifiant ; le jeton est relu
+     sur le serveur, puis vérifié comme tout jeton. Un identifiant inconnu ne donne rien (401). */
+  const extractToken = normalized.extractToken || (normalized.serverSessions
+    ? async (req) => {
+      const value = presented(req);
+      if (!value || !isServerSessionId(value)) return value;
+      req.astratraSessionId = value;
+      return normalized.serverSessions.resolve(value);
+    }
+    : presented);
 
   const authMiddleware = createAuthMiddleware({
-    secret: normalized.jwtSecret,
+    // La vérification : un jeu de clés publiques (rotation sans coupure) s'il est donné, sinon la clé des jetons.
+    secret: normalized.jwtVerificationKeys || normalized.jwtSecret,
     legacySecret: normalized.legacyJwtSecret,
+    revokedKeyIds: normalized.jwtRevokedKeyIds,
     algorithms: normalized.jwtAlgorithms,
     issuer: normalized.jwtIssuer,
     audience: normalized.jwtAudience,

@@ -1,6 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
-const { signJwt } = require('@astratra/security');
+const { signJwt, decodeJwt } = require('@astratra/security');
 const { apiResponse, AppError, asyncHandler, validateMiddleware, body } = require('@astratra/core');
 const { clearSessionCookie, createWebauthnService, setSessionCookie } = require('@astratra/security');
 const { pickPublicUser } = require('../utils');
@@ -49,7 +49,8 @@ function createAuthRoutes(options) {
     refreshTokenService,
     passwordResetStore,
     passwordReset,
-    hashPassword
+    hashPassword,
+    serverSessions
   } = options;
   const cookieOptions = cookieOptionsFrom(options);
   const csrfMiddleware = options.csrfMiddleware || ((req, res, next) => next());
@@ -69,6 +70,17 @@ function createAuthRoutes(options) {
       ...(options.jwtAudience ? { audience: options.jwtAudience } : {})
     }
   );
+
+  /**
+   * Ce que le client garde : le jeton lui-même, ou, avec une session côté serveur (jeton post-quantique, trop gros
+   * pour un cookie), un identifiant court qui le redonne. Le cookie et le « token » rendu portent la même valeur.
+   */
+  const handOut = async (token, userId) => {
+    if (!serverSessions) return token;
+    const payload = decodeJwt(token);
+    const expiresAt = payload && typeof payload.exp === 'number' ? payload.exp * 1000 : Date.now() + 60 * 60 * 1000;
+    return serverSessions.open({ token, userId, expiresAt });
+  };
 
   /**
    * Open a session for an account whose identity is already proven — by the
@@ -91,7 +103,7 @@ function createAuthRoutes(options) {
 
     /* The family id travels in the access token so that signing out can revoke
        the refresh chain without the client having to hand it back. */
-    const token = signAccessToken(publicUser, refresh ? { rfid: refresh.familyId } : {});
+    const token = await handOut(signAccessToken(publicUser, refresh ? { rfid: refresh.familyId } : {}), user.id);
     if (res) setSessionCookie(res, token, cookieOptions);
 
     return {
@@ -130,7 +142,7 @@ function createAuthRoutes(options) {
       if (!user) throw new AppError('Session expired. Please sign in again.', 401);
 
       const publicUser = pickPublicUser(user, publicUserFields);
-      const token = signAccessToken(publicUser, { rfid: rotated.familyId });
+      const token = await handOut(signAccessToken(publicUser, { rfid: rotated.familyId }), user.id);
       setSessionCookie(res, token, cookieOptions);
 
       return apiResponse(res, 200, 'Session refreshed', {
@@ -150,6 +162,7 @@ function createAuthRoutes(options) {
     if (refreshTokenService && req.user && req.user.rfid) {
       await refreshTokenService.revokeFamily(req.user.rfid);
     }
+    if (serverSessions && req.astratraSessionId) await serverSessions.close(req.astratraSessionId);
     clearSessionCookie(res, cookieOptions);
     return res.status(200).json({ success: true });
   }));
@@ -161,6 +174,7 @@ function createAuthRoutes(options) {
     if (refreshTokenService && req.user && req.user.id) {
       await refreshTokenService.revokeAllForUser(String(req.user.id));
     }
+    if (serverSessions && req.user && req.user.id !== undefined) await serverSessions.closeAllForUser(String(req.user.id));
     clearSessionCookie(res, cookieOptions);
     return res.status(200).json({ success: true });
   }));

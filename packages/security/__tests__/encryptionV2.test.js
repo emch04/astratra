@@ -54,7 +54,7 @@ describe('createFieldCipher v2 : essais d\'attaque', () => {
   test("l'ancien format (trois parties) est encore lu, avec n'importe laquelle des clés", () => {
     const ancienne = generateFieldEncryptionKey();
     const ancien = ancienChiffrement(ancienne, '4242-4242');
-    const cipher = createFieldCipher({ keys: [{ key: generateFieldEncryptionKey() }, { key: ancienne }] });
+    const cipher = createFieldCipher({ keys: [{ key: generateFieldEncryptionKey() }, { key: ancienne }], legacyUntil: '2099-01-01' });
     expect(cipher.decrypt(ancien)).toBe('4242-4242');
     expect(cipher.needsReencrypt(ancien)).toBe(true);
     const neuf = cipher.reencrypt(ancien);
@@ -67,6 +67,28 @@ describe('createFieldCipher v2 : essais d\'attaque', () => {
     const key = generateFieldEncryptionKey();
     const ancien = ancienChiffrement(key, 'secret');
     expect(() => createFieldCipher({ key, acceptLegacy: false }).decrypt(ancien)).toThrow(/legacy/);
+  });
+
+  test("l'ancien format n'est plus lu sans fin : seulement jusqu'à legacyUntil (comme la politique transition), et jamais sans date", () => {
+    const key = generateFieldEncryptionKey();
+    const ancien = ancienChiffrement(key, 'secret');
+    expect(createFieldCipher({ key, legacyUntil: '2099-01-01' }).decrypt(ancien)).toBe('secret');
+    expect(createFieldCipher({ key, legacyUntil: new Date('2099-01-01') }).decrypt(ancien)).toBe('secret');
+    // Après la date : refusé, même avec la bonne clé.
+    expect(() => createFieldCipher({ key, legacyUntil: '2027-01-01', now: () => Date.parse('2027-01-02') }).decrypt(ancien)).toThrow(/legacyUntil/);
+    expect(() => createFieldCipher({ key, legacyUntil: '2001-01-01' }).decrypt(ancien)).toThrow(/legacyUntil/);
+    // Sans date : refusé, avec un message qui dit quoi faire.
+    expect(() => createFieldCipher({ key }).decrypt(ancien)).toThrow(/legacyUntil/);
+    // acceptLegacy: true sans date, une date illisible, ou deux réglages contraires : refusés à la création.
+    expect(() => createFieldCipher({ key, acceptLegacy: true })).toThrow(/legacyUntil/);
+    expect(() => createFieldCipher({ key, legacyUntil: 'bientôt' })).toThrow(/legacyUntil/);
+    expect(() => createFieldCipher({ key, acceptLegacy: false, legacyUntil: '2099-01-01' })).toThrow(/legacyUntil/);
+    expect(createFieldCipher({ key, acceptLegacy: true, legacyUntil: '2099-01-01' }).decrypt(ancien)).toBe('secret');
+    // Le format v2 n'a jamais de date de fin.
+    const cipher = createFieldCipher({ key, legacyUntil: '2001-01-01' });
+    expect(cipher.decrypt(cipher.encrypt('neuf'))).toBe('neuf');
+    // needsReencrypt reconnaît toujours l'ancien format, même après la date (pour savoir ce qui reste à réécrire).
+    expect(cipher.needsReencrypt(ancien)).toBe(true);
   });
 
   test('rotation sans coupure : la nouvelle clé chiffre, l\'ancienne déchiffre encore ce qu\'elle avait chiffré', () => {

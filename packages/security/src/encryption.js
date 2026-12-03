@@ -65,8 +65,10 @@ const contextOf = (context) => {
  *
  * Plusieurs clés (rotation sans coupure) : la première de `keys` chiffre, toutes déchiffrent ce qu'elles ont chiffré.
  * `needsReencrypt` et `reencrypt` réécrivent peu à peu les anciennes valeurs ; ensuite l'ancienne clé se retire.
- * L'ancien format à trois parties (`iv.étiquette.chiffré`, sans clé nommée) est encore lu, essayé avec chaque clé,
- * tant que `acceptLegacy` n'est pas `false`. `revokedKeyIds` refuse une clé compromise même encore listée.
+ * L'ancien format à trois parties (`iv.étiquette.chiffré`, sans clé nommée ni données associées) n'est lu que pendant
+ * une transition qui a une fin, comme la politique `transition` des signatures : jusqu'à `legacyUntil` (une date),
+ * essayé avec chaque clé ; sans date, ou après elle, il est refusé (réécrivez-le avant avec `reencrypt`).
+ * `revokedKeyIds` refuse une clé compromise même encore listée.
  *
  * Generate a key once: generateFieldEncryptionKey(), store it as a secret
  * (env var), never in the repo.
@@ -92,7 +94,20 @@ const createFieldCipher = (options = {}) => {
   }
   const [currentKeyId, currentKey] = keys.entries().next().value;
   if (revoked.has(currentKeyId)) throw new Error(`createFieldCipher: the current key "${currentKeyId}" is revoked; put a new key first.`);
-  const acceptLegacy = options.acceptLegacy !== false;
+  /* L'ancien format : jamais sans fin. `legacyUntil` dit jusqu'à quand il est lu ; `acceptLegacy: true` l'exige ;
+     `acceptLegacy: false` avec une date est contradictoire. */
+  if (options.acceptLegacy === false && options.legacyUntil !== undefined) {
+    throw new Error('createFieldCipher: acceptLegacy: false and legacyUntil contradict each other; give one of them.');
+  }
+  let legacyUntil = null;
+  if (options.legacyUntil !== undefined) {
+    const ms = options.legacyUntil instanceof Date ? options.legacyUntil.getTime() : typeof options.legacyUntil === 'number' ? options.legacyUntil : Date.parse(options.legacyUntil);
+    if (!Number.isFinite(ms)) throw new Error('createFieldCipher: legacyUntil must be a date (for example "2027-03-01").');
+    legacyUntil = ms;
+  } else if (options.acceptLegacy === true) {
+    throw new Error('createFieldCipher: acceptLegacy: true needs legacyUntil, the date after which the legacy format is refused.');
+  }
+  const now = options.now || Date.now;
   const fixedContext = contextOf(options.context);
 
   const decryptWith = (key, iv, authTag, ciphertext, aad) => {
@@ -140,7 +155,9 @@ const createFieldCipher = (options = {}) => {
       const ctx = context === undefined ? fixedContext : contextOf(context);
       const parsed = parse(payload);
       if (parsed.legacy) {
-        if (!acceptLegacy) throw new Error('createFieldCipher.decrypt: the legacy format is no longer accepted (acceptLegacy: false).');
+        if (legacyUntil === null || now() > legacyUntil) {
+          throw new Error('createFieldCipher.decrypt: the legacy format (iv.tag.ciphertext) is no longer read: give legacyUntil (a date) for a transition, and reencrypt the old values before it.');
+        }
         // L'ancien format ne nomme pas sa clé : chaque clé non révoquée est essayée. Il n'a ni version ni contexte.
         for (const [id, key] of keys) {
           if (revoked.has(id)) continue;

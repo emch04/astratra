@@ -20,8 +20,16 @@
  * - `classique` : algorithmes classiques seuls (aujourd'hui ES256) ; l'ancien format de l'application est refusé ;
  * - `transition` : le nouveau format est toujours écrit ; l'ancien format de l'application reste lu jusqu'à
  *   `transitionUntil`, et seulement avec les clés marquées `legacy` (voir legacyKeys) ;
- * - `hybride` : au moins un algorithme classique et un algorithme post-quantique, tous exigés. Le registre de cette
- *   version n'a pas encore d'algorithme post-quantique (ML-DSA-65 viendra) : `hybride` est refusée à la création.
+ * - `hybride` : au moins un algorithme classique et un algorithme post-quantique (ES256 et ML-DSA-65), tous exigés.
+ *   Une enveloppe à qui l'on a retiré une signature est refusée, même si elle ressemble à une enveloppe classique.
+ *
+ * Passer à l'hybride (PQ2) : `transition` avec les algorithmes hybrides écrit l'hybride, et lit encore, jusqu'à
+ * `transitionUntil`, une enveloppe classique (les seuls algorithmes classiques) signée par une clé marquée `legacy`
+ * (un service pas encore à jour) ; jamais avec la clé d'un service déjà hybride. `sealClassical` écrit aussi le format
+ * classique pendant ce temps, pour les services pas encore à jour.
+ *
+ * ML-DSA-65 signe ici l'entrée étiquetée telle quelle (FIPS 204, contexte vide) : la séparation des domaines est dans
+ * l'étiquette signée. Ce n'est pas le composite JOSE (voir jwt.js), mais deux signatures indépendantes, toutes deux exigées.
  *
  * Le registre des algorithmes est fermé : tout ce qui n'y est pas est refusé.
  */
@@ -36,7 +44,8 @@ const POLICIES = ['classique', 'transition', 'hybride'];
 
 /** Le registre fermé : nom JOSE → famille, contrôle de la clé, signature, vérification. */
 const ENVELOPE_ALGORITHMS = Object.freeze({
-  ES256: Object.freeze({ family: 'classique', signatureLength: 64 })
+  ES256: Object.freeze({ family: 'classique', signatureLength: 64 }),
+  'ML-DSA-65': Object.freeze({ family: 'post-quantique', signatureLength: 3309, standard: 'FIPS 204' })
 });
 
 const IMPLEMENTATIONS = {
@@ -46,6 +55,13 @@ const IMPLEMENTATIONS = {
     },
     sign: (input, key) => crypto.sign('sha256', input, { key, dsaEncoding: 'ieee-p1363' }),
     verify: (input, key, signature) => signature.length === 64 && crypto.verify('sha256', input, { key, dsaEncoding: 'ieee-p1363' }, signature)
+  },
+  'ML-DSA-65': {
+    check(key) {
+      if (key.asymmetricKeyType !== 'ml-dsa-65') throw new Error('createEnvelope: ML-DSA-65 needs an ML-DSA-65 key (Node.js 24.8 or later).');
+    },
+    sign: (input, key) => crypto.sign(null, input, key),
+    verify: (input, key, signature) => signature.length === 3309 && crypto.verify(null, input, key, signature)
   }
 };
 
@@ -100,10 +116,12 @@ function createEnvelope(options = {}) {
   }
   if (new Set(algorithms).size !== algorithms.length) throw new Error('createEnvelope: an algorithm is listed twice.');
   const families = algorithms.map((alg) => ENVELOPE_ALGORITHMS[alg].family);
-  if (policy === 'hybride' && !(families.includes('classique') && families.includes('post-quantique'))) {
-    throw new Error('createEnvelope: policy "hybride" needs a classical and a post-quantum algorithm; this version has no post-quantum algorithm yet.');
-  }
-  if (policy !== 'hybride' && families.includes('post-quantique')) throw new Error(`createEnvelope: policy "${policy}" takes classical algorithms only; use "hybride".`);
+  const hybrid = families.includes('post-quantique');
+  if (policy === 'hybride' && !hybrid) throw new Error('createEnvelope: policy "hybride" needs a post-quantum algorithm (ML-DSA-65) with a classical one (ES256).');
+  if (hybrid && !families.includes('classique')) throw new Error('createEnvelope: a post-quantum algorithm goes with a classical one (ES256 and ML-DSA-65): both are required.');
+  if (policy === 'classique' && hybrid) throw new Error('createEnvelope: policy "classique" takes classical algorithms only; use "hybride" (or "transition" while moving to it).');
+  /** En transition vers l'hybride : les algorithmes du format classique encore lu (et écrit par sealClassical). */
+  const classicalAlgorithms = policy === 'transition' && hybrid ? algorithms.filter((alg) => ENVELOPE_ALGORITHMS[alg].family === 'classique') : null;
   const transitionUntil = policy === 'transition' ? parseDate(options.transitionUntil) : null;
   const revoked = new Set(options.revokedKeyIds || []);
   const now = options.now || Date.now;
@@ -134,15 +152,17 @@ function createEnvelope(options = {}) {
     });
   }
 
-  function seal(body) {
+  function sealWith(chosen, body) {
     if (!signers) throw new Error('createEnvelope: options.signingKeys is needed to seal.');
     const bytes = Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
-    const header = Buffer.from(JSON.stringify({ v: VERSION, u: usage, alg: algorithms, kid: signers.map((s) => s.id) }), 'utf8').toString('base64url');
+    const header = Buffer.from(JSON.stringify({ v: VERSION, u: usage, alg: chosen.map((s) => s.alg), kid: chosen.map((s) => s.id) }), 'utf8').toString('base64url');
     const encodedBody = bytes.toString('base64url');
     const input = signingInput(usage, header, encodedBody);
-    const signatures = signers.map((s) => IMPLEMENTATIONS[s.alg].sign(input, s.key).toString('base64url'));
+    const signatures = chosen.map((s) => IMPLEMENTATIONS[s.alg].sign(input, s.key).toString('base64url'));
     return [header, encodedBody, ...signatures].join('.');
   }
+  const seal = (body) => sealWith(signers || [], body);
+  const inTransition = () => classicalAlgorithms !== null && now() <= transitionUntil;
 
   const refuse = (reason) => ({ valid: false, reason });
 
@@ -150,7 +170,11 @@ function createEnvelope(options = {}) {
     if (typeof envelope !== 'string' || envelope.length === 0) return refuse('malformed');
     if (envelope.length > maxLength) return refuse('too-long');
     const parts = envelope.split('.');
-    if (parts.length !== 2 + algorithms.length) return refuse('malformed');
+    // En transition vers l'hybride, une enveloppe classique (une signature par algorithme classique) peut encore venir
+    // d'un service pas encore à jour : elle n'est lue qu'avec des clés marquées « anciennes » (voir plus bas).
+    const classical = classicalAlgorithms !== null && parts.length === 2 + classicalAlgorithms.length && inTransition();
+    const expected = classical ? classicalAlgorithms : algorithms;
+    if (parts.length !== 2 + expected.length) return refuse('malformed');
     const [encodedHeader, encodedBody, ...encodedSignatures] = parts;
     const headerBytes = decodePart(encodedHeader);
     // Un corps vide s'écrit vide : c'est la seule partie qui peut l'être.
@@ -167,29 +191,31 @@ function createEnvelope(options = {}) {
     if (header.v !== VERSION) return refuse('version');
     if (header.u !== usage) return refuse('usage');
     // Exactement les algorithmes de la configuration, dans son ordre : ni un de moins, ni un autre.
-    if (!sameList(header.alg, algorithms)) return refuse('algorithm');
-    if (!Array.isArray(header.kid) || header.kid.length !== algorithms.length || !header.kid.every((k) => typeof k === 'string' && KEY_ID.test(k))) return refuse('malformed');
+    if (!sameList(header.alg, expected)) return refuse('algorithm');
+    if (!Array.isArray(header.kid) || header.kid.length !== expected.length || !header.kid.every((k) => typeof k === 'string' && KEY_ID.test(k))) return refuse('malformed');
     const chosen = [];
-    for (let i = 0; i < algorithms.length; i++) {
+    for (let i = 0; i < expected.length; i++) {
       const id = header.kid[i];
       if (revoked.has(id)) return refuse('key-revoked');
-      const known = keys.get(algorithms[i]).get(id);
+      const known = keys.get(expected[i]).get(id);
       if (!known) return refuse('key-unknown');
+      // Aucune rétrogradation : la clé d'un service déjà hybride ne vaut jamais pour une enveloppe classique.
+      if (classical && !known.legacy) return refuse('key-not-legacy');
       chosen.push(known.key);
     }
     const input = signingInput(usage, encodedHeader, encodedBody);
-    for (let i = 0; i < algorithms.length; i++) {
+    for (let i = 0; i < expected.length; i++) {
       const signature = decodePart(encodedSignatures[i]);
       if (!signature) return refuse('malformed');
-      let good = false;
+      let good;
       try {
-        good = IMPLEMENTATIONS[algorithms[i]].verify(input, chosen[i], signature);
+        good = IMPLEMENTATIONS[expected[i]].verify(input, chosen[i], signature);
       } catch {
         good = false;
       }
       if (!good) return refuse('bad-signature');
     }
-    return { valid: true, body, keyIds: header.kid.slice(), algorithms: header.alg.slice() };
+    return { valid: true, body, keyIds: header.kid.slice(), algorithms: header.alg.slice(), ...(classical ? { classical: true } : {}) };
   }
 
   /**
@@ -205,7 +231,15 @@ function createEnvelope(options = {}) {
     return found;
   }
 
-  return { seal, open, legacyKeys, policy, usage, algorithms: algorithms.slice(), transitionUntil };
+  const envelope = { seal, open, legacyKeys, policy, usage, algorithms: algorithms.slice(), transitionUntil };
+  // Pendant la transition vers l'hybride seulement : la même charge au format classique, pour un service pas encore à jour.
+  if (inTransition() && signers) {
+    envelope.sealClassical = (body) => {
+      if (!inTransition()) throw new Error('createEnvelope: the transition is over (transitionUntil): the classical format is no longer written.');
+      return sealWith(signers.filter((s) => classicalAlgorithms.includes(s.alg)), body);
+    };
+  }
+  return envelope;
 }
 
 module.exports = { createEnvelope, envelopeKeyIdOf, ENVELOPE_ALGORITHMS };

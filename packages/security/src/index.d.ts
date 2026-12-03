@@ -175,8 +175,15 @@ export interface FieldCipherOptions {
   keys?: FieldCipherKey[];
   /** Keys refused even when still listed (a compromised key). */
   revokedKeyIds?: string[];
-  /** false once every value is rewritten: the legacy three-part format is then refused. Default true. */
+  /**
+   * The legacy three-part format (iv.tag.ciphertext) is read only until this date, like the "transition" policy of
+   * envelopes; without it, or after it, it is refused. Rewrite old values with reencrypt before.
+   */
+  legacyUntil?: Date | number | string;
+  /** true requires legacyUntil; false refuses the legacy format (and cannot go with legacyUntil). */
   acceptLegacy?: boolean;
+  /** For tests: the clock (ms). */
+  now?: () => number;
   /** Authenticated context for every call (for example "table.field"); a per-call context overrides it. */
   context?: string;
 }
@@ -237,7 +244,7 @@ export interface EnvelopeOptions {
 export type EnvelopeRefusal = 'malformed' | 'too-long' | 'version' | 'usage' | 'algorithm' | 'key-unknown' | 'key-revoked' | 'bad-signature';
 
 export type EnvelopeVerdict =
-  | { valid: true; body: Buffer; keyIds: string[]; algorithms: string[] }
+  | { valid: true; body: Buffer; keyIds: string[]; algorithms: string[]; /** A classical envelope read during a transition to hybride (legacy key). */ classical?: true }
   | { valid: false; reason: EnvelopeRefusal };
 
 export interface Envelope {
@@ -247,6 +254,8 @@ export interface Envelope {
   open(envelope: unknown): EnvelopeVerdict;
   /** The keys the application's legacy format may still be verified with, right now (transition only). */
   legacyKeys(): { alg: string; id: string; key: import('crypto').KeyObject }[];
+  /** During a transition to hybride only: the same body in the classical format, for a service not yet updated. */
+  sealClassical?: (body: string | Buffer) => string;
   readonly policy: EnvelopePolicy;
   readonly usage: string;
   readonly algorithms: string[];
@@ -257,10 +266,15 @@ export interface Envelope {
 export function createEnvelope(options: EnvelopeOptions): Envelope;
 /** The id of a key: SHA-256 of its public key (SPKI, DER), base64url, truncated to 96 bits. */
 export function envelopeKeyIdOf(key: unknown): string;
-export const ENVELOPE_ALGORITHMS: Readonly<Record<string, Readonly<{ family: 'classique' | 'post-quantique'; signatureLength: number }>>>;
+export const ENVELOPE_ALGORITHMS: Readonly<Record<string, Readonly<{ family: 'classique' | 'post-quantique'; signatureLength: number; standard?: string }>>>;
 
 export interface AuthMiddlewareOptions<TDecoded = Record<string, unknown>> {
-  secret: string;
+  /** A secret (HS*), a key, a JWK, or a JWK Set ({ keys }) chosen by "kid". */
+  secret: JwtKey;
+  /** Key ids refused even when still configured (a compromised key). */
+  revokedKeyIds?: string[];
+  /** The accepted revisions of the JOSE composite draft (default: COMPOSITE_REVISION). */
+  compositeRevisions?: string[];
   legacySecret?: string;
   algorithms?: string[];
   issuer?: string;
@@ -268,7 +282,7 @@ export interface AuthMiddlewareOptions<TDecoded = Record<string, unknown>> {
   clockTolerance?: number;
   maxAge?: string | number;
   message?: unknown;
-  extractToken?: (req: RequestLike) => string | null | undefined;
+  extractToken?: (req: RequestLike) => Awaitable<string | null | undefined>;
   verifySession?: (decoded: TDecoded) => Awaitable<boolean>;
   revocationStore?: RevocationStore;
 }
@@ -1121,8 +1135,11 @@ export function importDevicePublicKey(value: string): string;
 export const DEVICE_SIGNATURE_HEADERS: { device: string; time: string; nonce: string; signature: string; key: string };
 
 /** Les jetons JWT (JWS compact), sans jsonwebtoken. */
-export type JwtAlgorithm = 'HS256' | 'HS384' | 'HS512' | 'RS256' | 'RS384' | 'RS512' | 'PS256' | 'PS384' | 'PS512' | 'ES256' | 'ES384' | 'ES512';
-export type JwtKey = string | Buffer | import('node:crypto').KeyObject;
+export type JwtAlgorithm = 'HS256' | 'HS384' | 'HS512' | 'RS256' | 'RS384' | 'RS512' | 'PS256' | 'PS384' | 'PS512' | 'ES256' | 'ES384' | 'ES512' | 'ML-DSA-65' | 'ML-DSA-65-ES256';
+/** A JWK: AKP for ML-DSA-65 (RFC 9964) and ML-DSA-65-ES256 (draft-ietf-jose-pq-composite-sigs-07), EC, RSA… */
+export interface Jwk { kty: string; alg?: string; kid?: string; pub?: string; priv?: string; [member: string]: unknown }
+export interface JwkSet { keys: Jwk[] }
+export type JwtKey = string | Buffer | import('node:crypto').KeyObject | Jwk | JwkSet;
 export interface SignJwtOptions {
   algorithm?: JwtAlgorithm;
   /** Secondes, ou durée « 15m », « 2 days » (sans unité : millisecondes). */
@@ -1151,10 +1168,40 @@ export interface VerifyJwtOptions {
   ignoreExpiration?: boolean;
   ignoreNotBefore?: boolean;
   complete?: boolean;
+  /** Key ids refused even when still in the key set (a compromised key). */
+  revokedKeyIds?: string[];
+  /** The accepted revisions of the JOSE composite draft, read from the signed "pqrev" header (default: COMPOSITE_REVISION). */
+  compositeRevisions?: string[];
 }
 export function signJwt(payload: Record<string, unknown>, key: JwtKey, options?: SignJwtOptions): string;
 export function verifyJwt<T = Record<string, unknown>>(token: string, key: JwtKey, options: VerifyJwtOptions): T;
 export function decodeJwt(token: string, options?: { complete?: boolean }): unknown;
+/** A compact JWS, verified, its payload left as bytes. */
+export function verifyJws(token: string, key: JwtKey, options: Pick<VerifyJwtOptions, 'algorithms' | 'maxTokenLength' | 'revokedKeyIds' | 'compositeRevisions'>): { header: Record<string, unknown>; payload: Buffer; signature: string };
+/** A new key pair as JWKs, kid = RFC 7638 thumbprint; the composite's two parts are generated together. */
+export function generateJwtKeyPair(alg: 'ES256' | 'ML-DSA-65' | 'ML-DSA-65-ES256'): { privateJwk: Jwk; publicJwk: Jwk };
+/** The RFC 7638 JWK thumbprint (AKP: alg, kty, pub). */
+export function jwkThumbprint(jwk: Jwk | string): string;
+/** The revision of the JOSE composite signatures draft this package follows (written in the "pqrev" header). */
+export const COMPOSITE_REVISION: string;
+
+/** Server-side sessions: a token too big for a cookie stays on the server; the client keeps a short opaque id. */
+export interface ServerSessionRecord { key: string; userId: string | null; sealed: string; expiresAt: number }
+export interface ServerSessionStore {
+  save(record: ServerSessionRecord): Awaitable<void>;
+  find(key: string): Awaitable<ServerSessionRecord | null>;
+  delete(key: string): Awaitable<void>;
+  deleteForUser?(userId: string): Awaitable<void>;
+}
+export interface ServerSessions {
+  open(session: { token: string; userId?: string | number | null; expiresAt: number }): Promise<string>;
+  resolve(id: unknown): Promise<string | null>;
+  close(id: unknown): Promise<void>;
+  closeAllForUser(userId: string | number): Promise<void>;
+}
+export function createServerSessions(options: { store: ServerSessionStore; now?: () => number }): ServerSessions;
+export function createMemoryServerSessionStore(): ServerSessionStore & { dump(): ServerSessionRecord[] };
+export function isServerSessionId(value: unknown): boolean;
 export class JsonWebTokenError extends Error {}
 export class TokenExpiredError extends JsonWebTokenError { expiredAt: Date }
 export class NotBeforeError extends JsonWebTokenError { date: Date }
