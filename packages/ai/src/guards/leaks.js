@@ -52,12 +52,56 @@ function ipv4Valid(value) {
   return value.split('.').every((part) => Number(part) <= 255 && !(part.length > 1 && part.startsWith('0')));
 }
 
+/*
+ * Les adresses de courriel, en un seul passage. Une expression « partie locale + @ + domaine » essayée à partir de
+ * chaque caractère relisait toute la suite à chaque essai : sur un long texte sans adresse (des lettres, des
+ * chiffres, des points), son temps croissait comme le carré de la longueur, et un seul message bloquait le processus.
+ * Ici on part de chaque « @ » : la partie locale est lue vers la gauche (jusqu'à la fin de l'adresse précédente), le
+ * domaine vers la droite, une seule fois. Mêmes adresses, aux mêmes endroits.
+ */
+const EMAIL_LOCAL = /[A-Za-z0-9._%+-]/;
+const EMAIL_DOMAIN = /[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/y;
+function findEmails(text) {
+  const matches = [];
+  let floor = 0;
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+    let start = at;
+    while (start > floor && EMAIL_LOCAL.test(text[start - 1])) start -= 1;
+    if (start === at) continue;
+    EMAIL_DOMAIN.lastIndex = at + 1;
+    const domain = EMAIL_DOMAIN.exec(text);
+    if (!domain) continue;
+    const end = at + 1 + domain[0].length;
+    matches.push({ index: start, value: text.slice(start, end) });
+    floor = end;
+    at = end - 1;
+  }
+  return matches;
+}
+
+/* Les clés privées, de leur en-tête à leur pied. Chercher le pied à partir de chaque en-tête relisait la suite du
+   texte autant de fois qu'il y avait d'en-têtes sans pied : ici, sans pied plus loin, on s'arrête. */
+function findPrivateKeys(text) {
+  const matches = [];
+  const begin = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
+  const end = /-----END [A-Z ]*PRIVATE KEY-----/g;
+  for (let head = begin.exec(text); head; head = begin.exec(text)) {
+    end.lastIndex = head.index + head[0].length;
+    const foot = end.exec(text);
+    if (!foot) break;
+    const stop = foot.index + foot[0].length;
+    matches.push({ index: head.index, value: text.slice(head.index, stop) });
+    begin.lastIndex = stop;
+  }
+  return matches;
+}
+
 const DETECTORS = [
-  { type: 'privateKey', pattern: () => /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, valid: () => true },
+  { type: 'privateKey', find: findPrivateKeys, valid: () => true },
   { type: 'jwt', pattern: () => /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, valid: () => true },
   { type: 'apiKey', pattern: () => new RegExp(API_KEY.source, 'g'), valid: () => true },
   { type: 'ip', pattern: () => /(?<![\w.:])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?<![\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![\w:])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?(?![\w:])/gi, valid: (value) => (value.includes('.') ? ipv4Valid(value) : (value.match(/:/g) || []).length >= 2) },
-  { type: 'email', pattern: () => /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, valid: () => true },
+  { type: 'email', find: findEmails, valid: () => true },
   { type: 'iban', pattern: () => /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{2,5}){3,8}\b/g, valid: ibanValid },
   { type: 'card', pattern: () => /\b(?:\d[ -]?){13,19}\b/g, valid: (value) => luhnValid(value.replace(/\D/g, '')) },
   {
@@ -80,12 +124,23 @@ const normal = (type, value) => {
 /** Structured personal data in a text: [{ type, value, start, end }] (values stay in memory, never in events). */
 function findPersonalData(text, types) {
   const found = [];
+  const source = String(text);
   for (const detector of DETECTORS) {
     if (types && !types.includes(detector.type)) continue;
-    for (const match of String(text).matchAll(detector.pattern())) {
-      const overlaps = found.some((f) => match.index < f.end && match.index + match[0].length > f.start);
-      if (overlaps || !detector.valid(match[0])) continue;
-      found.push({ type: detector.type, value: match[0], key: normal(detector.type, match[0]), start: match.index, end: match.index + match[0].length });
+    /* Ce que les détecteurs précédents ont pris, dans l'ordre du texte : les trouvailles de celui-ci arrivent dans
+       le même ordre, un seul curseur suffit (comparer chaque trouvaille à toutes les autres coûtait le carré de leur
+       nombre). */
+    const taken = found.slice().sort((a, b) => a.start - b.start);
+    let cursor = 0;
+    const matches = detector.find
+      ? detector.find(source)
+      : Array.from(source.matchAll(detector.pattern()), (match) => ({ index: match.index, value: match[0] }));
+    for (const match of matches) {
+      const end = match.index + match.value.length;
+      while (cursor < taken.length && taken[cursor].end <= match.index) cursor += 1;
+      const overlaps = cursor < taken.length && taken[cursor].start < end;
+      if (overlaps || !detector.valid(match.value)) continue;
+      found.push({ type: detector.type, value: match.value, key: normal(detector.type, match.value), start: match.index, end });
     }
   }
   return found.sort((a, b) => a.start - b.start);

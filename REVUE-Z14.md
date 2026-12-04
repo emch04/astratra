@@ -403,6 +403,36 @@ Douze constats : les trois demandés (quatre commits, le troisième couvrant deu
   d'application mobile).
 - **Rejouer** : `pnpm --filter @astratra/native-ui exec jest __tests__/attaque-liens.render.test.js`.
 
+### 15. Un seul message bloquait le serveur : recherche de données personnelles en temps quadratique (`ai` 2.0.2)
+
+- **Attaque.** Les gardes d'IA (`createGuards`) cherchent les données personnelles dans chaque message reçu, chaque
+  résultat d'outil de confiance et chaque réponse. La recherche des adresses de courriel repartait de chaque caractère
+  et relisait la suite jusqu'au bout. Un message de 120 000 caractères sans la moindre adresse (une suite de « a », de
+  chiffres, de points, de tirets) occupe le processus douze secondes, pendant lesquelles il ne répond à personne ; le
+  temps quadruple quand la taille double (plus d'un quart d'heure à 1 Mo). Mesuré aussi : un méga-octet d'en-têtes de
+  clé privée sans pied prenait 3 secondes.
+- **Preuve avant** (Express 5, un client envoie le message, un autre demande l'état du service pendant ce temps) :
+  ```
+  ✕ un message de 120 000 caractères (une suite de lettres) ne bloque pas le serveur      Expected: < 1500  Received: 12078
+  ✕ … (une suite de chiffres)                                                             Received: 12319
+  ✕ … (des points)                                                                        Received: 12394
+  ✕ … (un début d'adresse sans fin)                                                       Received: 12414
+  ✕ … (des tirets)                                                                        Received: 12360
+  ✕ un méga-octet d'en-têtes de clé privée sans pied : pas de relecture pour chacun
+  ✓ des dizaines de milliers de données personnelles dans un message : le temps reste proportionnel
+  ✓ négatif : une clé privée entière est trouvée, d'un en-tête à son premier pied
+  ✓ négatifs : les mêmes adresses sont trouvées qu'avant, aux mêmes endroits
+  Tests: 6 failed, 3 passed, 9 total
+  ```
+- **Correction.** La recherche d'adresses part de chaque « @ » : partie locale lue vers la gauche, domaine vers la
+  droite, une seule fois ; celle des clés privées s'arrête quand il n'y a plus de pied plus loin ; le contrôle de
+  chevauchement entre trouvailles suit un curseur au lieu de comparer chaque trouvaille à toutes les autres. Les
+  essais négatifs fixent que les mêmes adresses sont trouvées, aux mêmes endroits (ils passent avant comme après).
+- **Preuve après** : `Tests: 9 passed` ; 1 Mo de lettres en 7 ms ; suite ai `462 passed`.
+- **Fichiers** : `packages/ai/src/guards/leaks.js`.
+- **Essai** : `packages/ai/__tests__/attaque-gardes-lenteur.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/ai exec jest __tests__/attaque-gardes-lenteur.test.js`.
+
 ## Défauts de fonctionnement (pas des failles)
 
 - **Essais de versions du générateur en échec sur la base.** `create-astratra-app` exige que les projets créés
