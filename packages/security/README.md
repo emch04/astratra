@@ -473,7 +473,7 @@ const revocationStore = createMemoryRevocationStore(); // dev/single-instance ; 
 
 const authMiddleware = createAuthMiddleware({
   secret: process.env.JWT_SECRET,
-  revocationStore // dérive automatiquement verifySession si tu n'en fournis pas un explicite
+  revocationStore // toujours lu ; une verifySession donnée s'ajoute à lui, sans le remplacer (1.18.1)
 });
 
 // au logout, pour invalider CE token précis :

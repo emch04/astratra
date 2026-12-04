@@ -103,7 +103,10 @@ const createAuthMiddleware = (options = {}) => {
   const extractToken = options.extractToken || defaultExtractToken;
   const unauthorizedMessage = options.message || DEFAULT_UNAUTHORIZED;
   const verificationOptions = verificationOptionsFrom(options);
-  const verifySession = options.verifySession || (options.revocationStore
+  /* Le magasin de révocation est toujours lu quand il est donné, PUIS la vérification de l'application. Avant, une
+     `verifySession` donnée remplaçait le magasin : il n'était plus jamais lu, et la déconnexion, « déconnecter
+     partout » ou un changement de mot de passe répondaient « succès » sans fermer le jeton volé. */
+  const verifyRevocation = options.revocationStore
     ? async (decoded) => {
         const revokedByToken = await options.revocationStore.isRevoked(decoded && decoded.jti);
         if (revokedByToken) return false;
@@ -120,7 +123,10 @@ const createAuthMiddleware = (options = {}) => {
 
         return true;
       }
-    : undefined);
+    : undefined;
+  const verifySession = verifyRevocation && options.verifySession
+    ? async (decoded) => (await verifyRevocation(decoded)) && Boolean(await options.verifySession(decoded))
+    : verifyRevocation || options.verifySession;
 
   return async (req, res, next) => {
     try {

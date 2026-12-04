@@ -338,6 +338,7 @@ export interface AuthMiddlewareOptions<TDecoded = Record<string, unknown>> {
   maxAge?: string | number;
   message?: unknown;
   extractToken?: (req: RequestLike) => Awaitable<string | null | undefined>;
+  /** Vérification de l'application, faite APRÈS le magasin de révocation (elle ne le remplace pas). */
   verifySession?: (decoded: TDecoded) => Awaitable<boolean>;
   revocationStore?: RevocationStore;
 }
