@@ -297,6 +297,11 @@ import * as Clipboard from 'expo-clipboard';
 />
 ```
 
+Un lien n'est touchable que si son schéma est permis : `http`, `https` et `mailto` par défaut
+(`linkSchemes` pour en permettre d'autres, par exemple le schéma de ton application). Ce
+composant affiche des réponses d'assistant, donc un texte qu'un contenu piégé peut dicter : un
+lien `tel:`, `sms:` ou vers une autre application reste du texte.
+
 Ce que l'analyseur garantit, chaque règle née d'un défaut vu à l'écran :
 
 - **une liste numérotée continue** malgré les puces glissées sous chaque étape —

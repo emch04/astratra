@@ -32,6 +32,7 @@ base : sans cela, une base synchrone sérialiserait d'elle-même les requêtes s
 | `@astratra/ai` | 2.0.1 | **2.0.2** |
 | `@astratra/agent` | 1.4.2 | **1.4.3** |
 | `@astratra/conscience` | 1.5.2 | **1.5.3** |
+| `@astratra/native-ui` | 1.3.0 | **1.3.1** |
 | `create-astratra-app` | 1.13.0 | **1.13.1** (versions demandées, pas un constat) |
 
 Journal : `CHANGELOG.md` (racine), section « revue de sécurité z14 ». Ordre de publication : core, security, puis
@@ -375,6 +376,32 @@ Douze constats : les trois demandés (quatre commits, le troisième couvrant deu
 - **Essai** : `packages/conscience/test/attaque-bilan-falsifie.test.js` (pas d'application HTTP ici : la candidate tourne
   dans le vrai bac à sable, par `runExperiment` et par l'exécution que le rejeu et le laboratoire utilisent).
 - **Rejouer** : `pnpm --filter @astratra/conscience exec node --test test/attaque-bilan-falsifie.test.js`.
+
+### 14. Lien d'une réponse d'IA : n'importe quel schéma s'ouvre au toucher (`native-ui` 1.3.1)
+
+- **Attaque.** `MarkdownView` affiche les réponses d'un assistant, donc un texte qu'un contenu piégé peut dicter
+  (injection de prompt). Un lien Markdown y était touchable quel que soit son schéma, et le toucher appelait
+  `Linking.openURL` tel quel : « [Voir le reçu](tel:+33899…) » compose un numéro surtaxé, « sms: » prépare un message,
+  un schéma d'application ouvre un lien profond (de cette application ou d'une autre) avec les paramètres de
+  l'attaquant, « file: » ouvre un fichier. Le texte affiché ne dit rien de la destination.
+- **Preuve avant** (vrai composant monté, liens touchés, lecture de ce qui arrive à `Linking.openURL`) :
+  ```
+  ✕ un lien au schéma dangereux n'est pas touchable : rien n'arrive à Linking.openURL
+  ✕ la fonction d'ouverture donnée par l'application ne reçoit pas non plus ces liens
+  ✕ négatifs : les liens web et les adresses de courriel s'ouvrent ; l'application peut permettre un schéma à elle
+  ✓ l'analyse garde le lien tel qu'écrit : c'est l'affichage qui décide
+  Tests: 3 failed, 1 passed, 4 total
+  ```
+  (Le négatif échoue avant parce qu'il règle la nouvelle option `linkSchemes` et vérifie que « tel: » n'est pas ouvert.)
+- **Correction.** Un lien n'est touchable que si son schéma est permis : `http`, `https`, `mailto` par défaut, option
+  `linkSchemes` ; tout autre lien est rendu comme du texte, y compris pour la fonction `onLinkPress` de l'application.
+  Une adresse sans schéma (un chemin de l'application) reste confiée à `onLinkPress`.
+- **Preuve après** : `Tests: 4 passed` ; suite native-ui `240 passed`.
+- **Fichiers** : `packages/native-ui/src/components/MarkdownView.js`, `packages/native-ui/src/index.d.ts`,
+  `packages/native-ui/README.md`.
+- **Essai** : `packages/native-ui/__tests__/attaque-liens.render.test.js` (pas de serveur ici : c'est un composant
+  d'application mobile).
+- **Rejouer** : `pnpm --filter @astratra/native-ui exec jest __tests__/attaque-liens.render.test.js`.
 
 ## Défauts de fonctionnement (pas des failles)
 

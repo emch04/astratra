@@ -214,6 +214,8 @@ export interface MarkdownViewProps {
   /** Style overrides by name (body, heading, tableCell, …), merged with the defaults. */
   styles?: Record<string, NativeStyle>;
   onLinkPress?: (href: string) => void;
+  /** Schemes a link may have to be tappable. Default: http, https, mailto. Any other link is shown as plain text. */
+  linkSchemes?: string[];
   /** Copies one code block; the button shows only with a copyIcon. */
   onCopyCode?: (text: string) => void | Promise<void>;
   copyLabel?: string;
