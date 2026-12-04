@@ -3,6 +3,15 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-04 — revue de sécurité z13 (à publier) : les packs eux-mêmes
+
+### Versions
+`@astratra/security` 1.18.1.
+
+### Sécurité
+Chaque défaut est prouvé par une attaque (vrai serveur HTTP Express 5, vraie base SQLite en mémoire) en échec avant sa correction.
+- `@astratra/security` 1.18.1 — **Jetons de renouvellement présentés deux fois en même temps.** Deux `rotate` simultanés du même jeton lisaient la ligne avant que l'un ne la marque consommée : chacun recevait un jeton neuf, et le rejeu n'était jamais vu (le voleur gardait une session). Les rotations d'un même jeton passent maintenant l'une après l'autre dans un processus, et `markConsumed` qui rend `false` (consommation comparée puis écrite d'un seul geste, ce que fait désormais le magasin en mémoire) vaut rejeu entre processus.
+
 ## 2026-12-04 — `@astratra/saas-kit` 3.0.0 et `create-astratra-app` 1.13.0 (à publier) : routes des comptes, quatre défauts de sécurité
 
 ### Versions
