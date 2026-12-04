@@ -62,6 +62,64 @@ function headWithoutCuttingWords(text, max) {
  * @param {Function} [options.typeOf]    (value) => type for register names. Default 'PERSON'.
  * @param {Function} [options.keep]      (value) => true to never mask it (a product name…).
  */
+/*
+ * Au-delà de quelques dizaines de valeurs, masquer ou démasquer en relisant le texte une fois par valeur coûte le
+ * nombre de valeurs multiplié par la longueur du texte : un message fait de milliers d'adresses différentes occupait
+ * le processus plusieurs secondes. Les valeurs sont alors rangées dans un arbre de préfixes et le texte est lu une
+ * seule fois, la plus longue valeur l'emportant à chaque endroit. En dessous du seuil, rien ne change.
+ */
+const SEQUENTIAL_MAX = 64;
+const LEXICAL_CHAR = new RegExp(`[${LEXICAL}]`, 'u');
+const isLexical = (codePoint) => codePoint !== undefined && LEXICAL_CHAR.test(String.fromCodePoint(codePoint));
+const lexicalAt = (text, index) => index < text.length && isLexical(text.codePointAt(index));
+/* Le caractère qui finit juste avant `index` (une paire de substitution compte pour un caractère). */
+function codePointBefore(text, index) {
+  if (index <= 0) return undefined;
+  const low = text.charCodeAt(index - 1);
+  if (low >= 0xdc00 && low <= 0xdfff && index >= 2) {
+    const high = text.charCodeAt(index - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return text.codePointAt(index - 2);
+  }
+  return text.codePointAt(index - 1);
+}
+
+function createTrie() {
+  const root = { next: new Map(), payload: undefined };
+  return {
+    root,
+    add(key, payload) {
+      let node = root;
+      for (let i = 0; i < key.length; i += 1) {
+        const unit = key.charCodeAt(i);
+        let child = node.next.get(unit);
+        if (!child) { child = { next: new Map(), payload: undefined }; node.next.set(unit, child); }
+        node = child;
+      }
+      if (node.payload === undefined) node.payload = payload;
+    },
+    /* La plus longue clé qui commence à `start` et dont la fin est acceptée : { end, payload } ou null. */
+    longest(text, start, accepts) {
+      let node = root;
+      let best = null;
+      for (let i = start; i < text.length; i += 1) {
+        node = node.next.get(text.charCodeAt(i));
+        if (!node) break;
+        if (node.payload !== undefined && accepts(i + 1)) best = { end: i + 1, payload: node.payload };
+      }
+      return best;
+    },
+    /* `text` est-il le début d'une clé ? */
+    hasPrefix(text) {
+      let node = root;
+      for (let i = 0; i < text.length; i += 1) {
+        node = node.next.get(text.charCodeAt(i));
+        if (!node) return false;
+      }
+      return true;
+    }
+  };
+}
+
 function createReversibleMasker(options = {}) {
   const minLength = options.minLength || DEFAULT_MIN_LENGTH;
   const minScore = options.minScore === undefined ? DEFAULT_MIN_SCORE : options.minScore;
@@ -87,6 +145,13 @@ function createReversibleMasker(options = {}) {
   let sequence = 0;
 
   const looksLikeToken = (value) => byToken.has(value) || byToken.has(`#${value}`);
+  /* Les arbres de préfixes, refaits seulement quand la table a changé. */
+  let version = 0;
+  let valueTries = null;
+  let tokenTrie = null;
+  let longestToken = 0;
+  const changed = () => { version += 1; };
+
   const alreadyMasked = /#[A-Z]+_\d+/;
 
   function tokenOf(value, type) {
@@ -98,6 +163,7 @@ function createReversibleMasker(options = {}) {
     } while (byToken.has(token));
     byToken.set(token, value);
     byValue.set(value, token);
+    changed();
     return token;
   }
 
@@ -117,7 +183,7 @@ function createReversibleMasker(options = {}) {
   function learn(names, type) {
     for (const raw of names || []) {
       const value = acceptable(raw);
-      if (value) register.add(value);
+      if (value && !register.has(value)) { register.add(value); changed(); }
       if (value && type) typeOverride.set(value, type);
     }
   }
@@ -137,13 +203,17 @@ function createReversibleMasker(options = {}) {
         const value = acceptable(match[0]);
         if (!value) continue;
         tokenOf(value, type);
-        loose.add(value);
+        if (!loose.has(value)) { loose.add(value); changed(); }
       }
     }
 
     /* Longest first: "Marie Kabongo" before "Marie". Case-sensitive for the
        register; a value absent from the text creates no token. */
     const candidates = [...new Set([...register, ...byValue.keys()])].sort((a, b) => b.length - a.length);
+    if (candidates.length > SEQUENTIAL_MAX) {
+      const once = maskOnce(out, candidates);
+      if (once !== null) return once;
+    }
     for (const value of candidates) {
       const caseSensitive = !loose.has(value);
       const present = caseSensitive ? out.includes(value) : out.toLowerCase().includes(value.toLowerCase());
@@ -158,6 +228,38 @@ function createReversibleMasker(options = {}) {
    * Names the detector finds, for the register — deduplicated, filtered by
    * type, score and length; tokens already placed are not names.
    */
+  /* Toutes les valeurs connues, en une lecture du texte. Rend null quand la mise en minuscules change la longueur du
+     texte (les positions ne se correspondraient plus) : on garde alors le chemin valeur par valeur. */
+  function maskOnce(text, candidates) {
+    if (!valueTries || valueTries.version !== version) {
+      const exact = createTrie();
+      const folded = createTrie();
+      let anyFolded = false;
+      for (const value of candidates) {
+        if (loose.has(value)) { folded.add(value.toLowerCase(), value); anyFolded = true; } else exact.add(value, value);
+      }
+      valueTries = { version, exact, folded: anyFolded ? folded : null };
+    }
+    const { exact, folded } = valueTries;
+    const lower = folded ? text.toLowerCase() : null;
+    if (folded && lower.length !== text.length) return null;
+    const wholeUntil = (end) => !lexicalAt(text, end);
+    let out = '';
+    let from = 0;
+    for (let at = 0; at < text.length; at += 1) {
+      if (isLexical(codePointBefore(text, at))) continue;
+      let found = exact.longest(text, at, wholeUntil);
+      const foldedFound = folded ? folded.longest(lower, at, wholeUntil) : null;
+      if (foldedFound && (!found || foldedFound.end > found.end)) found = foldedFound;
+      if (!found) continue;
+      const value = found.payload;
+      out += text.slice(from, at) + tokenOf(value, typeOverride.get(value) || typeOf(value));
+      from = found.end;
+      at = found.end - 1;
+    }
+    return out + text.slice(from);
+  }
+
   async function detectNames(text) {
     if (!detect || typeof text !== 'string' || !text.trim()) return [];
     let found;
@@ -194,6 +296,7 @@ function createReversibleMasker(options = {}) {
 
   function unmask(text) {
     if (typeof text !== 'string' || !text || !byToken.size) return text;
+    if (byToken.size > SEQUENTIAL_MAX) return unmaskOnce(text);
     let out = text;
     const tokens = [...byToken.keys()].sort((a, b) => b.length - a.length);
     for (const token of tokens) {
@@ -206,6 +309,39 @@ function createReversibleMasker(options = {}) {
       }
     }
     return out;
+  }
+
+  /* Les jetons (et leur forme sans « # ») rangés dans un arbre de préfixes. */
+  function tokens() {
+    if (!tokenTrie || tokenTrie.version !== version) {
+      const trie = createTrie();
+      longestToken = 0;
+      for (const [token, value] of byToken) {
+        trie.add(token, value);
+        if (token.startsWith('#')) trie.add(token.slice(1), value);
+        if (token.length > longestToken) longestToken = token.length;
+      }
+      tokenTrie = { version, trie };
+    }
+    return tokenTrie.trie;
+  }
+
+  /* Tous les jetons, en une lecture du texte. */
+  function unmaskOnce(text) {
+    const trie = tokens();
+    const wholeUntil = (end) => !lexicalAt(text, end);
+    let out = '';
+    let from = 0;
+    for (let at = 0; at < text.length; at += 1) {
+      const before = codePointBefore(text, at);
+      if (before === 0x23 || isLexical(before)) continue;
+      const found = trie.longest(text, at, wholeUntil);
+      if (!found) continue;
+      out += text.slice(from, at) + found.payload;
+      from = found.end;
+      at = found.end - 1;
+    }
+    return out + text.slice(from);
   }
 
   function unmaskDeep(value) {
@@ -225,7 +361,7 @@ function createReversibleMasker(options = {}) {
    */
   async function* unmaskStream(chunks) {
     let carry = '';
-    const longest = () => Math.max(0, ...[...byToken.keys()].map((token) => token.length));
+    const longest = () => { tokens(); return longestToken; };
     for await (const chunk of chunks) {
       const text = carry + String(chunk);
       const hold = holdBack(text, longest());
@@ -238,12 +374,12 @@ function createReversibleMasker(options = {}) {
 
   function holdBack(text, maxLength) {
     if (!maxLength) return 0;
-    const tokens = [...byToken.keys()].flatMap((token) => (token.startsWith('#') ? [token, token.slice(1)] : [token]));
+    const trie = tokens();
     for (let size = Math.min(maxLength, text.length); size > 0; size -= 1) {
       const tail = text.slice(text.length - size);
       /* A whole token at the very end may still be followed by a digit that
          makes it another token: hold it too. */
-      if (tokens.some((token) => token.startsWith(tail))) return size;
+      if (trie.hasPrefix(tail)) return size;
     }
     return 0;
   }
@@ -277,6 +413,7 @@ function createReversibleMasker(options = {}) {
     for (const value of state.register) register.add(value);
     for (const [value, type] of state.types) typeOverride.set(value, type);
     sequence = state.sequence;
+    changed();
   }
 
   return {
