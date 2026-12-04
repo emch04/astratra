@@ -33,6 +33,7 @@ base : sans cela, une base synchrone sérialiserait d'elle-même les requêtes s
 | `@astratra/agent` | 1.4.2 | **1.4.3** |
 | `@astratra/conscience` | 1.5.2 | **1.5.3** |
 | `@astratra/native-ui` | 1.3.0 | **1.3.1** |
+| `@astratra/rag` | 1.1.0 | **1.1.1** |
 | `create-astratra-app` | 1.13.0 | **1.13.1** (versions demandées, pas un constat) |
 
 Journal : `CHANGELOG.md` (racine), section « revue de sécurité z14 ». Ordre de publication : core, security, puis
@@ -458,6 +459,33 @@ Douze constats : les trois demandés (quatre commits, le troisième couvrant deu
 - **Rejouer** : `pnpm --filter @astratra/saas-kit exec node --test __tests__/attaque-pare-feu-lenteur.test.js`.
 - **Vu au passage, non corrigé** : un mot de passe qui contient « ${ » est bloqué (403), parce que l'accolade qui ferme
   le JSON du corps sert de fin au motif ; même famille que le « -- » signalé en z13.
+
+### 17. Un document à indexer bloquait le serveur (`rag` 1.1.1)
+
+- **Attaque.** Avant d'indexer un document, le pack le découpe en blocs. Le découpage du HTML et du Markdown cherchait
+  « une ouverture, n'importe quoi, une fermeture » à partir de chaque ouverture : un document fait d'ouvertures sans
+  fermeture (« [ » répété, « <p » répété, « <nav » répété) relisait toute la suite à chaque fois. 200 Ko occupent le
+  processus de onze à quinze secondes, un méga-octet plusieurs minutes. Tout produit qui indexe les documents de ses
+  utilisateurs est exposé.
+- **Preuve avant** (route de dépôt sur `node:http`, un client dépose, un autre demande l'état du service) :
+  ```
+  ✕ un document markdown de 200 Ko (des crochets ouvrants | des débuts d'image | des débuts de lien) est découpé tout de suite
+  ✕ un document html de 200 Ko (des « <p » jamais fermés | des paragraphes | des titres | des éléments de liste | des « <nav » jamais fermés) …
+  ✓ un document html de 200 Ko (des scripts jamais fermés | un paragraphe plein de « < » | un paragraphe plein de « <br ») …
+  ✓ négatif : vingt mille documents HTML tirés au hasard donnent les mêmes blocs qu'avant
+  ✓ négatif : vingt mille documents Markdown tirés au hasard donnent les mêmes blocs qu'avant
+  ✓ négatif : un document ordinaire garde ses titres, ses paragraphes numérotés et ses questions
+  Tests: 8 failed, 6 passed, 14 total
+  ```
+  (Mesure directe sur la base : « [ » × 200 000 : 15,2 s ; « <p  » × 200 000 caractères : 11 s.)
+- **Correction.** Le découpage se fait en un seul passage (recherche de la fermeture une fois par ouverture, et arrêt
+  dès qu'il n'y en a plus). Les trois essais négatifs comparent le nouveau découpage à l'ancien, gardé dans l'essai
+  comme référence : mêmes blocs, à la lettre.
+- **Preuve après** : `Tests: 14 passed` ; 2 Mo en moins de 100 ms ; suite rag `170 passed`.
+- **Fichiers** : `packages/rag/src/documents.js`.
+- **Essai** : `packages/rag/__tests__/attaque-document-lent.test.js` (le pack n'a pas Express : la route est sur
+  `node:http`).
+- **Rejouer** : `pnpm --filter @astratra/rag exec jest __tests__/attaque-document-lent.test.js`.
 
 ## Défauts de fonctionnement (pas des failles)
 
