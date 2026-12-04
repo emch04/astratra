@@ -14,6 +14,14 @@ Chaque package Astratra est versionné indépendamment.
 ### Sécurité
 - Une extension présente mais fausse est refusée à l'enregistrement, jamais lue comme une clé classique ; une clé hybride sans sa signature ML-DSA, avec une signature d'une autre clé, d'un autre contexte, d'un autre algorithme, mal formée ou sur d'autres octets est refusée ; une preuve d'enregistrement rejouée sur un autre défi aussi. Essais avec le vrai SimpleWebAuthn (sans simulacre) ; cinq mutations des gardes tuées (une sixième est équivalente).
 
+## 2026-12-03 — `@astratra/collab` 1.1.1 (à publier) : le client se charge sous pnpm
+
+### Versions
+`@astratra/collab` 1.1.1.
+
+### Corrigé
+- `@tiptap/extension-collaboration` demande `@tiptap/y-tiptap` comme pair, que collab ne fournissait pas : le gestionnaire de paquets en prenait une d'office, et la 3.0.9 charge `prosemirror-transform` sans le déclarer. Sous npm, ce paquet est hissé et tout marche ; sous pnpm (aucun hissage), `require('@astratra/collab')` et son client échouaient (« Cannot find module 'prosemirror-transform' »), et `pnpm run lint` aussi (contrôle des imports nommés). collab déclare désormais `@tiptap/y-tiptap` ^3.0.10, la première version qui déclare `prosemirror-transform` (3.3.1 au verrou). Essai : le client chargé par un vrai Node, sans le `NODE_PATH` que pose le lanceur de pnpm (il cachait le défaut).
+
 ## 2026-12-03 — `@astratra/security` 1.16.1 (à publier) : `signJwt` lit la clé privée ES256 en JWK
 
 ### Versions
