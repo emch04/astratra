@@ -34,7 +34,7 @@ base : sans cela, une base synchrone sérialiserait d'elle-même les requêtes s
 | `@astratra/conscience` | 1.5.2 | **1.5.3** |
 | `@astratra/native-ui` | 1.3.0 | **1.3.1** |
 | `@astratra/rag` | 1.1.0 | **1.1.1** |
-| `create-astratra-app` | 1.13.0 | **1.13.1** (versions demandées, pas un constat) |
+| `create-astratra-app` | 1.13.0 | **1.13.1** (constat 18, et versions demandées) |
 
 Journal : `CHANGELOG.md` (racine), section « revue de sécurité z14 ». Ordre de publication : core, security, puis
 saas-kit, credentials, entitlements, ai, agent, wallet, mcp ; create-astratra-app en dernier.
@@ -486,6 +486,37 @@ Douze constats : les trois demandés (quatre commits, le troisième couvrant deu
 - **Essai** : `packages/rag/__tests__/attaque-document-lent.test.js` (le pack n'a pas Express : la route est sur
   `node:http`).
 - **Rejouer** : `pnpm --filter @astratra/rag exec jest __tests__/attaque-document-lent.test.js`.
+
+### 18. Projet créé : jetons signés avec un secret que tout le monde peut lire (`create-astratra-app` 1.13.1)
+
+- **Attaque.** Sans `JWT_SECRET`, le projet créé signait ses jetons avec « change-me-in-production », une valeur écrite
+  en clair dans ce générateur public. Lancé comme le dit sa notice (`npm start`, qui ne lit d'ailleurs pas le fichier
+  `.env`), hors `NODE_ENV=production`, il accepte un jeton que n'importe qui se fabrique : rôle « owner », liste des
+  comptes, réglages, sans compte ni mot de passe. La garde de production ne refusait que cette valeur exacte : avec le
+  « change-me » de `.env.example`, un serveur en production démarre sur un secret tout aussi public.
+- **Preuve avant** (un vrai projet créé, lancé par `node api/server.js`, attaqué par de vraies requêtes) :
+  ```
+  ✖ un jeton signé avec un secret public n'ouvre pas le projet lancé comme le dit sa notice
+    AssertionError: un inconnu lit la liste des comptes avec un jeton signé « change-me-in-production » : {"items":[{"id":"user-owner","email":"owner@example.test","role":"owner"},…
+  ✖ le fichier .env.example recopié ne donne pas un secret public au serveur
+    AssertionError: jeton signé « change-me » accepté
+  ✖ en production, un secret public, court ou absent empêche le démarrage
+    AssertionError: le serveur de production démarre avec JWT_SECRET="change-me"
+  ✔ négatifs : en développement le projet marche sans réglage, et un vrai secret donné est bien celui du serveur
+  ℹ pass 1  ℹ fail 3
+  ```
+- **Correction** (dans le modèle `api/config/env.js` du projet créé). Une valeur d'exemple ou un secret de moins de 32
+  caractères n'est jamais utilisé : en production le serveur refuse de démarrer ; en développement, sans secret, il en
+  tire un au hasard à chaque démarrage (avec un avertissement si une valeur donnée est écartée). `.env.example` laisse
+  `JWT_SECRET` vide et dit comment en tirer un.
+- **Changements visibles, à valider par le responsable.** En développement sans `JWT_SECRET`, les sessions ne
+  survivent plus à un redémarrage. **Les projets déjà créés gardent l'ancien fichier** : il faut y reporter la
+  correction à la main (et vérifier ceux qui tournent sans `JWT_SECRET` ou avec « change-me »).
+- **Preuve après** : `ℹ pass 4 ℹ fail 0` ; suite du générateur 32/32.
+- **Fichiers** : `packages/create-astratra-app/src/createProject.js`,
+  `packages/create-astratra-app/__tests__/createProject.test.js`.
+- **Essai** : `packages/create-astratra-app/__tests__/attaque-secret-par-defaut.test.js`.
+- **Rejouer** : `pnpm --filter create-astratra-app exec node --test __tests__/attaque-secret-par-defaut.test.js`.
 
 ## Défauts de fonctionnement (pas des failles)
 
