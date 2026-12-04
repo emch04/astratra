@@ -103,13 +103,17 @@ function createPendingActions(options = {}) {
   /**
    * A human says yes — and the action runs, once.
    */
-  async function approve(id, { approvedBy, amend } = {}) {
+  /* Le locataire de la personne qui tranche, quand la route le donne : l'action d'un autre locataire n'existe pas
+     pour elle (même réponse que pour une action inconnue). Sans locataire donné, rien n'est comparé. */
+  const sameTenant = (record, tenant) => tenant === undefined || (record.tenant !== null && record.tenant !== undefined && String(record.tenant) === String(tenant));
+
+  async function approve(id, { approvedBy, amend, tenant } = {}) {
     if (approvedBy === undefined || approvedBy === null) {
       throw new AppError('An approval must record who approved it.', 400);
     }
 
     const pending = await store.find(id);
-    if (!pending) throw new AppError('This action could not be found.', 404);
+    if (!pending || !sameTenant(pending, tenant)) throw new AppError('This action could not be found.', 404);
     if (pending.status !== PROPOSED) {
       throw new AppError(`This action has already been ${pending.status}.`, 409);
     }
@@ -151,12 +155,12 @@ function createPendingActions(options = {}) {
   }
 
   /** A human says no. The record stays — a refused proposal is information. */
-  async function reject(id, { rejectedBy, note } = {}) {
+  async function reject(id, { rejectedBy, note, tenant } = {}) {
     if (rejectedBy === undefined || rejectedBy === null) {
       throw new AppError('A rejection must record who rejected it.', 400);
     }
     const pending = await store.find(id);
-    if (!pending) throw new AppError('This action could not be found.', 404);
+    if (!pending || !sameTenant(pending, tenant)) throw new AppError('This action could not be found.', 404);
     if (pending.status !== PROPOSED) {
       throw new AppError(`This action has already been ${pending.status}.`, 409);
     }

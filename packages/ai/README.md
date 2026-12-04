@@ -694,6 +694,9 @@ await sas.propose({ action: 'send_email', payload, proposedBy: 'agent', dedupeKe
 // Un humain tranche.
 await sas.approve(id, { approvedBy: userId, amend: { to: 'bonne-adresse@x.cd' } });
 await sas.reject(id,  { rejectedBy: userId, note: 'mauvais destinataire' });
+// Produit à plusieurs locataires : donne celui de la personne qui tranche. L'action d'un autre
+// locataire répond 404, comme une action inconnue.
+await sas.approve(id, { approvedBy: userId, tenant: req.user.tenant });
 ```
 
 `createMemoryActionStore()` fournit un store en mémoire pour les tests et le

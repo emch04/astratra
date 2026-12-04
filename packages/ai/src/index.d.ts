@@ -264,11 +264,12 @@ export interface PendingActions {
     dedupeKey?: string;
   }): Promise<{ created: boolean; action: PendingAction }>;
   /** A human says yes — the tool runs once, atomically claimed. */
-  approve(id: string, review: { approvedBy: unknown; amend?: Record<string, unknown> }): Promise<
+  /** `tenant`: the tenant of the person deciding; an action of another tenant answers 404, like an unknown one. */
+  approve(id: string, review: { approvedBy: unknown; amend?: Record<string, unknown>; tenant?: unknown }): Promise<
     | { executed: true; action: PendingAction; result: unknown }
     | { executed: false; reason: 'already-handled' | 'failed'; error?: string }
   >;
-  reject(id: string, review: { rejectedBy: unknown; note?: string }): Promise<PendingAction>;
+  reject(id: string, review: { rejectedBy: unknown; note?: string; tenant?: unknown }): Promise<PendingAction>;
   pending(filter?: Record<string, unknown>): Promise<PendingAction[]>;
   tools: string[];
   OPEN_STATUSES: ActionStatus[];
