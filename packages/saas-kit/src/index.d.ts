@@ -129,6 +129,11 @@ export interface CreateSaasAppOptions {
   usersStore?: UsersStore;
   settingsStore?: SettingsStore;
   notify: (userId: string, notification: NotificationPayload) => Awaitable<unknown>;
+  /**
+   * Checks a password against an account. Also called, when the address is unknown, with a decoy account
+   * (`decoy: true`, and the hash of a random password in `passwordHash` and `password` when `hashPassword` is given):
+   * its answer is then ignored. Always compute a hash, so that a refused login takes the same time either way.
+   */
   verifyPassword: (user: SaasUser, password: string) => Awaitable<boolean>;
   verifySession?: AuthMiddlewareOptions['verifySession'];
   revocationStore?: RevocationStore;
@@ -206,6 +211,11 @@ export interface CreateSaasAppOptions {
   csp?: CspOptions;
   apiRateLimit?: RateLimitOptions;
   loginRateLimit?: LoginLimiterOptions;
+  /**
+   * `GET /dashboard/summary` (the number of accounts, by role). Reserved to admins by default; `false` does not
+   * mount the route; `{ access: 'authenticated' }` opens it to every signed-in account.
+   */
+  dashboard?: false | { access?: 'admin' | 'authenticated' };
   /**
    * Register your own routes here, not on the returned app after the fact.
    * createSaasApp() ends its own middleware stack with a catch-all 404 +

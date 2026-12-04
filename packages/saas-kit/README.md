@@ -357,6 +357,20 @@ credentials. `notify(userId, { title, message, channel })` est injecté pour
 que la livraison puisse être un email, un push, une notification in-app, ou
 tout autre canal.
 
+Pour une adresse inconnue, `verifyPassword` est aussi appelé, avec un compte
+leurre (`{ decoy: true, email, passwordHash?, password? }`, l'empreinte d'un mot
+de passe tiré au hasard quand `hashPassword` est donné) : sa réponse est ignorée,
+personne n'entre. Sans cela, un refus immédiat disait, par le seul temps de
+réponse, quelles adresses ont un compte. Un `verifyPassword` qui calcule
+toujours une empreinte garde ce temps égal.
+
+`email`, `password` et le jeton d'un lien sont des textes : un tableau ou un
+objet est refusé (400) avant toute recherche. Le limiteur de connexion est posé
+sur `/auth/login`, `/auth/forgot-password` et `/auth/reset-password` eux-mêmes :
+il compte toutes les écritures que le routeur sert (`/auth/LOGIN`,
+`/auth/login/`). `/auth/forgot-password` répond sans attendre l'envoi de
+l'e-mail.
+
 Les routes WebAuthn ne sont montées que si `webauthnStore` est fourni. Le
 store est transmis au service WebAuthn de `@astratra/security`.
 
@@ -391,7 +405,11 @@ ton propre store implémentant la même interface (Redis, etc.) via
 ## Tableau de bord
 
 `GET /dashboard/summary` retourne uniquement des stats génériques de
-plateforme :
+plateforme. La route est **réservée aux admins** (depuis la 2.3.0) : le nombre
+de comptes par rôle n'a pas à être lu par n'importe quel compte connecté, surtout
+quand l'inscription est ouverte. `dashboard: false` ne monte pas la route ;
+`dashboard: { access: 'authenticated' }` la rend à tout compte connecté, comme
+avant.
 
 ```json
 {
