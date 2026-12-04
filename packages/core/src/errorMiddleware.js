@@ -15,9 +15,12 @@ function logError(err, req) {
 function errorMiddleware(err, req, res, _next) {
   const statusCode = err.statusCode || err.status || 500;
   const isServerError = statusCode >= 500;
-  const isProduction = process.env.NODE_ENV === 'production';
-  const message = isProduction && isServerError ? 'Internal server error' : err.message || 'Error';
-  const data = !isProduction && err.stack ? { stack: err.stack } : null;
+  /* Le message d'une panne et la pile d'appels ne sortent que là où on les a demandés : NODE_ENV « development » ou
+     « test ». Partout ailleurs (« production », mais aussi une variable oubliée, « staging », « prod »…), le
+     visiteur ne reçoit rien d'interne : ni requête SQL, ni adresse de base, ni chemin de fichier. */
+  const isDevelopment = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+  const message = !isDevelopment && isServerError ? 'Internal server error' : err.message || 'Error';
+  const data = isDevelopment && err.stack ? { stack: err.stack } : null;
 
   if (isServerError) {
     logError(err, req);
