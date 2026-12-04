@@ -202,7 +202,7 @@ importers:
         specifier: workspace:^1.1.0
         version: link:packages/react
       '@astratra/saas-kit':
-        specifier: workspace:^2.1.1
+        specifier: workspace:^3.0.0
         version: link:packages/saas-kit
       '@astratra/saas-kit-ui':
         specifier: workspace:^1.5.0

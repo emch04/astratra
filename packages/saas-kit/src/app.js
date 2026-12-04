@@ -234,21 +234,20 @@ function createSaasApp(options = {}) {
    * la connexion et la réinitialisation du mot de passe. Monté sur tout /auth, il
    * comptait aussi /auth/me et /auth/refresh, qu'une app appelle à chaque lancement :
    * après une dizaine d'ouvertures, l'app restait bloquée (« Too many login attempts »).
+   *
+   * Il est posé sur ces routes elles-mêmes (dans createAuthRoutes), pas choisi d'après le
+   * chemin écrit : Express sert aussi « /auth/LOGIN » et « /auth/login/ », qu'une comparaison
+   * du chemin ne reconnaissait pas, et ces écritures n'étaient limitées par rien.
    */
-  const LIMITED_AUTH_PATHS = new Set(['/login', '/forgot-password', '/reset-password']);
-  const userLoginSkip = normalized.loginRateLimit && normalized.loginRateLimit.skip;
-  const loginLimiter = createLoginLimiter({
-    ...normalized.loginRateLimit,
-    skip: (req, res) => !(req.method === 'POST' && LIMITED_AUTH_PATHS.has(req.path))
-      || Boolean(userLoginSkip && userLoginSkip(req, res))
-  });
+  const loginLimiter = createLoginLimiter({ ...normalized.loginRateLimit });
 
   const authRoutes = createAuthRoutes({
     ...normalized,
     authMiddleware,
-    csrfMiddleware
+    csrfMiddleware,
+    loginLimiter
   });
-  app.use('/auth', loginLimiter, authRoutes);
+  app.use('/auth', authRoutes);
   /* Opens the same session as /auth/login for an identity the product proved
      itself (Google, Apple, an invitation): one issuer, never a second one. */
   const issueSession = authRoutes.issueSession;
@@ -270,9 +269,15 @@ function createSaasApp(options = {}) {
     authorizeAdmin,
     devicesStore: normalized.devicesStore
   }));
-  app.use('/dashboard', authMiddleware, csrfMiddleware, createDashboardRoutes({
-    usersStore: normalized.usersStore
-  }));
+  /* Le résumé des comptes (leur nombre, par rôle) est réservé aux admins. `dashboard: false` ne monte pas la route ;
+     `dashboard: { access: 'authenticated' }` la rend à tout compte connecté, comme avant la 2.3.0. */
+  if (normalized.dashboard !== false) {
+    app.use('/dashboard', authMiddleware, csrfMiddleware, createDashboardRoutes({
+      usersStore: normalized.usersStore,
+      authorizeAdmin,
+      access: normalized.dashboard && normalized.dashboard.access
+    }));
+  }
 
   // Exposed so a consumer can reuse the exact same auth/CSRF instances
   // instead of rebuilding duplicates with (easy to get out of sync)

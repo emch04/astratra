@@ -5,9 +5,15 @@ const { apiResponse, AppError, asyncHandler, validateMiddleware, body } = requir
 const { clearSessionCookie, createWebauthnService, setSessionCookie } = require('@astratra/security');
 const { pickPublicUser } = require('../utils');
 
+/*
+ * Credentials are texts, never arrays or objects. The validation chains turn `["a@b.c"]` into the text "a@b.c"
+ * before checking it (as express-validator does), so without `isString` an address sent as an array was accepted
+ * here while a guard placed in front of this route by the application, reading the body as it came, saw no text
+ * at all — and let the request through unchecked.
+ */
 const loginValidation = [
-  body('email').isEmail().withMessage('email must be a valid email address'),
-  body('password').notEmpty().withMessage('password is required')
+  body('email').isString().withMessage('email must be a valid email address').bail().isEmail().withMessage('email must be a valid email address'),
+  body('password').isString().withMessage('password is required').bail().notEmpty().withMessage('password is required')
 ];
 
 const JWT_EXPIRY_UNITS_MS = {
@@ -54,6 +60,24 @@ function createAuthRoutes(options) {
   } = options;
   const cookieOptions = cookieOptionsFrom(options);
   const csrfMiddleware = options.csrfMiddleware || ((req, res, next) => next());
+  /* The login limiter sits on the routes where a secret is guessed, so that it counts every spelling of them the
+     router serves ("/LOGIN", "/login/"), not only the one a path comparison would recognise. */
+  const loginLimiter = options.loginLimiter || ((req, res, next) => next());
+
+  /*
+   * An unknown address must cost what a known one costs. Verifying a password means computing its hash; answering
+   * at once when no account matches tells, by the response time alone, which addresses have an account. So the
+   * application's verifyPassword is also called for an unknown address, with a decoy account whose hash (when
+   * `hashPassword` is given) is that of a random password nobody knows. Its answer is ignored.
+   */
+  let decoyHash;
+  const decoyAccount = async (email) => {
+    if (typeof hashPassword === 'function') {
+      decoyHash = decoyHash || Promise.resolve(hashPassword(crypto.randomBytes(24).toString('hex')));
+    }
+    const hash = decoyHash ? await decoyHash.catch(() => undefined) : undefined;
+    return { id: '', email: String(email), role: '', decoy: true, ...(hash ? { passwordHash: hash, password: hash } : {}) };
+  };
 
   /**
    * One place that mints an access token, because two would drift: the refresh
@@ -113,9 +137,18 @@ function createAuthRoutes(options) {
     };
   }
 
-  router.post('/login', validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
+  router.post('/login', loginLimiter, validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
     const user = await usersStore.findByEmail(req.body.email);
-    const valid = user ? await verifyPassword(user, req.body.password) : false;
+    let valid = false;
+    if (user) {
+      valid = await verifyPassword(user, req.body.password);
+    } else {
+      try {
+        await verifyPassword(await decoyAccount(req.body.email), req.body.password);
+      } catch (_error) {
+        /* The decoy is only there to spend the time; whatever it does, nobody signs in. */
+      }
+    }
     if (!user || !valid) {
       throw new AppError('Invalid credentials.', 401);
     }
@@ -191,8 +224,8 @@ function createAuthRoutes(options) {
      * So the reply, the status and the timing-free path are identical either
      * way; only the sending differs, and that is invisible from outside.
      */
-    router.post('/forgot-password', validateMiddleware([
-      body('email').isEmail().withMessage('email must be a valid email address')
+    router.post('/forgot-password', loginLimiter, validateMiddleware([
+      body('email').isString().withMessage('email must be a valid email address').bail().isEmail().withMessage('email must be a valid email address')
     ]), asyncHandler(async (req, res) => {
       const user = await usersStore.findByEmail(req.body.email);
 
@@ -207,20 +240,22 @@ function createAuthRoutes(options) {
           userId: String(user.id),
           expiresAt: Date.now() + resetTtlMs
         });
+        /* The answer does not wait for the mail: a transport that takes 300 ms would say, by the response time
+           alone, that this address has an account. A transport that is down must not become an oracle either:
+           the caller is told the same thing as always. */
         try {
-          await passwordReset.send({ user: pickPublicUser(user, publicUserFields), token });
+          Promise.resolve(passwordReset.send({ user: pickPublicUser(user, publicUserFields), token })).catch(() => {});
         } catch (_error) {
-          /* A mail transport that is down must not become an oracle either:
-             the caller is told the same thing as always. */
+          /* Thrown before any promise: same silence. */
         }
       }
 
       return apiResponse(res, 200, 'If that address has an account, a reset link is on its way.', null);
     }));
 
-    router.post('/reset-password', validateMiddleware([
-      body('token').notEmpty().withMessage('token is required'),
-      body('password').notEmpty().withMessage('password is required')
+    router.post('/reset-password', loginLimiter, validateMiddleware([
+      body('token').isString().withMessage('token is required').bail().notEmpty().withMessage('token is required'),
+      body('password').isString().withMessage('password is required').bail().notEmpty().withMessage('password is required')
     ]), asyncHandler(async (req, res) => {
       /* Consuming DELETES the record, so a second attempt with the same link
          finds nothing — the single-use rule needs no extra flag. */

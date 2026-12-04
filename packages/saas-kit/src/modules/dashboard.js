@@ -1,8 +1,18 @@
 const express = require('express');
 const { apiResponse, asyncHandler } = require('@astratra/core');
 
-function createDashboardRoutes({ usersStore }) {
+/**
+ * The summary counts the accounts by role: how many customers, how many admins. That is the application's business,
+ * not every signed-in account's — with open sign-up, anyone would read it. It is reserved to admins unless the
+ * application asks otherwise (`access: 'authenticated'`).
+ */
+function createDashboardRoutes({ usersStore, authorizeAdmin, access }) {
   const router = express.Router();
+
+  if (access !== 'authenticated') {
+    if (typeof authorizeAdmin !== 'function') throw new Error('createDashboardRoutes requires authorizeAdmin unless access is "authenticated".');
+    router.use(authorizeAdmin);
+  }
 
   router.get('/summary', asyncHandler(async (req, res) => {
     if (typeof usersStore.count === 'function' && typeof usersStore.countByRole === 'function') {

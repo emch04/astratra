@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-04 — `@astratra/saas-kit` 3.0.0 et `create-astratra-app` 1.13.0 (à publier) : routes des comptes, quatre défauts de sécurité
+
+### Versions
+`@astratra/saas-kit` 3.0.0 (version majeure : un comportement par défaut change, voir « Changé »). `create-astratra-app` 1.13.0 : les projets créés dépendent de `@astratra/saas-kit` ^3.0.0. À publier dans cet ordre : saas-kit d'abord, puis create-astratra-app. Le générateur demande aussi `@astratra/security` ^1.18.0 (au lieu de ^1.15.1) : ses trois essais de versions, en échec sur main, repassent.
+
+### Sécurité
+Trouvés par une revue de sécurité d'une application construite sur ce paquet, chacun prouvé par une attaque puis rejoué dans `packages/saas-kit/__tests__/account-attacks.test.js` (13 essais ; 10 échouent sur la 2.2.0).
+- **Limiteur de connexion.** Il choisissait ses routes en comparant le chemin écrit (`/login`, `/forgot-password`, `/reset-password`), alors qu'Express sert aussi `/auth/LOGIN` et `/auth/login/` : par ces écritures, aucun essai de mot de passe n'était limité. Il est maintenant posé sur les trois routes elles-mêmes ; toutes leurs écritures partagent le même compteur. `loginRateLimit.skip` s'applique toujours.
+- **Identifiants en tableau.** `"email": ["a@b.c"]` passait la validation (une chaîne de validation lit un tableau comme son texte, comme express-validator) et ouvrait la session. Une garde posée devant `/auth/login` par l'application, qui lisait le corps tel quel, ne voyait aucun texte et laissait passer (une double authentification ainsi sautée). `email`, `password` et le jeton d'un lien exigent désormais un texte (400 sinon), pour la connexion, le mot de passe oublié et le lien.
+- **Temps de réponse de la connexion.** Pour une adresse inconnue, la route répondait sans appeler `verifyPassword` : vingt à trente fois plus vite que pour un compte, ce qui donnait la liste des adresses inscrites. `verifyPassword` est maintenant appelé aussi pour une adresse inconnue, avec un compte leurre (`decoy: true`, et l'empreinte d'un mot de passe tiré au hasard quand `hashPassword` est donné) ; sa réponse est ignorée.
+- **Temps de réponse du mot de passe oublié.** La route attendait `passwordReset.send` : avec un serveur d'envoi à 300 ms, une adresse inscrite répondait en 300 ms, une inconnue en 1 ms. La réponse part maintenant sans attendre l'envoi ; un envoi qui échoue (tout de suite ou plus tard) ne change rien à la réponse.
+- **Résumé des comptes.** `GET /dashboard/summary` (le nombre de comptes, par rôle) était lisible par tout compte connecté. Il est réservé aux admins.
+
+### Changé (comportement par défaut)
+- `GET /dashboard/summary` répond 403 à un compte qui n'est pas admin. Nouvelle option `dashboard` : `false` ne monte pas la route ; `{ access: 'authenticated' }` rend l'ancien comportement. L'écran `Dashboard` de `@astratra/saas-kit-ui` affiche alors l'erreur reçue pour un compte ordinaire.
+- `verifyPassword` reçoit un compte leurre pour une adresse inconnue : une application dont le `verifyPassword` suppose un compte complet doit accepter un compte sans `id` (une erreur levée est ignorée ; personne n'entre).
+- `POST /auth/forgot-password` n'attend plus `passwordReset.send`.
+
 ## 2026-12-04 — `@astratra/security` 1.18.0 (à publier) : vérification humaine côté serveur
 
 ### Versions
