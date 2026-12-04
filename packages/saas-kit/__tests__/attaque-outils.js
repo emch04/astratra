@@ -201,23 +201,23 @@ function authentificateur({ rpID = 'localhost', origin = 'http://localhost:3000'
     attestationObject = cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
   } while (b64u(attestationObject).includes('--'));
   let compteur = 0;
-  const donneesClient = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+  const donneesClient = (type, challenge, origine = origin) => Buffer.from(JSON.stringify({ type, challenge, origin: origine, crossOrigin: false }));
   return {
     credentialId,
     id: b64u(credentialId),
-    /** La réponse à navigator.credentials.create() pour ces options. */
-    enregistrer(options) {
+    /** La réponse à navigator.credentials.create() pour ces options (« origine » : le site où la réponse est signée). */
+    enregistrer(options, { origine } = {}) {
       return {
         id: b64u(credentialId), rawId: b64u(credentialId), type: 'public-key', clientExtensionResults: {},
-        response: { clientDataJSON: b64u(donneesClient('webauthn.create', options.challenge)), attestationObject: b64u(attestationObject), transports: ['internal'] }
+        response: { clientDataJSON: b64u(donneesClient('webauthn.create', options.challenge, origine)), attestationObject: b64u(attestationObject), transports: ['internal'] }
       };
     },
     /** La réponse à navigator.credentials.get() pour ces options. */
-    signer(options) {
+    signer(options, { origine } = {}) {
       compteur += 1;
       const c = Buffer.alloc(4); c.writeUInt32BE(compteur);
       const authenticatorData = Buffer.concat([sha256(rpID), Buffer.from([0x05]), c]);
-      const clientDataJSON = donneesClient('webauthn.get', options.challenge);
+      const clientDataJSON = donneesClient('webauthn.get', options.challenge, origine);
       const signature = crypto.sign('sha256', Buffer.concat([authenticatorData, sha256(clientDataJSON)]), privateKey);
       return {
         id: b64u(credentialId), rawId: b64u(credentialId), type: 'public-key', clientExtensionResults: {},

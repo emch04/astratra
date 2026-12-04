@@ -11,6 +11,7 @@ Chaque package Astratra est versionné indépendamment.
 ### Sécurité
 Chaque défaut est prouvé par une attaque (vrai serveur HTTP Express 5, vraie base SQLite en mémoire ou faux service local) en échec avant sa correction.
 - `@astratra/security` 1.18.1 — **Adresse du journal de sécurité choisie par le visiteur.** `createSecurityAuditLogger` écrivait la première adresse de l'en-tête `X-Forwarded-For`, que l'application fasse confiance à un proxy ou non : celui qui essayait des mots de passe signait chaque refus (401, 403, 429) de l'adresse de son choix. Le journal porte maintenant l'adresse qu'Express calcule (`req.ip`, selon `trust proxy`), puis celle de la connexion ; l'en-tête n'est plus lu.
+- `@astratra/security` 1.18.1 — **Clé d'accès : une réponse refusée sortait en panne (500).** Une réponse signée pour un autre défi, un autre site ou un autre identifiant de site, ou mal formée, levait dans `verifyAuthentication` et `verifyRegistration` une erreur sans code HTTP : 500 et un rapport d'erreur à chaque essai, que tout compte connecté déclenchait à volonté. C'est maintenant un refus comme les autres : 401 à la connexion, 400 à l'enregistrement, avec le message fixe du service.
 
 ## 2026-12-04 — revue de sécurité z13 (à publier) : les packs eux-mêmes
 
