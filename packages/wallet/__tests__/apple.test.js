@@ -61,18 +61,18 @@ function faussesConnexions(statuts) {
 test('notifie chaque appareil et oublie les jetons qu’Apple déclare morts', async () => {
   const registrations = createMemoryRegistrationStore();
   const base = { passTypeIdentifier: 'pass.com.test.fidelite', serialNumber: 'C-1' };
-  await registrations.register({ ...base, deviceLibraryIdentifier: 'd1', pushToken: 'vivant' });
-  await registrations.register({ ...base, deviceLibraryIdentifier: 'd2', pushToken: 'mort' });
+  await registrations.register({ ...base, deviceLibraryIdentifier: 'd1', pushToken: 'a11ce0000001' });
+  await registrations.register({ ...base, deviceLibraryIdentifier: 'd2', pushToken: 'dead00000002' });
   const { connect, envois } = faussesConnexions([200, 410]);
 
   await expect(notifyApplePass({ registrations, ...base, certificate: CERT, privateKey: CLE, connect })).resolves.toBe(2);
-  expect(envois).toEqual(['/3/device/vivant', '/3/device/mort']);
-  expect((await registrations.listForPass(base.passTypeIdentifier, 'C-1')).map((r) => r.pushToken)).toEqual(['vivant']);
+  expect(envois).toEqual(['/3/device/a11ce0000001', '/3/device/dead00000002']);
+  expect((await registrations.listForPass(base.passTypeIdentifier, 'C-1')).map((r) => r.pushToken)).toEqual(['a11ce0000001']);
 });
 
 test('une panne APNs autre que « jeton mort » remonte', async () => {
   const registrations = createMemoryRegistrationStore();
-  await registrations.register({ passTypeIdentifier: 'p', serialNumber: 's', deviceLibraryIdentifier: 'd', pushToken: 't' });
+  await registrations.register({ passTypeIdentifier: 'p', serialNumber: 's', deviceLibraryIdentifier: 'd', pushToken: 'abcdef0123456789' });
   const { connect } = faussesConnexions([500]);
   await expect(notifyApplePass({ registrations, passTypeIdentifier: 'p', serialNumber: 's', certificate: CERT, privateKey: CLE, connect }))
     .rejects.toMatchObject({ status: 500 });

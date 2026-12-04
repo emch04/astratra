@@ -6,7 +6,7 @@ Chaque package Astratra est versionné indépendamment.
 ## 2026-12-04 — revue de sécurité z14 (à publier) : tous les packs
 
 ### Versions
-`@astratra/security` 1.18.1 et `@astratra/saas-kit` 3.0.1 (les versions de la revue z13, pas encore publiées).
+`@astratra/security` 1.18.1 et `@astratra/saas-kit` 3.0.1 (les versions de la revue z13, pas encore publiées). Correctifs de cette revue : `@astratra/wallet` 1.2.2,
 
 ### Sécurité
 Chaque défaut est prouvé par une attaque (vrai serveur HTTP Express 5, vraie base SQLite en mémoire ou faux service local) en échec avant sa correction.
@@ -14,6 +14,7 @@ Chaque défaut est prouvé par une attaque (vrai serveur HTTP Express 5, vraie b
 - `@astratra/security` 1.18.1 — **Clé d'accès : une réponse refusée sortait en panne (500).** Une réponse signée pour un autre défi, un autre site ou un autre identifiant de site, ou mal formée, levait dans `verifyAuthentication` et `verifyRegistration` une erreur sans code HTTP : 500 et un rapport d'erreur à chaque essai, que tout compte connecté déclenchait à volonté. C'est maintenant un refus comme les autres : 401 à la connexion, 400 à l'enregistrement, avec le message fixe du service.
 - `@astratra/saas-kit` 3.0.1 — **Réponses de compte gardées en cache.** `GET /auth/me`, `GET /users`, `GET /settings` (et la connexion, le renouvellement, le résumé des comptes) répondaient sans `Cache-Control: no-store` : un cache partagé ou le navigateur d'un poste partagé pouvait garder la réponse et la rendre à la personne suivante. Toutes les routes du kit (`/auth`, `/users`, `/settings`, `/notifications`, `/dashboard`) répondent maintenant `no-store` ; les routes de l'application gardent leur politique.
 - `@astratra/saas-kit` 3.0.1, `@astratra/security` 1.18.1 — **Jeton CSRF d'avant la connexion gardé pour la session.** Le cookie `astratra_csrf` n'était tiré que si le navigateur n'en présentait aucun : celui qui l'avait posé avant la connexion de la victime (sous-domaine voisin, poste partagé) connaissait le jeton de la session ouverte ensuite. Toute session ouverte (`POST /auth/login`, `issueSession`) pose maintenant un jeton neuf, par la nouvelle fonction `rotateCsrfCookie(res, options)` de security. La réponse de connexion porte donc deux `Set-Cookie` (session, puis jeton CSRF).
+- `@astratra/wallet` 1.2.2 — **Inscriptions d'appareils sans limite, jeton de notification collé dans le chemin.** Le jeton d'une carte est dans la carte : tout porteur l'a. Avec lui, `POST /v1/devices/:appareil/registrations/:type/:numero` acceptait un nombre illimité d'appareils inventés et un `pushToken` quelconque ; à chaque mise à jour de la carte, `notifyApplePass` ouvrait une connexion au service de notifications par inscription et collait ce jeton tel quel dans le chemin de la requête. Une carte accepte maintenant 20 appareils (option `maxDevicesPerPass`, 429 au-delà ; un appareil déjà inscrit se met toujours à jour), le jeton de notification doit être de l'hexadécimal (8 à 400 caractères) et l'identifiant d'appareil un nom simple de 128 caractères au plus (400 sinon) ; `sendApplePassUpdate` n'envoie rien pour un jeton hors format et le fait oublier.
 
 ## 2026-12-04 — revue de sécurité z13 (à publier) : les packs eux-mêmes
 

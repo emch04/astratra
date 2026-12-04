@@ -14,6 +14,13 @@ function bonJeton(entete, jeton) {
   return recu.length === attendu.length && crypto.timingSafeEqual(recu, attendu);
 }
 
+/* Ce qu'un appareil envoie pour s'inscrire. Le jeton de la carte est dans la carte : tout porteur le lit, et peut
+   appeler l'inscription lui-même. Le jeton de notification est celui d'un appareil (de l'hexadécimal) : il finit dans
+   le chemin de la requête envoyée au service de notifications, il ne doit rien pouvoir y écrire d'autre. */
+const JETON_DE_NOTIFICATION = /^[0-9a-f]{8,400}$/i;
+const IDENTIFIANT_D_APPAREIL = /^[A-Za-z0-9._~-]{1,128}$/;
+const MAX_APPAREILS_PAR_CARTE = 20;
+
 /* Une ligne de journal venue d'un appareil : sans saut de ligne (pas de
    fausse ligne forgée), bornée en longueur. */
 const ligneDeJournal = (message) => String(message).replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_LOG_LENGTH);
@@ -39,8 +46,13 @@ const ligneDeJournal = (message) => String(message).replace(/[\p{Cc}\u2028\u2029
  * @param {(serialNumber: string) => Promise<Buffer>} options.buildPass
  * @param {object} options.registrations  voir registrations.js.
  * @param {{warn: Function}} [options.logger=console]
+ * @param {number} [options.maxDevicesPerPass=20]  appareils inscrits au plus pour une carte (429 au-delà) : chaque
+ *        inscription coûte une connexion au service de notifications à chaque mise à jour de la carte.
  */
-function createAppleWebServiceRouter({ resolveConfig, findPass, buildPass, registrations, logger = console }) {
+function createAppleWebServiceRouter({ resolveConfig, findPass, buildPass, registrations, logger = console, maxDevicesPerPass = MAX_APPAREILS_PAR_CARTE }) {
+  if (!Number.isInteger(maxDevicesPerPass) || maxDevicesPerPass < 1) {
+    throw new TypeError('maxDevicesPerPass doit être un entier positif.');
+  }
   const router = express.Router();
 
   async function contexte(req, res, { authentifier = true } = {}) {
@@ -68,9 +80,16 @@ function createAppleWebServiceRouter({ resolveConfig, findPass, buildPass, regis
 
   router.post('/v1/devices/:deviceLibraryIdentifier/registrations/:passTypeIdentifier/:serialNumber', asyncHandler(async (req, res) => {
     if (!await contexte(req, res)) return undefined;
-    if (!req.body?.pushToken || typeof req.body.pushToken !== 'string') return res.sendStatus(400);
     const { deviceLibraryIdentifier, passTypeIdentifier, serialNumber } = req.params;
-    const nouvelle = await registrations.register({ deviceLibraryIdentifier, passTypeIdentifier, serialNumber, pushToken: req.body.pushToken });
+    const pushToken = req.body?.pushToken;
+    if (typeof pushToken !== 'string' || !JETON_DE_NOTIFICATION.test(pushToken)) return res.sendStatus(400);
+    if (!IDENTIFIANT_D_APPAREIL.test(deviceLibraryIdentifier)) return res.sendStatus(400);
+    /* Une carte n'a que quelques appareils (ceux de son porteur). Un appareil déjà inscrit se met toujours à jour. */
+    const inscrits = await registrations.listForPass(passTypeIdentifier, serialNumber);
+    if (inscrits.length >= maxDevicesPerPass && !inscrits.some((inscrit) => inscrit.deviceLibraryIdentifier === deviceLibraryIdentifier)) {
+      return res.sendStatus(429);
+    }
+    const nouvelle = await registrations.register({ deviceLibraryIdentifier, passTypeIdentifier, serialNumber, pushToken });
     return res.sendStatus(nouvelle ? 201 : 200);
   }));
 

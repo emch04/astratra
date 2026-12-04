@@ -99,6 +99,11 @@ app.use('/api/wallet/apple', createAppleWebServiceRouter({
 }));
 ```
 
+Le jeton d'une carte est dans la carte : tout porteur peut appeler ce service
+lui-même. Une carte accepte donc 20 appareils au plus (`maxDevicesPerPass`,
+429 au-delà), et un jeton de notification qui n'a pas la forme d'un jeton
+d'appareil (de l'hexadécimal) est refusé (400).
+
 Après chaque changement (visite validée, récompense accordée…), mets à jour
 `updatedAt` puis préviens les appareils :
 

@@ -154,7 +154,7 @@ package is in [CHANGELOG.md](CHANGELOG.md).
 | [`@astratra/srs`](packages/srs/README.md) | 1.1.0 | Spaced repetition on FSRS: cards, grading, due dates, daily queue, statistics |
 | [`@astratra/fhir`](packages/fhir/README.md) | 1.1.0 | FHIR R4 helpers on the official Medplum types: minimal validation, references, builders |
 | [`@astratra/loyalty`](packages/loyalty/README.md) | 1.1.0 | Stamp cards and monthly-quota passes, computed without a database |
-| [`@astratra/wallet`](packages/wallet/README.md) | 1.2.1 | Apple Wallet and Google Wallet passes kept up to date (loyalty cards, event tickets, boarding passes): signing, web service, add-to-wallet links, removal |
+| [`@astratra/wallet`](packages/wallet/README.md) | 1.2.2 | Apple Wallet and Google Wallet passes kept up to date (loyalty cards, event tickets, boarding passes): signing, web service, add-to-wallet links, removal |
 | [`@astratra/pdf`](packages/pdf/README.md) | 1.1.0 | PDFKit layout primitives: text that fits its box, paginated tables, card sheets with vector QR codes |
 | [`@astratra/mcp`](packages/mcp/README.md) | 1.0.0 | Model Context Protocol with no dependency: client, server, stdio and Streamable HTTP; Origin check, size and time limits; speaks with the official SDK |
 | [`@astratra/qr`](packages/qr/README.md) | 1.0.0 | QR codes with no dependency, Node and browser: all modes, L/M/Q/H, versions 1 to 40, best mask; SVG, PNG, data URL |

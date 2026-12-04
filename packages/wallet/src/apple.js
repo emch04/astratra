@@ -4,6 +4,7 @@ const { fabriquerPkpass, preparerSignataire } = require('./pkpass/pkpass');
 const { NOMS_OPTIONS } = require('./pkpass/options');
 
 const APNS_PRODUCTION = 'https://api.push.apple.com';
+const JETON_DE_NOTIFICATION = /^[0-9a-f]{8,400}$/i;
 
 /* Un QR code quand le format n'est pas dit ; ce qui n'est pas un objet est
    laissé tel quel, pour être refusé avec un message clair. */
@@ -142,6 +143,14 @@ function createApplePasses({
  */
 function sendApplePassUpdate(pushToken, { certificate, privateKey, passphrase, passTypeIdentifier, connect = http2.connect, host = APNS_PRODUCTION }) {
   return new Promise((resolve, reject) => {
+    /* Le jeton vient d'un appareil, par une route que tout porteur de carte peut appeler : il n'entre dans le chemin
+       que s'il a la forme d'un jeton d'appareil. Sinon c'est un jeton à oublier (400), sans rien envoyer. */
+    if (typeof pushToken !== 'string' || !JETON_DE_NOTIFICATION.test(pushToken)) {
+      const error = new Error('Jeton de notification hors format.');
+      error.status = 400;
+      reject(error);
+      return;
+    }
     const session = connect(host, { cert: certificate, key: privateKey, passphrase });
     session.once('error', reject);
     const requete = session.request({

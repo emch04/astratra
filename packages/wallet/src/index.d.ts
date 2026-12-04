@@ -233,6 +233,8 @@ export function createAppleWebServiceRouter(options: {
   buildPass(serialNumber: string): Promise<Buffer>;
   registrations: RegistrationStore;
   logger?: { warn(message: string): void };
+  /** Devices registered at most for one pass (429 beyond). Default 20. */
+  maxDevicesPerPass?: number;
 }): Router;
 
 export type GoogleKind = 'loyalty' | 'generic' | 'offer' | 'giftCard' | 'eventTicket' | 'flight' | 'transit';
