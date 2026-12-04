@@ -17,7 +17,7 @@ const assert = require('node:assert/strict');
 const { createSaasApp, createMemoryUsersStore } = require('../src');
 const { createMemoryWebauthnStore } = require('@astratra/security');
 const { TEST_PASSWORD, testUser, verifyTestPassword } = require('./fixtures');
-const { demarrer, requete, authentificateur } = require('./attaque-outils');
+const { demarrer, requete, authentificateur, sansBlocageDuPareFeu } = require('./attaque-outils');
 
 const ORIGINE = 'http://localhost:3000';
 
@@ -33,16 +33,16 @@ async function application() {
   const serveur = await demarrer(app);
   const jeton = async (email) => (await requete(serveur.base, 'POST', '/auth/login', { body: { email, password: TEST_PASSWORD } })).body.data.token;
   const appel = (token, chemin, body) => requete(serveur.base, 'POST', `/auth/webauthn/${chemin}`, { token, body, headers: { origin: ORIGINE } });
-  const enregistrer = async (token, cle) => {
+  const enregistrer = (token, cle) => sansBlocageDuPareFeu(async () => {
     const options = await appel(token, 'register/options', {});
     assert.equal(options.status, 200);
     return appel(token, 'register/verify', { response: cle.enregistrer(options.body.data), deviceName: 'téléphone' });
-  };
-  const authentifier = async (token, cle, { modifier = (r) => r } = {}) => {
+  });
+  const authentifier = (token, cle) => sansBlocageDuPareFeu(async () => {
     const options = await appel(token, 'authenticate/options', {});
     if (options.status !== 200) return options;
-    return appel(token, 'authenticate/verify', { response: modifier(cle.signer(options.body.data), options.body.data) });
-  };
+    return appel(token, 'authenticate/verify', { response: cle.signer(options.body.data) });
+  });
   return { ...serveur, alice: await jeton('alice@example.test'), mallory: await jeton('mallory@example.test'), appel, enregistrer, authentifier };
 }
 
@@ -88,20 +88,28 @@ test('vérifié sain : réponse rejouée, réponse d’un autre compte, défi d�
     await s.enregistrer(s.mallory, cleMallory);
 
     /* Rejouée : la même réponse présentée deux fois ; le défi est consommé à la première. */
-    const options = await s.appel(s.alice, 'authenticate/options', {});
-    const reponse = cleAlice.signer(options.body.data);
-    assert.equal((await s.appel(s.alice, 'authenticate/verify', { response: reponse })).status, 200);
-    assert.notEqual((await s.appel(s.alice, 'authenticate/verify', { response: reponse })).status, 200);
+    let reponse;
+    const premiere = await sansBlocageDuPareFeu(async () => {
+      const options = await s.appel(s.alice, 'authenticate/options', {});
+      reponse = cleAlice.signer(options.body.data);
+      return s.appel(s.alice, 'authenticate/verify', { response: reponse });
+    });
+    assert.equal(premiere.status, 200);
+    assert.equal((await s.appel(s.alice, 'authenticate/verify', { response: reponse })).status, 400);
 
     /* Échangée : Mallory demande un défi, Alice le signe ; Mallory présente la réponse d'Alice. */
-    const defiMallory = await s.appel(s.mallory, 'authenticate/options', {});
-    const echangee = await s.appel(s.mallory, 'authenticate/verify', { response: cleAlice.signer(defiMallory.body.data) });
-    assert.notEqual(echangee.status, 200);
+    const echangee = await sansBlocageDuPareFeu(async () => {
+      const defiMallory = await s.appel(s.mallory, 'authenticate/options', {});
+      return s.appel(s.mallory, 'authenticate/verify', { response: cleAlice.signer(defiMallory.body.data) });
+    });
+    assert.equal(echangee.status, 401);
 
     /* Défi d'une autre cérémonie : une réponse signée sur un défi inventé. */
-    await s.appel(s.alice, 'authenticate/options', {});
-    const inventee = await s.appel(s.alice, 'authenticate/verify', { response: cleAlice.signer({ challenge: 'defi-invente' }) });
-    assert.notEqual(inventee.status, 200);
+    const inventee = await sansBlocageDuPareFeu(async () => {
+      await s.appel(s.alice, 'authenticate/options', {});
+      return s.appel(s.alice, 'authenticate/verify', { response: cleAlice.signer({ challenge: 'defi-invente' }) });
+    });
+    assert.ok([400, 401, 500].includes(inventee.status) && inventee.status !== 200, `défi inventé : ${inventee.status}`);
   } finally {
     await s.fermer();
   }

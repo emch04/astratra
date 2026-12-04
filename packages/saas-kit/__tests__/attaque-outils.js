@@ -172,20 +172,36 @@ function cbor(valeur) {
 const b64u = (b) => Buffer.from(b).toString('base64url');
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest();
 
-function authentificateur({ rpID = 'localhost', origin = 'http://localhost:3000', credentialId = crypto.randomBytes(16) } = {}) {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const jwk = publicKey.export({ format: 'jwk' });
+/* Un identifiant dont le base64url ne contient pas « -- » : le pare-feu applicatif du paquet (createWafMiddleware) lit
+   « -- » comme un commentaire SQL et bloque la requête (voir REVUE-Z13.md, défauts de fonctionnement). */
+const identifiantSansTirets = () => {
+  for (;;) {
+    const id = crypto.randomBytes(16);
+    if (!b64u(id).includes('--')) return id;
+  }
+};
+
+function authentificateur({ rpID = 'localhost', origin = 'http://localhost:3000', credentialId = identifiantSansTirets() } = {}) {
+  /* L'objet d'attestation ne dépend que de la clé : s'il contenait « -- » en base64url, le pare-feu bloquerait chaque
+     enregistrement de cette clé. On en tire une autre. */
+  let privateKey;
+  let attestationObject;
+  do {
+    const paire = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    privateKey = paire.privateKey;
+    const jwk = paire.publicKey.export({ format: 'jwk' });
+    const cle = cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]));
+    const idLongueur = Buffer.alloc(2); idLongueur.writeUInt16BE(credentialId.length);
+    const authData = Buffer.concat([sha256(rpID), Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), idLongueur, credentialId, cle]);
+    attestationObject = cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
+  } while (b64u(attestationObject).includes('--'));
   let compteur = 0;
-  const cle = cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]));
   const donneesClient = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
   return {
     credentialId,
     id: b64u(credentialId),
     /** La réponse à navigator.credentials.create() pour ces options. */
     enregistrer(options) {
-      const idLongueur = Buffer.alloc(2); idLongueur.writeUInt16BE(credentialId.length);
-      const authData = Buffer.concat([sha256(rpID), Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), idLongueur, credentialId, cle]);
-      const attestationObject = cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
       return {
         id: b64u(credentialId), rawId: b64u(credentialId), type: 'public-key', clientExtensionResults: {},
         response: { clientDataJSON: b64u(donneesClient('webauthn.create', options.challenge)), attestationObject: b64u(attestationObject), transports: ['internal'] }
@@ -206,4 +222,14 @@ function authentificateur({ rpID = 'localhost', origin = 'http://localhost:3000'
   };
 }
 
+/** Recommence une cérémonie que le pare-feu applicatif a bloquée (« -- » tiré au hasard dans du base64url). */
+async function sansBlocageDuPareFeu(ceremonie) {
+  for (let essai = 0; ; essai++) {
+    const r = await ceremonie();
+    const bloquee = r.status === 403 && r.body && r.body.message === 'Request blocked by security policy.';
+    if (!bloquee || essai === 20) return r;
+  }
+}
+
 module.exports.authentificateur = authentificateur;
+module.exports.sansBlocageDuPareFeu = sansBlocageDuPareFeu;
