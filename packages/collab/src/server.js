@@ -8,7 +8,8 @@
  *  - une persistance injectable (mémoire, PostgreSQL, MongoDB ou la tienne) ;
  *  - un historique de versions : instantanés nommés et restauration, sans
  *    casser la session des personnes connectées ;
- *  - des limites de taille, par message et par document.
+ *  - des limites de taille, par message et par document ;
+ *  - une présence (curseur, nom) qu'une connexion ne peut ni usurper ni effacer pour une autre.
  */
 
 const { randomUUID } = require('node:crypto');
@@ -70,6 +71,27 @@ function createCollabServer({
      refuser quoi que ce soit. */
   const tailles = new Map();
 
+  /* La présence (curseur, nom affiché) est rangée par identifiant de client Yjs, choisi par le client. Sans contrôle,
+     une connexion (même en lecture seule) annonçait un état au nom de l'identifiant d'une autre personne et le
+     serveur le relayait : nom usurpé, ou présence effacée. Chaque identifiant appartient désormais à la première
+     connexion encore ouverte qui l'a annoncé, par document ; un état au nom d'un identifiant tenu par une autre
+     connexion est retiré du message avant d'être appliqué et relayé. */
+  const proprietairesPresence = new WeakMap();
+  function filtrerPresence({ document, connection, states, removedClients }) {
+    if (!connection || !document) return;
+    let proprietaires = proprietairesPresence.get(document);
+    if (!proprietaires) proprietairesPresence.set(document, (proprietaires = new Map()));
+    for (const clientId of new Set([...states.keys(), ...removedClients])) {
+      const proprietaire = proprietaires.get(clientId);
+      if (proprietaire && proprietaire !== connection && document.hasConnection(proprietaire)) {
+        states.delete(clientId);
+        removedClients.delete(clientId);
+      } else {
+        proprietaires.set(clientId, connection);
+      }
+    }
+  }
+
   const server = new Server({
     port,
     address,
@@ -119,6 +141,10 @@ function createCollabServer({
       const exacte = Y.encodeStateAsUpdate(document).byteLength;
       tailles.set(documentName, exacte);
       if (exacte + update.byteLength > maxDocumentBytes) throw erreurFermeture(4413, 'document-too-large');
+    },
+
+    async beforeHandleAwareness(donnees) {
+      filtrerPresence(donnees);
     },
 
     async afterUnloadDocument({ documentName }) {
