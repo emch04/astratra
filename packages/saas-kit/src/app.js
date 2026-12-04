@@ -252,7 +252,15 @@ function createSaasApp(options = {}) {
      itself (Google, Apple, an invitation): one issuer, never a second one. */
   const issueSession = authRoutes.issueSession;
 
+  /* Ferme toutes les sessions d'un compte : jetons d'accès, chaîne de renouvellement, sessions côté serveur. */
+  const endSessions = async (userId) => {
+    if (typeof normalized.revocationStore.revokeAllForUser === 'function') await normalized.revocationStore.revokeAllForUser(userId, Date.now());
+    if (normalized.refreshTokenService) await normalized.refreshTokenService.revokeAllForUser(String(userId));
+    if (normalized.serverSessions) await normalized.serverSessions.closeAllForUser(String(userId));
+  };
+
   app.use('/users', authMiddleware, csrfMiddleware, createUsersRoutes({
+    endSessions,
     usersStore: normalized.usersStore,
     authorizeAdmin,
     publicUserFields: normalized.publicUserFields,
