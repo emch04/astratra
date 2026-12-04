@@ -57,20 +57,44 @@ async function runAgentLoop({
       intent: 'agent_loop',
       estimatedTokens: estimateTokens(outbound)
     }, ctx);
-    const readable = masker ? unmaskAnswer(masker, raw) : raw;
     // onChunk, when provided, is called with each chunk AS IT ARRIVES if
     // router.ask() returns a stream — real token-by-token streaming to the
     // caller. The loop itself still needs the fully-assembled text to
     // detect a <tool_call>, so it accumulates in parallel regardless.
-    return stringifyModelResponse(readable, onChunk);
+    if (!masker) {
+      const text = await stringifyModelResponse(raw, onChunk);
+      return { text, written: text };
+    }
+    /* Ce que le modèle a écrit, jetons compris, est gardé à côté du texte rendu lisible : c'est dans ce texte-là
+       qu'un appel d'outil se lit (voir readToolCall). */
+    let written = '';
+    const heard = isAsyncIterable(raw)
+      ? (async function* listen() { for await (const chunk of raw) { written += String(chunk); yield chunk; } })()
+      : raw;
+    if (!isAsyncIterable(raw)) written = typeof raw === 'string' ? raw : String(raw ?? '');
+    const text = await stringifyModelResponse(unmaskAnswer(masker, heard), onChunk);
+    return { text, written };
+  }
+
+  /*
+   * L'appel d'outil se lit dans ce que le modèle a écrit, AVANT de remettre les vraies valeurs, puis chaque valeur
+   * est rendue à sa place dans les paramètres déjà lus. Remettre les valeurs dans le texte puis lire le JSON laissait
+   * une valeur qui contient un guillemet (un nom d'affichage choisi par quelqu'un) fermer sa chaîne et ajouter des
+   * paramètres à l'appel.
+   */
+  function readToolCall(answer) {
+    if (!masker) return parseToolCall(answer.text);
+    const call = parseToolCall(answer.written);
+    return call ? { name: call.name, params: masker.unmaskDeep(call.params) } : null;
   }
 
   const outOfTime = () => Number.isFinite(maxMs) && now() - started >= maxMs;
 
   for (let step = 0; step < maxSteps && !outOfTime(); step += 1) {
     const spillInstruction = spills.size ? `\n### Lire un résultat mis de côté\nAppelle <tool_call name="${SPILL_TOOL_NAME}">{"id":"référence","start":0,"length":4000}</tool_call> pour relire une tranche.` : '';
-    const response = await askModel(buildPrompt(registry, userRole, messages) + spillInstruction);
-    const toolCall = parseToolCall(response);
+    const answer = await askModel(buildPrompt(registry, userRole, messages) + spillInstruction);
+    const response = answer.text;
+    const toolCall = readToolCall(answer);
 
     if (!toolCall) {
       return response;
@@ -187,7 +211,7 @@ async function runAgentLoop({
   /* Out of steps or time: one last turn without tools, when the caller says
      how to ask for it — an answer with what was read beats an error. */
   if (typeof finalInstruction === 'string' && finalInstruction.trim()) {
-    const last = await askModel(`${buildPrompt(null, userRole, messages)}\n\n${finalInstruction}`);
+    const last = (await askModel(`${buildPrompt(null, userRole, messages)}\n\n${finalInstruction}`)).text;
     const stray = parseToolCallSafely(last);
     return stray ? last.replace(TOOL_CALL_PATTERN, '').trim() : last;
   }
