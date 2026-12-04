@@ -54,6 +54,9 @@ function createAuthRoutes(options) {
   } = options;
   const cookieOptions = cookieOptionsFrom(options);
   const csrfMiddleware = options.csrfMiddleware || ((req, res, next) => next());
+  /* The login limiter sits on the routes where a secret is guessed, so that it counts every spelling of them the
+     router serves ("/LOGIN", "/login/"), not only the one a path comparison would recognise. */
+  const loginLimiter = options.loginLimiter || ((req, res, next) => next());
 
   /**
    * One place that mints an access token, because two would drift: the refresh
@@ -113,7 +116,7 @@ function createAuthRoutes(options) {
     };
   }
 
-  router.post('/login', validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
+  router.post('/login', loginLimiter, validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
     const user = await usersStore.findByEmail(req.body.email);
     const valid = user ? await verifyPassword(user, req.body.password) : false;
     if (!user || !valid) {
@@ -191,7 +194,7 @@ function createAuthRoutes(options) {
      * So the reply, the status and the timing-free path are identical either
      * way; only the sending differs, and that is invisible from outside.
      */
-    router.post('/forgot-password', validateMiddleware([
+    router.post('/forgot-password', loginLimiter, validateMiddleware([
       body('email').isEmail().withMessage('email must be a valid email address')
     ]), asyncHandler(async (req, res) => {
       const user = await usersStore.findByEmail(req.body.email);
@@ -218,7 +221,7 @@ function createAuthRoutes(options) {
       return apiResponse(res, 200, 'If that address has an account, a reset link is on its way.', null);
     }));
 
-    router.post('/reset-password', validateMiddleware([
+    router.post('/reset-password', loginLimiter, validateMiddleware([
       body('token').notEmpty().withMessage('token is required'),
       body('password').notEmpty().withMessage('password is required')
     ]), asyncHandler(async (req, res) => {
