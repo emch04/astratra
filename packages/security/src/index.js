@@ -17,6 +17,7 @@ module.exports = {
   ...require('./csp'),
   ...require('./cookies'),
   ...require('./csrf'),
+  ...require('./humanVerification'),
   ...require('./revocation'),
   ...require('./refreshTokens'),
   ...require('./stableStringify'),

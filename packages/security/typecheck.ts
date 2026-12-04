@@ -21,7 +21,9 @@ import {
   createAuthMiddleware,
   createCspMiddleware,
   createCsrfMiddleware,
+  createHumanVerification,
   createLoginLimiter,
+  createMemoryReplayStore,
   createMemoryRevocationStore,
   createWafMiddleware,
   createWebauthnService,
@@ -32,6 +34,11 @@ import {
   skipLocalhost
 } from '@astratra/security';
 import type {
+  HumanVerificationDetails,
+  HumanVerificationFailureReason,
+  HumanVerificationOptions,
+  HumanVerificationReplayStore,
+  HumanVerificationResult,
   IssuedRefreshToken,
   RefreshTokenErrorCode,
   RefreshTokenService,
@@ -345,3 +352,35 @@ function exerciseAgility(): void {
 }
 
 void exerciseAgility;
+
+async function exerciseHumanVerification(token: unknown): Promise<void> {
+  const replayStore: HumanVerificationReplayStore = createMemoryReplayStore();
+  const options: HumanVerificationOptions = {
+    verifyUrl: 'https://verification.exemple.test/siteverify',
+    secret: 'valeur-fictive',
+    expectedHostnames: ['formulaire.exemple.test'] as const,
+    fetch: globalThis.fetch,
+    replayStore
+  };
+  const verification = createHumanVerification(options);
+  const verdict: HumanVerificationResult = await verification.verify(token, { remoteIp: '203.0.113.7' });
+  if (verdict.ok) {
+    const details: HumanVerificationDetails = verdict;
+    void details.challengeTs;
+  } else {
+    const reason: HumanVerificationFailureReason = verdict.reason;
+    void reason;
+  }
+  const req = {
+    body: { preuve: token },
+    get: (name: string) => name === 'x-human-token' ? 'jeton' : undefined,
+    headers: { 'set-cookie': ['exemple=1', 'autre=2'] }
+  };
+  verification.middleware({ field: 'preuve' })(
+    req,
+    { status: () => ({ json: () => undefined }) },
+    () => undefined
+  );
+}
+
+void exerciseHumanVerification;

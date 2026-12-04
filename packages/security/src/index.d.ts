@@ -3,6 +3,7 @@ export interface RequestLike {
   connection?: { remoteAddress?: string };
   cookies?: Record<string, string | undefined>;
   headers?: Record<string, string | undefined>;
+  humanVerification?: HumanVerificationDetails;
   ip?: string;
   path?: string;
   query?: Record<string, unknown>;
@@ -21,6 +22,57 @@ export interface ResponseLike {
 export type NextFunction = (error?: unknown) => unknown;
 export type RequestHandler = (req: RequestLike, res: ResponseLike, next: NextFunction) => unknown;
 export type Awaitable<T> = T | Promise<T>;
+
+export type HumanVerificationFailureReason =
+  | 'missing-token' | 'invalid-token' | 'rejected' | 'hostname-mismatch'
+  | 'action-mismatch' | 'stale' | 'replayed' | 'unavailable';
+
+export interface HumanVerificationDetails {
+  hostname: string | undefined;
+  action: string | undefined;
+  challengeTs: string;
+}
+
+export type HumanVerificationResult =
+  | ({ ok: true } & HumanVerificationDetails)
+  | { ok: false; reason: HumanVerificationFailureReason };
+
+export interface HumanVerificationReplayStore {
+  /** Réserve atomiquement l'empreinte SHA-256 pour la durée donnée. Renvoie false si elle est déjà réservée. */
+  markUsed(key: string, ttlSeconds: number): Promise<boolean>;
+}
+
+export interface HumanVerificationOptions {
+  /** Adresse HTTPS. HTTP est admis pour localhost et 127.0.0.1. */
+  verifyUrl: string;
+  secret: string;
+  /** Domaines acceptés, comparés sans tenir compte de la casse. */
+  expectedHostnames?: readonly string[];
+  expectedAction?: string;
+  /** Durée maximale de validité en secondes. Par défaut, 300. */
+  maxAgeSeconds?: number;
+  /** Délai maximal en millisecondes. Par défaut, 5000. */
+  timeoutMs?: number;
+  fetch?: typeof globalThis.fetch;
+  replayStore?: HumanVerificationReplayStore;
+}
+
+export interface HumanVerificationRequest extends Pick<RequestLike, 'body' | 'ip' | 'humanVerification'> {
+  headers?: Record<string, string | string[] | undefined>;
+  get?(name: string): string | undefined;
+}
+
+export interface HumanVerification {
+  verify(token: unknown, context?: { remoteIp?: string }): Promise<HumanVerificationResult>;
+  /** Place les détails de la vérification sur req.humanVerification et retire le jeton du corps en cas de succès. */
+  middleware(options?: { field?: string; header?: string }): (
+    req: HumanVerificationRequest, res: ResponseLike, next: NextFunction
+  ) => Promise<unknown>;
+}
+
+export function createHumanVerification(options: HumanVerificationOptions): HumanVerification;
+/** Magasin local au processus, plafonné à 10 000 empreintes. Lève une erreur s'il est saturé d'entrées actives. */
+export function createMemoryReplayStore(): HumanVerificationReplayStore;
 
 export interface CreateRandomCodeOptions {
   /** Préfixe librement défini par le projet consommateur (lettres/chiffres uniquement, tronqué à 12). */
