@@ -181,12 +181,17 @@ const identifiantSansTirets = () => {
   }
 };
 
-function authentificateur({ rpID = 'localhost', origin = 'http://localhost:3000', credentialId = identifiantSansTirets() } = {}) {
-  /* L'objet d'attestation ne dépend que de la clé : s'il contenait « -- » en base64url, le pare-feu bloquerait chaque
-     enregistrement de cette clé. On en tire une autre. */
+function authentificateur({ rpID = 'localhost', origin = 'http://localhost:3000', credentialId: impose } = {}) {
+  /* L'objet d'attestation dépend de la clé ET de l'identifiant : s'il contenait « -- » en base64url, le pare-feu
+     bloquerait chaque enregistrement. On tire une autre clé, et un autre identifiant quand il n'est pas imposé (sinon
+     un identifiant dont les octets donnent « -- » à cet endroit faisait tourner la boucle sans fin). */
   let privateKey;
   let attestationObject;
+  let credentialId;
+  let essais = 0;
   do {
+    if (++essais > 1000) throw new Error('authentificateur : aucune attestation sans « -- » en 1000 essais');
+    credentialId = impose || identifiantSansTirets();
     const paire = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
     privateKey = paire.privateKey;
     const jwk = paire.publicKey.export({ format: 'jwk' });
