@@ -114,7 +114,9 @@ function createWebhookHandler(options = {}) {
 
     const id = eventIdOf(event);
 
-    const handler = events[event.type];
+    /* Un traitement est une fonction déclarée dans `events`, jamais une propriété héritée de tout objet
+       (« constructor », « toString »…). */
+    const handler = typeof event.type === 'string' && Object.hasOwn(events, event.type) && typeof events[event.type] === 'function' ? events[event.type] : null;
     if (!handler) {
       /* Not an error. One endpoint receives everything the account emits, and
          most of it belongs to flows this code knows nothing about. */
