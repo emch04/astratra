@@ -119,7 +119,10 @@ Webhooks can arrive out of order: `timestamp` says when the status changed,
 converted), so an older status never overwrites a newer one.
 With an event log that can prune (`createPostgresEventLog`), handled events
 older than 90 days are deleted at most once a day, after the answer
-(`pruneOlderThanMs`, `false` to do it yourself; `pruneEveryMs`; `settled()`).
+(`pruneOlderThanMs`, `false` to do it yourself; `pruneEveryMs`; `settled()`). An event dated
+before what the log remembers is acknowledged without being handled: a signature has
+no expiry, so a captured old event would otherwise replay once the log forgot it. If
+you prune yourself, refuse events older than your own retention.
 Wrong signature, parsed or unreadable body: 400 (no endless retries). Another
 event type: 200, ignored. The same body again: 200 `duplicate`. An error in your
 handlers: 500 and the event is released, so Sendcloud's resend is handled.
