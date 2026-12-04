@@ -108,3 +108,62 @@ test('the limiter still honours the skip given by the application, under every s
   }
 });
 
+// ─── Credentials are texts ──────────────────────────────────────────────────
+
+test('ATTACK: an address or a password sent as an array or an object is refused, and verifyPassword never sees it', async () => {
+  const seen = [];
+  const { base, close } = await serve({
+    verifyPassword: async (user, password) => {
+      seen.push([user.email, password]);
+      return verifyTestPassword(user, password);
+    }
+  });
+  try {
+    const owner = 'owner@example.test';
+    for (const [name, body] of Object.entries({
+      emailArray: { email: [owner], password: TEST_PASSWORD },
+      passwordArray: { email: owner, password: [TEST_PASSWORD] },
+      bothArrays: { email: [owner], password: [TEST_PASSWORD] },
+      nestedArray: { email: [[owner]], password: TEST_PASSWORD },
+      twoAddresses: { email: [owner, owner], password: TEST_PASSWORD },
+      object: { email: { toString: owner }, password: TEST_PASSWORD },
+      number: { email: owner, password: 12345678 },
+      boolean: { email: true, password: TEST_PASSWORD }
+    })) {
+      const response = await post(base, '/auth/login', body);
+      const answer = await response.json();
+      assert.equal(response.status, 400, name);
+      assert.equal(answer.data && answer.data.token, undefined, name);
+    }
+    // A key given twice in the raw body: the last one counts, and it is an array.
+    const raw = await post(base, '/auth/login', `{"email":"${owner}","password":"${TEST_PASSWORD}","email":["${owner}"]}`);
+    assert.equal(raw.status, 400);
+    assert.deepEqual(seen, []);
+    // The plain login still works.
+    assert.equal((await post(base, '/auth/login', { email: owner, password: TEST_PASSWORD })).status, 200);
+  } finally {
+    await close();
+  }
+});
+
+test('ATTACK: forgot-password and reset-password refuse arrays as well', async () => {
+  const sent = [];
+  const { base, close } = await serve({
+    hashPassword,
+    passwordReset: { send: async (payload) => { sent.push(payload); } },
+    passwordResetStore: createMemoryPasswordResetStore()
+  });
+  try {
+    assert.equal((await post(base, '/auth/forgot-password', { email: ['owner@example.test'] })).status, 400);
+    assert.deepEqual(sent, []);
+    await post(base, '/auth/forgot-password', { email: 'owner@example.test' });
+    const { token } = sent[0];
+    assert.equal((await post(base, '/auth/reset-password', { token: [token], password: 'Un-Autre-Secret-9!' })).status, 400);
+    assert.equal((await post(base, '/auth/reset-password', { token, password: ['Un-Autre-Secret-9!'] })).status, 400);
+    // Neither attempt used the link up: the real one still works.
+    assert.equal((await post(base, '/auth/reset-password', { token, password: 'Un-Autre-Secret-9!' })).status, 200);
+  } finally {
+    await close();
+  }
+});
+

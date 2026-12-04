@@ -5,9 +5,15 @@ const { apiResponse, AppError, asyncHandler, validateMiddleware, body } = requir
 const { clearSessionCookie, createWebauthnService, setSessionCookie } = require('@astratra/security');
 const { pickPublicUser } = require('../utils');
 
+/*
+ * Credentials are texts, never arrays or objects. The validation chains turn `["a@b.c"]` into the text "a@b.c"
+ * before checking it (as express-validator does), so without `isString` an address sent as an array was accepted
+ * here while a guard placed in front of this route by the application, reading the body as it came, saw no text
+ * at all — and let the request through unchecked.
+ */
 const loginValidation = [
-  body('email').isEmail().withMessage('email must be a valid email address'),
-  body('password').notEmpty().withMessage('password is required')
+  body('email').isString().withMessage('email must be a valid email address').bail().isEmail().withMessage('email must be a valid email address'),
+  body('password').isString().withMessage('password is required').bail().notEmpty().withMessage('password is required')
 ];
 
 const JWT_EXPIRY_UNITS_MS = {
@@ -195,7 +201,7 @@ function createAuthRoutes(options) {
      * way; only the sending differs, and that is invisible from outside.
      */
     router.post('/forgot-password', loginLimiter, validateMiddleware([
-      body('email').isEmail().withMessage('email must be a valid email address')
+      body('email').isString().withMessage('email must be a valid email address').bail().isEmail().withMessage('email must be a valid email address')
     ]), asyncHandler(async (req, res) => {
       const user = await usersStore.findByEmail(req.body.email);
 
@@ -222,8 +228,8 @@ function createAuthRoutes(options) {
     }));
 
     router.post('/reset-password', loginLimiter, validateMiddleware([
-      body('token').notEmpty().withMessage('token is required'),
-      body('password').notEmpty().withMessage('password is required')
+      body('token').isString().withMessage('token is required').bail().notEmpty().withMessage('token is required'),
+      body('password').isString().withMessage('password is required').bail().notEmpty().withMessage('password is required')
     ]), asyncHandler(async (req, res) => {
       /* Consuming DELETES the record, so a second attempt with the same link
          finds nothing — the single-use rule needs no extra flag. */
