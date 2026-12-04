@@ -433,6 +433,32 @@ Douze constats : les trois demandés (quatre commits, le troisième couvrant deu
 - **Essai** : `packages/ai/__tests__/attaque-gardes-lenteur.test.js`.
 - **Rejouer** : `pnpm --filter @astratra/ai exec jest __tests__/attaque-gardes-lenteur.test.js`.
 
+### 16. Pare-feu applicatif occupé deux secondes par une requête anonyme de 95 Ko (`security` 1.18.1)
+
+- **Attaque.** `createWafMiddleware` est monté par saas-kit sur toutes les routes, avant l'authentification et avant le
+  limiteur. Deux de ses motifs cherchaient « un début, n'importe quoi, une fin » (`$(…)` ou `${…}` ; un verbe SQL puis
+  sa cible). Sur un corps fait de débuts sans fin (« $( » répété, « union » répété), chaque début relisait toute la
+  suite : 95 Ko, sous la limite du lecteur JSON, occupaient le processus deux secondes, pendant lesquelles personne
+  d'autre n'était servi. Sans compte, une dizaine de requêtes en parallèle tiennent le service à l'arrêt.
+- **Preuve avant** (`POST /auth/login` anonyme, pendant qu'un autre client appelle `/auth/me`) :
+  ```
+  ✖ un corps de 95 Ko (des « $( » sans fin) est traité tout de suite, et les autres clients sont servis
+    AssertionError: la requête a occupé le serveur 1970 ms
+  ✖ un corps de 95 Ko (des « union » sans suite) …        AssertionError: la requête a occupé le serveur 748 ms
+  ✖ un corps de 95 Ko (des « select » sans suite) …       AssertionError: la requête a occupé le serveur 665 ms
+  ✔ négatifs : ce que le pare-feu bloquait est toujours bloqué, ce qu'il laissait passer passe toujours
+  ℹ pass 1  ℹ fail 3
+  ```
+- **Correction.** Ces deux motifs rendent la même réponse en un seul passage (première occurrence du début, puis
+  recherche de la fin sur la même ligne). Ils restent des `RegExp` dans `WAF_PATTERNS`, avec leur source ; seul leur
+  `test()` change. Un essai compare dix mille textes tirés au hasard aux expressions d'origine : mêmes réponses.
+- **Preuve après** : `ℹ pass 4 ℹ fail 0` ; jest `waf.test.js` 14 passés ; suites security `614 passed`, saas-kit 126/126.
+- **Fichiers** : `packages/security/src/waf.js`, `packages/security/__tests__/waf.test.js`.
+- **Essai** : `packages/saas-kit/__tests__/attaque-pare-feu-lenteur.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/saas-kit exec node --test __tests__/attaque-pare-feu-lenteur.test.js`.
+- **Vu au passage, non corrigé** : un mot de passe qui contient « ${ » est bloqué (403), parce que l'accolade qui ferme
+  le JSON du corps sert de fin au motif ; même famille que le « -- » signalé en z13.
+
 ## Défauts de fonctionnement (pas des failles)
 
 - **Essais de versions du générateur en échec sur la base.** `create-astratra-app` exige que les projets créés

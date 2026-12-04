@@ -158,3 +158,41 @@ describe('createWafMiddleware with a real Express app', () => {
     }
   });
 });
+
+describe('motifs en un passage : mêmes réponses que les expressions d’origine', () => {
+  const { WAF_PATTERNS } = require('../src');
+  /* Les deux expressions d'origine, dont le temps croissait comme le carré de la longueur. */
+  const ORIGINE = {
+    0: /(\b(union|select|insert|update|delete|drop|alter|create)\b.*\b(from|into|table|database)\b)/i,
+    6: /(\$\{.*\}|\$\(.*\))/
+  };
+  const MORCEAUX = ['union', 'select', 'UPDATE', 'drop', 'from', 'INTO', 'table', 'database', 'reunion', 'fromage', 'selects', ' ', ' ', '-', '_', 'a', '1',
+    '\n', '\r', ' ', '${', '$(', '}', ')', '$', '{', '(', '"', ',', 'é'];
+
+  test('dix mille textes tirés au hasard reçoivent la même réponse', () => {
+    let graine = 20261204;
+    const hasard = (n) => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine % n; };
+    for (let tour = 0; tour < 10000; tour += 1) {
+      let texte = '';
+      for (let i = hasard(14); i >= 0; i -= 1) texte += MORCEAUX[hasard(MORCEAUX.length)];
+      for (const [indice, origine] of Object.entries(ORIGINE)) {
+        WAF_PATTERNS[indice].lastIndex = 0;
+        expect([indice, texte, WAF_PATTERNS[indice].test(texte)]).toEqual([indice, texte, origine.test(texte)]);
+      }
+    }
+  });
+
+  test('les motifs restent des expressions régulières, avec leur source', () => {
+    for (const pattern of WAF_PATTERNS) expect(pattern).toBeInstanceOf(RegExp);
+    expect(WAF_PATTERNS[0].source).toBe(ORIGINE[0].source);
+    expect(WAF_PATTERNS[6].source).toBe(ORIGINE[6].source);
+  });
+
+  test('cent mille caractères de débuts sans fin se lisent en quelques millisecondes', () => {
+    const debut = Date.now();
+    for (const texte of ['$('.repeat(50000), '${'.repeat(50000), 'union '.repeat(17000), 'select\n'.repeat(15000)]) {
+      for (const pattern of WAF_PATTERNS) { pattern.lastIndex = 0; pattern.test(texte); }
+    }
+    expect(Date.now() - debut).toBeLessThan(500);
+  });
+});
