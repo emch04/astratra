@@ -63,7 +63,9 @@ function createApprovalQueue(options = {}) {
   for (const name of ['authorize', 'beforeExecute', 'onEvent', 'validateInput']) if (options[name] != null && typeof options[name] !== 'function') throw new Error(`${name} must be a function.`);
   const executionTimeoutMs = options.executionTimeoutMs ?? 30000;
   const emit = (type, action, extra) => { try { void Promise.resolve(options.onEvent?.({ type, action, ...extra })).catch(() => {}); } catch (_error) { /* An observer never breaks the queue. */ } };
-  const executorFor = (type) => typeof executors === 'function' ? executors : executors?.[type];
+  /* Le type vient du modèle, donc de ce qu'il a lu : un exécuteur est une fonction déclarée, jamais une propriété
+     héritée de tout objet (« constructor », « toString »…), qui ne ferait rien et laisserait l'action « exécutée ». */
+  const executorFor = (type) => typeof executors === 'function' ? executors : (executors && typeof type === 'string' && Object.hasOwn(executors, type) ? executors[type] : undefined);
 
   async function expire() {
     const expired = await store.expire(now());
@@ -89,7 +91,7 @@ function createApprovalQueue(options = {}) {
     async propose({ type, input = {}, requestedBy, ttlMs, expiresAt, meta, id = randomUUID() } = {}) {
       if (typeof type !== 'string' || !type) throw new ApprovalError('invalid', 'type is required.');
       if (typeof requestedBy !== 'string' || !requestedBy) throw new ApprovalError('invalid', 'requestedBy is required.');
-      if (executors && typeof executors === 'object' && !executors[type]) throw new ApprovalError('no_executor', `No executor for ${type}.`);
+      if (executors && typeof executors === 'object' && !executorFor(type)) throw new ApprovalError('no_executor', `No executor for ${type}.`);
       const at = now();
       const expiry = expiresAt != null ? toMs(expiresAt) : ttlMs != null ? at + ttlMs : null;
       if (expiry != null && (!Number.isFinite(expiry) || expiry <= at)) throw new ApprovalError('invalid', 'The expiry must be in the future.');
