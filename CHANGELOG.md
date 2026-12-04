@@ -3,6 +3,18 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-04 — `@astratra/security` 1.18.0 (à publier) : vérification humaine côté serveur
+
+### Versions
+`@astratra/security` 1.18.0.
+
+### Ajouté
+- `createHumanVerification` vérifie les jetons soumis par un formulaire auprès d'une adresse configurable. Son middleware Express renseigne `req.humanVerification` et retire le jeton du corps avant le traitement du formulaire.
+- `createMemoryReplayStore` réserve les empreintes des jetons avec expiration. Un magasin partagé peut être injecté pour les déploiements à plusieurs instances.
+
+### Sécurité
+- La vérification exige le booléen `true`, contrôle la fraîcheur du défi et applique les contraintes de domaine et d'action configurées. Elle impose HTTPS hors des essais locaux, bloque les redirections et borne la durée et la taille de la réponse.
+
 ## 2026-12-04 — `@astratra/security` 1.17.0 (à publier) : clés d'accès hybrides (post-quantique)
 
 ### Versions

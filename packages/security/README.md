@@ -10,6 +10,34 @@ Partout où un vrai projet a besoin de persistance (révocation de session,
 stockage de credentials WebAuthn, alerte de brute-force), c'est un
 callback/adapter injecté, jamais un appel base de données codé en dur.
 
+## Vérification humaine côté serveur
+
+Le navigateur envoie le jeton obtenu lors du contrôle dans le champ
+`humanToken` ou l'en-tête `x-human-token`. Configure l'adresse de vérification
+et le secret côté serveur, puis monte le middleware après l'analyse du corps
+et avant le traitement du formulaire.
+
+```js
+const { createHumanVerification, createMemoryReplayStore } = require('@astratra/security');
+
+const verification = createHumanVerification({
+  verifyUrl: process.env.HUMAN_VERIFY_URL,
+  secret: process.env.HUMAN_VERIFY_SECRET,
+  expectedHostnames: ['formulaire.exemple.test'],
+  expectedAction: 'contact',
+  replayStore: createMemoryReplayStore()
+});
+
+app.post('/contact', express.urlencoded({ extended: false }), verification.middleware(), traiterContact);
+```
+
+En cas de succès, `req.humanVerification` contient `hostname`, `action` et
+`challengeTs`. Le middleware retire le champ contenant le jeton avant
+d'appeler le traitement. Hors d'Express, appelle `verification.verify(token)`.
+Avec plusieurs instances, injecte un magasin partagé dont `markUsed` réserve
+atomiquement chaque empreinte SHA-256 pour la durée fournie. Le magasin
+mémoire conserve jusqu'à 10 000 empreintes par processus.
+
 ## Signer les appels entre tes propres services
 
 La porte d'entrée est gardée — sessions, jetons, CORS. Les couloirs entre tes
