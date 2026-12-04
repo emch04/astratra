@@ -405,7 +405,7 @@ ton propre store implémentant la même interface (Redis, etc.) via
 ## Tableau de bord
 
 `GET /dashboard/summary` retourne uniquement des stats génériques de
-plateforme. La route est **réservée aux admins** (depuis la 2.3.0) : le nombre
+plateforme. La route est **réservée aux admins** (depuis la 3.0.0) : le nombre
 de comptes par rôle n'a pas à être lu par n'importe quel compte connecté, surtout
 quand l'inscription est ouverte. `dashboard: false` ne monte pas la route ;
 `dashboard: { access: 'authenticated' }` la rend à tout compte connecté, comme

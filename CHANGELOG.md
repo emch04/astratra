@@ -3,10 +3,10 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
-## 2026-12-04 — `@astratra/saas-kit` 2.3.0 (à publier) : routes des comptes, quatre défauts de sécurité
+## 2026-12-04 — `@astratra/saas-kit` 3.0.0 et `create-astratra-app` 1.13.0 (à publier) : routes des comptes, quatre défauts de sécurité
 
 ### Versions
-`@astratra/saas-kit` 2.3.0.
+`@astratra/saas-kit` 3.0.0 (version majeure : un comportement par défaut change, voir « Changé »). `create-astratra-app` 1.13.0 : les projets créés dépendent de `@astratra/saas-kit` ^3.0.0. À publier dans cet ordre : saas-kit d'abord, puis create-astratra-app. Le générateur demande aussi `@astratra/security` ^1.18.0 (au lieu de ^1.15.1) : ses trois essais de versions, en échec sur main, repassent.
 
 ### Sécurité
 Trouvés par une revue de sécurité d'une application construite sur ce paquet, chacun prouvé par une attaque puis rejoué dans `packages/saas-kit/__tests__/account-attacks.test.js` (13 essais ; 10 échouent sur la 2.2.0).
