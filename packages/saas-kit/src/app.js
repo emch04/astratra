@@ -241,13 +241,20 @@ function createSaasApp(options = {}) {
    */
   const loginLimiter = createLoginLimiter({ ...normalized.loginRateLimit });
 
+  /* Les réponses des routes du kit portent un compte, des jetons, la liste des comptes ou les réglages : aucun cache
+     (du navigateur, d'un proxy, d'un CDN) ne doit les garder ni les rendre à quelqu'un d'autre. */
+  const noStore = (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  };
+
   const authRoutes = createAuthRoutes({
     ...normalized,
     authMiddleware,
     csrfMiddleware,
     loginLimiter
   });
-  app.use('/auth', authRoutes);
+  app.use('/auth', noStore, authRoutes);
   /* Opens the same session as /auth/login for an identity the product proved
      itself (Google, Apple, an invitation): one issuer, never a second one. */
   const issueSession = authRoutes.issueSession;
@@ -259,7 +266,7 @@ function createSaasApp(options = {}) {
     if (normalized.serverSessions) await normalized.serverSessions.closeAllForUser(String(userId));
   };
 
-  app.use('/users', authMiddleware, csrfMiddleware, createUsersRoutes({
+  app.use('/users', noStore, authMiddleware, csrfMiddleware, createUsersRoutes({
     endSessions,
     usersStore: normalized.usersStore,
     authorizeAdmin,
@@ -268,11 +275,11 @@ function createSaasApp(options = {}) {
     ownerRoles: normalized.roles.ownerRoles,
     ...(normalized.writableUserFields ? { writableUserFields: normalized.writableUserFields } : {})
   }));
-  app.use('/settings', authMiddleware, csrfMiddleware, createSettingsRoutes({
+  app.use('/settings', noStore, authMiddleware, csrfMiddleware, createSettingsRoutes({
     settingsStore: normalized.settingsStore,
     authorizeAdmin
   }));
-  app.use('/notifications', authMiddleware, csrfMiddleware, createNotificationsRoutes({
+  app.use('/notifications', noStore, authMiddleware, csrfMiddleware, createNotificationsRoutes({
     notify: normalized.notify,
     authorizeAdmin,
     devicesStore: normalized.devicesStore
@@ -280,7 +287,7 @@ function createSaasApp(options = {}) {
   /* Le résumé des comptes (leur nombre, par rôle) est réservé aux admins. `dashboard: false` ne monte pas la route ;
      `dashboard: { access: 'authenticated' }` la rend à tout compte connecté, comme avant la 2.3.0. */
   if (normalized.dashboard !== false) {
-    app.use('/dashboard', authMiddleware, csrfMiddleware, createDashboardRoutes({
+    app.use('/dashboard', noStore, authMiddleware, csrfMiddleware, createDashboardRoutes({
       usersStore: normalized.usersStore,
       authorizeAdmin,
       access: normalized.dashboard && normalized.dashboard.access
