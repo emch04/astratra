@@ -69,9 +69,9 @@ function assertCanCreate(targetDir, force) {
 function packageJson(projectName, template, bricks = []) {
   const dependencies = {
     '@astratra/ai': '^2.0.1',
-    '@astratra/core': '^1.3.0',
-    '@astratra/saas-kit': '^3.0.0',
-    '@astratra/security': '^1.18.0'
+    '@astratra/core': '^1.3.1',
+    '@astratra/saas-kit': '^3.0.1',
+    '@astratra/security': '^1.18.1'
   };
   // Scaffolded (api/stores/mongo.js, api/db/mongo.js) but not wired into
   // api/server.js by default — the project starts on the in-memory store.
