@@ -1,0 +1,490 @@
+# Revue de sécurité z14 : tous les packs
+
+Base : `62f5c9b` (branche `revue-400-z13`). Branche : `revue-400-z14`. Rien n'est publié ni poussé : la relecture, le
+rejeu et la publication reviennent au responsable.
+
+Règle suivie : un constat n'existe que s'il est **prouvé par une attaque réelle** (le pack monté comme une application :
+Express 5 ou `node:http` quand c'est le montage du README, vrai serveur sur un port libre, vraies requêtes `fetch`, vraie
+base SQLite en mémoire `node:sqlite` ou faux service local), en échec sur `62f5c9b`, puis en succès après la correction,
+avec des essais négatifs. Ce qui n'est que lu dans le code va dans « Pistes non prouvées ».
+
+**Écart avec la consigne, à connaître.** La consigne parle d'essais « vitest » : vitest n'est pas installé dans ce
+dépôt et l'ajouter aurait touché la liste des dépendances permises. Les essais suivent la convention de chaque pack,
+comme ceux de z13 : `jest` (security, wallet, credentials, mcp, entitlements, core, ai) ou `node --test` (saas-kit,
+agent). Les magasins SQLite des essais de course laissent la main 2 ms avant chaque requête, comme un vrai pilote de
+base : sans cela, une base synchrone sérialiserait d'elle-même les requêtes simultanées et masquerait les courses.
+
+**Preuve avant** : chaque essai a été rejoué le 4 décembre 2026 sur les sources de la base
+(`git checkout 62f5c9b -- packages/<pack>/src`, essais de la branche inchangés, puis sources de la branche remises).
+**Preuve après** : les mêmes essais sur la branche.
+
+## Versions
+
+| Pack | Avant | Après |
+| --- | --- | --- |
+| `@astratra/security` | 1.18.1 (z13, non publiée) | **1.18.1** (complétée) |
+| `@astratra/saas-kit` | 3.0.1 (z13, non publiée) | **3.0.1** (complétée) |
+| `@astratra/core` | 1.3.0 | **1.3.1** |
+| `@astratra/wallet` | 1.2.1 | **1.2.2** |
+| `@astratra/credentials` | 1.2.1 | **1.2.2** |
+| `@astratra/mcp` | 1.0.0 | **1.0.1** |
+| `@astratra/entitlements` | 1.1.0 | **1.1.1** |
+| `@astratra/ai` | 2.0.1 | **2.0.2** |
+| `@astratra/agent` | 1.4.2 | **1.4.3** |
+| `create-astratra-app` | 1.13.0 | **1.13.1** (versions demandées, pas un constat) |
+
+Journal : `CHANGELOG.md` (racine), section « revue de sécurité z14 ». Ordre de publication : core, security, puis
+saas-kit, credentials, entitlements, ai, agent, wallet, mcp ; create-astratra-app en dernier.
+
+## Constats
+
+Douze constats : les trois demandés (quatre commits, le troisième couvrant deux défauts) puis huit nouveaux.
+
+### 1. Adresse du journal de sécurité choisie par le visiteur (`security` 1.18.1) — demandé
+
+- **Attaque.** `createSecurityAuditLogger` écrivait la première adresse de `X-Forwarded-For`, quel que soit
+  `trust proxy`. Celui qui essaie des mots de passe signe chaque refus de l'adresse qu'il veut ; derrière un proxy de
+  confiance, la première adresse de l'en-tête reste celle que le visiteur a écrite.
+- **Preuve avant** :
+  ```
+  ✖ sans proxy de confiance, X-Forwarded-For ne décide pas de l'adresse écrite au journal
+    AssertionError: le journal porte l'adresse écrite par le visiteur : 203.0.113.66
+  ✖ derrière un proxy de confiance, le journal porte l'adresse vue par le proxy, pas celle que le visiteur a ajoutée devant
+  ✔ négatifs : sans en-tête, l'adresse de la connexion ; derrière un proxy, l'adresse qu'il transmet ; rien pour une réponse 200
+  ℹ pass 1  ℹ fail 2
+  ```
+- **Correction.** `req.ip` (calculée par Express selon `trust proxy`), puis `req.socket.remoteAddress` ; l'en-tête
+  n'est plus lu.
+- **Preuve après** : `ℹ pass 3 ℹ fail 0` ; jest `auditLogger.test.js` : 9 passés (l'ancien essai « prefers
+  X-Forwarded-For » est remplacé par deux essais).
+- **Fichiers** : `packages/security/src/auditLogger.js`, `packages/security/__tests__/auditLogger.test.js`.
+- **Essai** : `packages/saas-kit/__tests__/attaque-journal-adresse.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/saas-kit exec node --test __tests__/attaque-journal-adresse.test.js`.
+- Commit `923bc6b`.
+
+### 2. Clé d'accès : un refus sortait en panne (`security` 1.18.1) — demandé
+
+- **Attaque.** Une réponse signée pour un autre défi, un autre site ou un autre identifiant de site, ou mal formée
+  (absente, nulle, texte), levait dans `verifyAuthentication` et `verifyRegistration` une erreur sans code HTTP : 500 et
+  un rapport d'erreur à chaque essai, que tout compte connecté déclenche à volonté. Une réponse d'hier rejouée devant un
+  défi neuf sortait aussi en 500.
+- **Preuve avant** :
+  ```
+  ✖ connexion : une réponse signée pour un autre défi, ou pour un autre site, est refusée en 401 (pas en 500)
+    AssertionError: réponse signée pour un autre défi : 500 "Unexpected authentication response challenge …"
+  ✖ enregistrement : une réponse signée pour un autre défi, ou pour un autre site, est refusée en 400 (pas en 500)
+    AssertionError: enregistrement signé pour un autre défi : 500 "Unexpected registration response challenge …"
+  ✖ une réponse absente ou mal formée est refusée (400 ou 401), jamais en 500
+    AssertionError: enregistrement, réponse absente : 500
+  ✖ négatifs : la bonne clé s'enregistre et se présente ; un défi ne sert qu'une fois
+  ℹ pass 0  ℹ fail 4
+  ```
+  (Le quatrième échoue avant parce que la réponse rejouée devant un défi neuf sortait en 500.)
+- **Correction.** L'erreur de la bibliothèque de vérification est un refus : 401 à la connexion, 400 à
+  l'enregistrement, avec le message fixe du service ; une réponse qui n'est pas un objet est refusée de même. Une panne
+  du magasin reste une panne.
+- **Preuve après** : `ℹ pass 7 ℹ fail 0` (avec `attaque-cles-acces.test.js` de z13) ; jest `webauthn` : 26 passés.
+- **Fichiers** : `packages/security/src/webauthn.js`, `packages/saas-kit/__tests__/attaque-outils.js` (l'authentificateur
+  d'essai signe pour une autre origine sur demande).
+- **Essai** : `packages/saas-kit/__tests__/attaque-cles-acces-defi.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/saas-kit exec node --test __tests__/attaque-cles-acces-defi.test.js`.
+- Commit `8633da4`.
+
+### 3. Réponses de compte gardées en cache (`saas-kit` 3.0.1) — demandé
+
+- **Attaque.** `GET /auth/me`, `GET /users`, `GET /settings` (et `POST /auth/login`, `POST /auth/refresh`,
+  `GET /dashboard/summary`) répondaient sans `Cache-Control: no-store` : un cache partagé ou le navigateur d'un poste
+  partagé peut rendre la réponse à la personne suivante.
+- **Preuve avant** :
+  ```
+  ✖ les réponses qui portent un compte, la liste des comptes ou les réglages interdisent leur mise en cache
+    AssertionError: réponses sans « no-store » : GET /auth/me (null), GET /users (null), GET /users/alice (null), GET /settings (null), GET /dashboard/summary (null)
+  ✖ la connexion et le renouvellement, qui rendent des jetons, interdisent aussi leur mise en cache
+    AssertionError: POST /auth/login : null
+  ✔ négatif : une route publique de l'application garde la politique de cache qu'elle choisit
+  ℹ pass 1  ℹ fail 2
+  ```
+- **Correction.** Toutes les routes du kit (`/auth`, `/users`, `/settings`, `/notifications`, `/dashboard`) répondent
+  `no-store`, refus compris ; les routes de l'application gardent leur politique.
+- **Preuve après** : `ℹ pass 3 ℹ fail 0`.
+- **Fichiers** : `packages/saas-kit/src/app.js`.
+- **Essai** : `packages/saas-kit/__tests__/attaque-cache.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/saas-kit exec node --test __tests__/attaque-cache.test.js`.
+- Commit `cf76974`.
+
+### 4. Jeton CSRF d'avant la connexion gardé pour la session (`saas-kit` 3.0.1, `security` 1.18.1) — demandé
+
+- **Attaque.** Le cookie `astratra_csrf` n'était tiré que si le navigateur n'en présentait aucun : celui qui l'a posé
+  avant la connexion (sous-domaine voisin, poste partagé) connaît le jeton de la session ouverte ensuite.
+- **Preuve avant** :
+  ```
+  ✖ la connexion remplace un jeton CSRF déjà présent : celui posé par l'attaquant ne vaut plus rien
+    AssertionError: la connexion ne donne aucun jeton CSRF neuf : celui d'avant la connexion reste en place
+  ✖ deux connexions de suite donnent deux jetons CSRF différents, sous le nom de cookie choisi par l'application
+    AssertionError: pas de jeton CSRF à la connexion
+  ✔ négatifs : une connexion refusée ne change pas le jeton ; une lecture garde celui qui est présent
+  ℹ pass 1  ℹ fail 2
+  ```
+- **Correction.** Toute session ouverte (`POST /auth/login`, `issueSession`) pose un jeton neuf, par la nouvelle
+  fonction `rotateCsrfCookie(res, options)` de security (elle remplace un cookie du même nom déjà en attente dans la
+  réponse). `csrf: false` la coupe.
+- **Changement visible, à valider par le responsable.** La réponse de connexion porte deux `Set-Cookie` (session, puis
+  jeton CSRF). Deux assertions de `saas-kit.test.js`, qui lisaient l'en-tête comme un seul texte, lisent maintenant le
+  premier cookie. Le client `@astratra/react` relit le cookie à chaque requête : rien à changer chez lui.
+- **Preuve après** : `ℹ pass 3 ℹ fail 0` ; suite saas-kit 122/122.
+- **Fichiers** : `packages/security/src/csrf.js`, `packages/security/src/index.d.ts`, `packages/security/README.md`,
+  `packages/saas-kit/src/modules/auth.js`, `packages/saas-kit/__tests__/saas-kit.test.js`.
+- **Essai** : `packages/saas-kit/__tests__/attaque-csrf-connexion.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/saas-kit exec node --test __tests__/attaque-csrf-connexion.test.js`.
+- Commit `925e166`.
+
+### 5. Carte : appareils sans limite, jeton de notification collé dans le chemin d'envoi (`wallet` 1.2.2)
+
+- **Attaque.** Le jeton d'une carte (`ApplePass …`) est dans la carte : tout porteur le lit. Avec lui,
+  `POST /v1/devices/:appareil/registrations/:type/:numero` acceptait un nombre illimité d'appareils inventés et un
+  `pushToken` quelconque (tout texte, toute longueur). À chaque mise à jour de la carte, `notifyApplePass` ouvrait une
+  connexion au service de notifications **par inscription** et collait ce jeton tel quel dans le chemin de la requête
+  (`/3/device/${pushToken}`) : un client fait ouvrir des centaines de connexions à chaque mise à jour de sa carte (de
+  quoi faire bloquer le certificat du commerçant pour toutes ses cartes) et choisit le chemin appelé.
+- **Preuve avant** (faux service de notifications local en HTTP/2, qui compte connexions et chemins) :
+  ```
+  ✕ le porteur d'une carte ne peut pas inscrire des centaines d'appareils inventés      Expected: <= 20  Received: 300
+  ✕ un jeton de notification qui n'est pas un jeton d'appareil est refusé …               Expected: 400    Received: 201
+  ✕ un magasin déjà rempli de jetons hors format : l'envoi ne les colle pas dans le chemin et les oublie
+  ✕ négatifs : un vrai appareil s'inscrit, se réinscrit et reçoit sa notification ; la limite est par carte et se règle
+  Tests: 4 failed, 4 total
+  ```
+  (Le quatrième échoue avant parce qu'il règle la nouvelle option `maxDevicesPerPass`.)
+- **Correction.** Une carte accepte 20 appareils (option `maxDevicesPerPass`, 429 au-delà ; un appareil déjà inscrit se
+  met toujours à jour) ; le jeton de notification doit être de l'hexadécimal (8 à 400 caractères) et l'identifiant
+  d'appareil un nom simple de 128 caractères au plus (400 sinon) ; `sendApplePassUpdate` n'envoie rien pour un jeton
+  hors format et le fait oublier (les jetons déjà en base sont donc nettoyés à la première mise à jour).
+- **Changement visible.** Les essais existants utilisaient des jetons « t », « vivant », « mort » : ils sont passés à
+  des jetons hexadécimaux, comme ceux d'un vrai appareil. Deux inscriptions simultanées peuvent dépasser la limite
+  d'une unité (compte lu puis écrit) : sans conséquence, la limite borne un ordre de grandeur.
+- **Preuve après** : `Tests: 4 passed` ; suite wallet `172 passed`.
+- **Fichiers** : `packages/wallet/src/appleWebService.js`, `packages/wallet/src/apple.js`,
+  `packages/wallet/src/index.d.ts`, `packages/wallet/README.md`, `packages/wallet/__tests__/apple.test.js`,
+  `packages/wallet/__tests__/appleWebService.test.js`.
+- **Essai** : `packages/wallet/__tests__/attaque-inscriptions.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/wallet exec jest __tests__/attaque-inscriptions.test.js`.
+- Commit `db506a3`.
+
+### 6. Code de déverrouillage du coffre deviné par des essais simultanés (`credentials` 1.2.2)
+
+- **Attaque.** Changer une clé (de paiement, d'IA) demande un code à six chiffres et cinq essais au plus.
+  `verifyCode` lisait le compteur puis le réécrivait : des essais envoyés ensemble lisaient tous « 0 essai » et étaient
+  tous comparés au code. Avec une session volée (le cas que ce code protège), quatre-vingts essais d'un coup, dont le
+  bon en vingtième place, ouvrent le coffre ; quelques milliers de requêtes par code suffisent à le deviner.
+- **Preuve avant** (cinq rejeux, même résultat) :
+  ```
+  ✕ quatre-vingts essais envoyés ensemble : cinq sont comparés au code, le sixième le tue, le coffre reste fermé
+      Expected length: 0   Received array: [200]
+  ✕ deux serveurs sur la même base (compteur augmenté d'un seul geste) : le code meurt, aucun essai n'ouvre
+      Expected length: 0   Received array: [200]
+  Tests: 2 failed, 2 passed, 4 total
+  ```
+- **Correction.** Les essais d'une même personne passent l'un après l'autre dans un processus. Entre processus, un
+  magasin qui offre `spendAttempt(subjectId)` (le compteur augmenté d'un seul geste : c'est ce que font désormais les
+  magasins en mémoire et MongoDB du pack) compte l'essai **avant** de le comparer. Un magasin sans `spendAttempt` reste
+  accepté (course fermée dans le processus seulement), comme pour `markConsumed` en z13.
+- **Preuve après** : `Tests: 4 passed` (cinq rejeux) ; suite credentials `263 passed, 1 skipped`.
+- **Fichiers** : `packages/credentials/src/unlockChallenge.js`, `packages/credentials/src/stores.js`,
+  `packages/credentials/src/index.d.ts`, `packages/credentials/README.md`.
+- **Essai** : `packages/credentials/__tests__/attaque-code-course.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/credentials exec jest __tests__/attaque-code-course.test.js`.
+- Commit `9ddc2ff`.
+- **Non vérifié** : `spendAttempt` du magasin MongoDB (`findOneAndUpdate` avec `$inc`) n'a pas tourné contre un vrai
+  MongoDB (pas de Colima) ; seul le magasin en mémoire et un magasin SQLite équivalent ont été joués.
+
+### 7. Un seul client prenait toutes les sessions du serveur MCP (`mcp` 1.0.1)
+
+- **Attaque.** `createStreamableHttpHandler` garde au plus `maxSessions` sessions, fermées après trente minutes sans
+  requête, et en ouvrir une ne coûte qu'une requête `initialize` sans rien prouver. Un client en ouvre autant que la
+  limite ; tout nouveau client reçoit 503 « Too many sessions », et il suffit de recommencer toutes les trente minutes.
+- **Preuve avant** (serveur `node:http` comme dans le README ; attaquant par 127.0.0.1, victime par ::1) :
+  ```
+  ✕ un client qui ouvre des sessions sans fin ne ferme pas le serveur aux autres       Expected: 200  Received: 503
+  ✕ la part d'un client se règle, et la clé qui distingue les clients aussi …            Expected: 2    Received: 5
+  ✕ négatifs : … la limite du serveur tient toujours                                    Received function did not throw
+  Tests: 3 failed, 3 total
+  ```
+- **Correction.** Un client tient au plus un dixième des sessions (`maxSessionsPerClient`) ; une session de plus ferme
+  sa plus ancienne session au repos (429 si toutes travaillent). Un client est reconnu à `req.ip`, sinon à l'adresse de
+  la connexion ; option `clientKey(req)`.
+- **Changement visible, à valider par le responsable.** Derrière un proxy, sans `clientKey`, tous les clients partagent
+  la même part (100 sessions au lieu de 1 000) et se ferment leurs sessions au repos les uns aux autres : il faut donner
+  `clientKey` (l'adresse transmise par le proxy, ou le compte connecté). Un essai existant, qui remplissait le serveur
+  depuis un seul client, règle maintenant `maxSessionsPerClient`.
+- **Limite connue.** Un attaquant qui dispose de dix adresses remplit encore le serveur ; une adresse IPv6 compte pour
+  elle-même, pas pour son bloc (voir « Pistes »).
+- **Preuve après** : `Tests: 3 passed` ; suite mcp `16 passed, 2 skipped`.
+- **Fichiers** : `packages/mcp/src/transports.js`, `packages/mcp/src/index.d.ts`, `packages/mcp/README.md`,
+  `packages/mcp/__tests__/mcp.test.js`.
+- **Essai** : `packages/mcp/__tests__/attaque-sessions.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/mcp exec jest __tests__/attaque-sessions.test.js`.
+- Commit `a42fd04`.
+
+### 8. Invitations d'un autre locataire fermées (`entitlements` 1.1.1)
+
+- **Attaque.** Inviter une adresse retirait toutes les invitations ouvertes pour cette adresse, quel qu'en soit le
+  locataire (`store.retirePending(email)`). L'admin du locataire A, sans aucun droit sur B, invite chez lui l'adresse
+  d'une personne attendue chez B : le lien que B vient d'envoyer ne marche plus, sans trace chez B.
+- **Preuve avant** (magasin en mémoire du pack, puis magasin SQLite) :
+  ```
+  ✕ inviter une adresse dans un locataire ne ferme pas l'invitation d'un autre locataire   (×2)
+      - 200   + 400  "This link is no longer valid. It may already have been used."
+  ✓ négatifs : dans le même locataire, une nouvelle invitation ferme l'ancienne ; sans locataire aussi ; un lien ne sert qu'une fois   (×2)
+  Tests: 2 failed, 2 passed, 4 total
+  ```
+- **Correction.** `invite` donne le locataire au magasin (`retirePending(email, { tenant })`, `null` sans locataire) ; le
+  magasin en mémoire ne ferme que les invitations de ce locataire.
+- **À faire côté applications.** Un magasin d'application qui ignore ce second argument garde l'ancien comportement :
+  il doit filtrer sur le locataire. C'est dit dans le README et le journal.
+- **Preuve après** : `Tests: 4 passed` ; suite entitlements `171 passed`.
+- **Fichiers** : `packages/entitlements/src/invitations.js`, `packages/entitlements/src/index.d.ts`,
+  `packages/entitlements/README.md`.
+- **Essai** : `packages/entitlements/__tests__/attaque-invitations-locataires.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/entitlements exec jest __tests__/attaque-invitations-locataires.test.js`.
+- Commit `c1b5f6c`.
+
+### 9. Réponses d'erreur bavardes hors « production » (`core` 1.3.1)
+
+- **Attaque.** `errorMiddleware` ne cachait le message d'une panne (5xx) et la pile d'appels que si `NODE_ENV` valait
+  exactement `production`. Un serveur lancé sans cette variable (« node server.js », un conteneur où elle a été
+  oubliée), ou avec `staging`, `prod`, `preprod`, `Production`, rend à tout visiteur le message interne de chaque panne
+  et la pile d'appels de **toute** erreur, 401 et 404 compris.
+- **Preuve avant** (réponse reçue par `fetch`, `NODE_ENV` absent) :
+  ```
+  ✕ NODE_ENV=undefined | "staging" | "prod" | "preprod" | "Production" | "" : ni message interne, ni pile d'appels, ni chemin de fichier
+    Received string: {"success":false,"message":"connect ECONNREFUSED postgres://app:mot-de-passe-de-la-base@db.interne:5432/prod",
+                      "data":{"stack":"Error: connect ECONNREFUSED postgres://app:mot-de-passe-de-la-base@db.interne…\n    at …/asyncHandler.js:3:28 …
+  Tests: 7 failed, 7 total
+  ```
+  (L'essai négatif échoue aussi avant : il exige qu'un refus 401 sans `NODE_ENV` ne porte pas de pile.)
+- **Correction.** Le message d'une panne et la pile ne sortent que si `NODE_ENV` vaut `development` ou `test` ; partout
+  ailleurs, « Internal server error » et `data: null`. Le message d'un refus (4xx) est rendu comme avant, et la panne
+  reste écrite au journal du serveur.
+- **Changement visible, à valider par le responsable.** Sans `NODE_ENV`, une réponse 500 ne dit plus rien d'interne et
+  `data` ne porte plus de pile : un développeur qui lance le serveur sans la variable lit la panne dans le journal, ou
+  règle `NODE_ENV=development`. Les suites qui montent ce middleware (saas-kit, credentials) passent sans changement.
+- **Preuve après** : `Tests: 7 passed` ; suite core `154 passed`.
+- **Fichiers** : `packages/core/src/errorMiddleware.js`, `packages/core/README.md`.
+- **Essai** : `packages/core/__tests__/attaque-erreurs-bavardes.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/core exec jest __tests__/attaque-erreurs-bavardes.test.js`.
+- Commit `222561c`.
+
+### 10. Action d'agent refusée, exécutée quand même (`ai` 2.0.2)
+
+- **Attaque.** Le sas des actions (`createPendingActions`) garde ce qu'un agent propose tant qu'un humain n'a pas
+  tranché. L'approbation réserve l'action d'un seul geste (`store.claim`), mais `reject` lisait l'état puis écrivait
+  « refusée » sans condition. Approuvée et refusée en même temps (deux personnes, deux onglets, un script qui approuve
+  pendant que le responsable refuse), l'action part et le refus répond quand même « refusée » : le responsable voit un
+  refus confirmé pour un message envoyé ou un paiement fait.
+- **Preuve avant** (trois rejeux, même résultat ; magasin SQLite) :
+  ```
+  ✕ magasin SQLite › approuver et refuser en même temps : un seul des deux l'emporte, et chacun reçoit la vérité
+      -   "refuse": false,
+      +   "refuse": true,        (avec "execute": true, "envoyes": 1)
+  Tests: 1 failed, 3 passed, 4 total
+  ```
+  Le magasin en mémoire du pack ne montre pas la course (il n'attend pas entre lecture et écriture) : son essai passe
+  avant comme après.
+- **Correction.** `reject` réserve l'action par `store.claim(id, ['proposed'], …)` ; s'il perd, 409 avec l'état réel.
+- **Preuve après** : `Tests: 4 passed` (trois rejeux) ; suite ai `453 passed`.
+- **Fichiers** : `packages/ai/src/pendingActions.js`.
+- **Essai** : `packages/ai/__tests__/attaque-actions-refusees.test.js` (Express pris chez `@astratra/core`, dont le pack
+  dépend : le pack ai n'a pas Express à lui).
+- **Rejouer** : `pnpm --filter @astratra/ai exec jest __tests__/attaque-actions-refusees.test.js`.
+- Commit `95ca11e`.
+
+### 11. Action « exécutée » sans outil, par un nom hérité de tout objet (`ai` 2.0.2)
+
+- **Attaque.** Le nom de l'action proposée vient du modèle, donc de ce qu'il a lu (injection de prompt). Le sas
+  cherchait l'outil par `tools[nom]` : pour « constructor », « toString », « valueOf », « hasOwnProperty » ou
+  « __proto__ », JavaScript rend une propriété héritée. La proposition passe pour un outil connu ; approuvée, elle
+  appelle une fonction qui ne fait rien et l'action est marquée « exécutée » : le journal du sas affirme qu'une action
+  a été faite alors que rien n'est parti. Gravité faible (rien de dangereux ne s'exécute), mais le journal ment.
+- **Preuve avant** :
+  ```
+  ✕ une action nommée « constructor » | « toString » | « valueOf » | « hasOwnProperty » | « __proto__ » n'est pas un outil : refusée à la proposition
+  ✕ une fiche déjà enregistrée sous un tel nom ne s'« exécute » pas à l'approbation
+  ✓ négatif : un vrai outil se propose et s'exécute
+  Tests: 6 failed, 1 passed, 7 total
+  ```
+- **Correction.** Un outil est une fonction déclarée dans `tools` (`Object.hasOwn`), rien d'autre : 400 à la
+  proposition comme à l'approbation.
+- **Preuve après** : `Tests: 7 passed`.
+- **Fichiers** : `packages/ai/src/pendingActions.js`.
+- **Essai** : `packages/ai/__tests__/attaque-outil-herite.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/ai exec jest __tests__/attaque-outil-herite.test.js`.
+- Commit `4cd5c08`.
+
+### 12. Même défaut dans la file d'approbation (`agent` 1.4.3)
+
+- **Attaque.** `createApprovalQueue` cherchait l'exécuteur par `executors[type]` : une action de type « constructor »
+  est proposée (200), puis approuvée et rendue « exécutée » avec un résultat, sans rien faire.
+- **Preuve avant** :
+  ```
+  ✖ un type d'action hérité de tout objet n'a pas d'exécuteur : refusé à la proposition
+    AssertionError: [ 'constructor', + 200, + undefined   - 400, - 'no_executor' ]
+  ✔ négatif : un vrai type se propose, s'approuve et s'exécute ; un type inconnu est refusé
+  ℹ pass 1  ℹ fail 1
+  ```
+- **Correction.** Un exécuteur est une fonction déclarée dans `executors` (`no_executor` sinon).
+- **Preuve après** : `ℹ pass 2 ℹ fail 0` ; suite agent `ℹ tests 110 ℹ pass 103 ℹ fail 0` (7 sautés, comme avant).
+- **Fichiers** : `packages/agent/src/approvals.js`.
+- **Essai** : `packages/agent/test/attaque-executeur-herite.test.js`.
+- **Rejouer** : `pnpm --filter @astratra/agent exec node --test test/attaque-executeur-herite.test.js`.
+- Commit `6867a35`.
+- Les autres registres d'outils lus (`mcp/src/server.js`, `ai/src/nativeTools.js`) rangent leurs outils dans une `Map` :
+  pas concernés.
+
+## Défauts de fonctionnement (pas des failles)
+
+- **Essais de versions du générateur en échec sur la base.** `create-astratra-app` exige que les projets créés
+  demandent exactement les versions de l'espace de travail : depuis la montée de saas-kit et de security par z13, trois
+  de ses essais échouaient sur `62f5c9b` (`@astratra/saas-kit: le générateur demande ^3.0.0, l'espace de travail publie
+  3.0.1`). Le générateur demande maintenant ai ^2.0.2, core ^1.3.1, saas-kit ^3.0.1, security ^1.18.1, credentials
+  ^1.2.2, entitlements ^1.1.1 ; version 1.13.1 ; 28/28. Commit `b6b7b72` (et `95ca11e` pour ai).
+- **`saas-kit.test.js` sous Node 24** : le défaut ancien annoncé dans la consigne n'est **pas reproduit** (Node 24.16.0 :
+  suite saas-kit 122/122), comme en z13. Rien n'a été changé pour lui.
+- **Tables des versions des README de la racine** (`README.md`, `README.fr.md`) : elles portent les versions publiées
+  et sont en retard depuis avant z13 (security 1.16.0, saas-kit 2.2.0). Seule la ligne de wallet a été mise à 1.2.2 dans
+  cette revue, avant que je voie que z13 n'y touchait pas : à remettre d'aplomb (ou à laisser) à la publication.
+
+## Pistes non prouvées
+
+- **`payments`, exemption par suffixe.** `createWebhookExemption({ suffix: '/webhook' })` (l'exemple du README) exempte
+  de CSRF, de garde et de limiteur tout chemin qui finit par `/webhook`, pas seulement le webhook : une route de
+  l'application à paramètre final libre (`PATCH /settings/:key` avec la clé « webhook ») serait exemptée. Il faut une
+  application qui a une telle route ; pas d'essai écrit.
+- **`payments`, type d'événement hérité.** `events[event.type]` a la même forme que les constats 11 et 12, mais
+  l'événement est signé par le fournisseur : seul lui peut envoyer « constructor ». À durcir par prudence
+  (`Object.hasOwn`).
+- **`shipping`, rejeu après purge.** L'identifiant d'un événement est l'empreinte du corps, et le journal est purgé
+  après 90 jours : un corps signé capturé se rejoue au-delà (« livré » une seconde fois). La signature ne couvre pas de
+  date. Il faut avoir capturé un corps signé.
+- **`wallet`, numéros de carte devinables.** `findPass` est lu avant le jeton : 404 pour une carte inconnue, 401 pour
+  une carte connue. On énumère les numéros de carte, sans rien pouvoir en faire sans le jeton.
+- **`wallet`, `/v1/log` public.** Vingt lignes de 500 caractères par requête, sans limiteur dans le pack : le journal du
+  serveur se remplit par qui veut. À mettre derrière le limiteur de l'application.
+- **`mcp`, clé de client.** Une adresse IPv6 compte pour elle-même (un attaquant en a autant qu'il veut dans son bloc) :
+  compter par bloc /56, comme le limiteur de security, fermerait mieux la porte. Les sessions ne sont pas liées à un
+  compte : qui connaît un identifiant de session (un UUID tiré au hasard) s'en sert.
+- **`credentials`, journal.** `logger.info` écrit `req.params.key` (200 caractères, décodé par Express) : un saut de
+  ligne encodé forge une ligne de journal. Route réservée au propriétaire.
+- **`entitlements`, garde de fonctionnalité ouverte sans compte.** `createFeatureGuard` laisse passer quand
+  `resolveAccount` rend `null` (voulu et documenté : « rien à facturer »). Avec l'exemple du README
+  (`Comptes.findById(req.user.organisation)`), un compte dont l'organisation a été supprimée accède aux fonctions
+  payantes.
+- **`entitlements`, invitation brûlée par un formulaire refusé.** Si `createAccount` lève (mot de passe trop court),
+  l'invitation passe à « failed » : l'invité doit en redemander une.
+- **`ai`, sas sans cloisonnement par locataire.** `approve(id)` et `reject(id)` ne comparent pas le locataire de la fiche
+  à celui de la personne : c'est à la route de l'application de le faire, et rien ne le rappelle.
+- **`agent`, approbation sans `authorize`.** Sans l'option `authorize`, quiconque donne un identifiant de décideur
+  approuve, y compris l'agent qui a proposé.
+- **`store-postgres`, mise à jour lue puis écrite.** `update` relit la ligne, fusionne et réécrit tout `data` : deux
+  mises à jour simultanées du même compte se perdent (un rôle retiré peut revenir si une autre écriture du même compte
+  arrive au même instant). Je n'ai pas trouvé de moyen pour un attaquant de provoquer l'autre écriture au bon moment.
+  Correction possible : `data = data || $1::jsonb`.
+- **`loyalty`.** Le pack ne fait que calculer (`decideScan` puis l'application écrit) : deux scans simultanés de la même
+  carte passent tous deux « count » si l'application n'écrit pas sous verrou. À dire dans le README.
+- **`notify`, adresses.** `sanitizeAddress` accepte `<`, `>`, `"` et la virgule dans une adresse (un seul `@`) : pas
+  d'injection d'en-tête trouvée (les sauts de ligne sont retirés), non essayé contre un vrai service d'envoi.
+
+## Vérifié sain
+
+Lu en entier ou dans ses parties exposées, sans attaque trouvée. « Preuve » renvoie aux essais existants du pack, non
+rejoués dans cette session sauf mention.
+
+- **`payments`** (lu en entier) : la signature est vérifiée sur le corps brut par la fonction de l'application, 400
+  (jamais 500) sur une signature refusée, réservation de l'événement d'un seul geste avant traitement
+  (`INSERT … ON CONFLICT` en PostgreSQL), libération si le traitement échoue, noms de table validés
+  (`/^[a-z_][a-z0-9_]{0,62}$/i`), requêtes paramétrées. Preuve : `webhook.test.js`, `eventLog.test.js`.
+- **`s3`** (lu en entier) : clés sans segment `.` ou `..`, sans caractère de contrôle, encodées segment par segment ;
+  point d'accès en https (http vers cette machine seulement), sans identifiants dans l'URL ; en-têtes sans saut de ligne ;
+  réponses bornées (1 Mio pour le XML, `maxBytes` pour un objet) ; XML sans DOCTYPE ni entités externes, profondeur et
+  nombre d'éléments bornés.
+- **`shipping`** (webhook et signature lus) : corps brut exigé, HMAC-SHA256 comparé à temps constant, pipeline de
+  `payments`.
+- **`notify`** (webPush, en-têtes, gabarits lus) : point d'accès des abonnements web limité aux services de notification
+  connus (pas de requête vers le réseau interne), https seulement, sans identifiants ; en-têtes de courriel sans saut de
+  ligne ni séparateur Unicode ; gabarits échappés, bouton en `http(s)` seulement ; le bloc `html` non échappé est
+  explicite.
+- **`web-search`** (adresses, récupération sûre, service navigateur lus) : seules les adresses publiques passent (IPv4
+  réservées, IPv4 écrite en IPv6, NAT64, 6to4, liens locaux refusés), la résolution DNS est revérifiée au moment de la
+  connexion, redirections suivies à la main et revérifiées (5 au plus), port 443, taille et durée bornées ; le service
+  navigateur n'écoute que sur cette machine, avec un jeton relu à chaque requête et comparé à temps constant.
+- **`ledger`** (magasin PostgreSQL et contrôles de montants lus) : toutes les requêtes sont paramétrées et portent
+  l'entité, le préfixe de table est validé, un verrou par entité sérialise les écritures, les montants négatifs sont
+  refusés, les dépassements d'entier aussi.
+- **`booking`** (magasins survolés) : toute écriture passe par `store.transaction` avec verrou par ressource
+  (`SELECT … FOR UPDATE` dans l'ordre des identifiants).
+- **`privacy`** (suppression de compte lue) : chaque transition est conditionnelle à l'état lu (création qui sert
+  d'unicité, annulation qui perd contre un effacement réservé, effacement réservé avant d'agir).
+- **`entitlements`** : `createTenantScope` écrase le champ du locataire et rend une requête impossible quand il manque ;
+  jetons d'invitation gardés en empreinte, acceptation par transition atomique ; clés d'IA gardées en empreinte,
+  comparées à temps constant, budget réservé d'un seul geste avant l'appel.
+- **`agent`** (approbations et routeur de retours lus) : l'approbation réserve l'action d'un seul geste et revient en
+  arrière si l'exécution échoue ; le routeur de retours n'accepte que quatre champs, 8 Kio, identité et course vérifiées
+  par l'application avant tout.
+- **`mcp`** : `Origin` vérifié (aucune page web permise par défaut), corps de 4 Mio, lots de 100, sessions à
+  identifiant tiré au hasard, URL du client en https (http vers cette machine seulement), sans redirection suivie.
+  Preuve : `mcp.test.js` (16 passés, rejoué).
+- **`core`, téléversements** (survolés) : tailles, nombre de fichiers et de champs bornés, nom de fichier réduit à son
+  dernier segment, type annoncé validé. **`store-postgres`** : noms de table validés, requêtes paramétrées, identifiants
+  UUID vérifiés. **`store-mongo`** : recherche par adresse sur un texte normalisé (`String(email)`).
+- **`flags`**, **`i18n-server`** (middleware), **`loyalty`** : calcul pur ou réécriture d'un champ de réponse, sans
+  entrée qui atteigne une base, un fichier ou le réseau.
+
+## Pas essayé (et pourquoi)
+
+La session a été donnée d'abord aux trois défauts demandés, puis aux packs où une attaque prouvable apparaissait à la
+lecture. Ce qui suit n'a pas été lu, ou seulement survolé, faute de temps : **aucune conclusion n'en est tirée**.
+
+- **Pas lus** : `live` (relais temps réel, quotas), `rag`, `memory`, `voice`, `pdf`, `qr`, `fhir`, `client`,
+  `app-version`, `resilience`, `models`, `testkit`, `tooling`, `native`, `react`, `saas-kit-ui`, `native-ui`,
+  `prerender`, `repomap`, `srs`, `conscience`, `closure`, `app-guide`, `collab` (couvert par z13).
+- **Lus en partie seulement** : `ai` (le sas des actions et le client de service ; pas la boucle d'agent, les gardes, le
+  routeur de fournisseurs, le masquage), `agent` (pas l'agent lui-même, le planificateur, les magasins PostgreSQL),
+  `booking`, `privacy`, `ledger`, `notify` (pas la boîte de réception, le SMS, APNs), `web-search` (pas les fournisseurs,
+  ni le serveur MCP du pack), `credentials` (pas le coffre, la rotation, le défi de lecture), `wallet` (pas la fabrication
+  des cartes ni Google Wallet), `core` (pas l'idempotence, la validation, le compte de service).
+- **`create-astratra-app`** : les modèles de fichiers générés n'ont pas été relus pour leur sécurité (seules les
+  versions demandées ont été alignées).
+- **Deux packs cités dans la consigne** (un tableau de bord de surveillance et son outil en ligne de commande) sont
+  absents de ce dépôt public (47 dossiers dans `packages/`) : pas revus ici.
+- **Injection de prompt menant à une action** dans `agent`, `mcp`, `ai` : seule la forme prouvée aux constats 11 et 12 a
+  été essayée ; pas d'essai avec un modèle (réel ou simulé) qui lit un contenu piégé.
+- **Bases réelles** : aucun essai contre un vrai PostgreSQL ou MongoDB (pas de Colima) ; les courses sont prouvées sur
+  SQLite en mémoire.
+- **Suite complète du dépôt** (`pnpm test` à la racine) : non lancée (machine partagée) ; seuls les packs touchés.
+
+## Contrôles finaux (branche, Node 24.16.0)
+
+| Contrôle | Résultat |
+| --- | --- |
+| `pnpm --filter @astratra/security test` | `Tests: 2 skipped, 611 passed, 613 total` |
+| `pnpm --filter @astratra/saas-kit test` | `ℹ tests 122 ℹ pass 122 ℹ fail 0` |
+| `pnpm --filter @astratra/core test` | `Tests: 154 passed, 154 total` |
+| `pnpm --filter @astratra/wallet test` | `Tests: 172 passed, 172 total` |
+| `pnpm --filter @astratra/credentials test` | `Tests: 1 skipped, 263 passed, 264 total` |
+| `pnpm --filter @astratra/mcp test` | `Tests: 2 skipped, 16 passed, 18 total` |
+| `pnpm --filter @astratra/entitlements test` | `Tests: 171 passed, 171 total` |
+| `pnpm --filter @astratra/ai test` | `Tests: 453 passed, 453 total` |
+| `pnpm --filter @astratra/agent test` | `ℹ tests 110 ℹ pass 103 ℹ fail 0` (7 sautés) |
+| `pnpm --filter create-astratra-app test` | `ℹ tests 28 ℹ pass 28 ℹ fail 0` |
+| `pnpm typecheck` | sortie 0 |
+| `pnpm lint` (eslint, noms, dépendances, imports) | sortie 0 |
+
+## Résumé
+
+12 constats prouvés et corrigés : les 3 demandés (journal de sécurité, clés d'accès, cache et CSRF de saas-kit, en 4
+commits) et 8 nouveaux (wallet, credentials, mcp, entitlements, core, deux dans ai, agent). 13 commits de constats et
+d'alignement sur `revue-400-z14` (`923bc6b`, `8633da4`, `cf76974`, `925e166`, `db506a3`, `9ddc2ff`, `a42fd04`, `c1b5f6c`,
+`222561c`, `b6b7b72`, `95ca11e`, `4cd5c08`, `6867a35`), plus celui de ce document. Packs couverts (47 dossiers) : 10 corrigés, 13 lus
+sans faille prouvée (dont plusieurs en partie), 24 pas lus. Reste : lire les packs de « Pas essayé » (d'abord `live`,
+`rag`, `memory`, `voice` et le reste de `ai` et d'`agent`), relire les modèles du générateur, valider quatre changements
+visibles (deux `Set-Cookie` à la connexion, réponses 500 muettes sans `NODE_ENV`, part de sessions MCP derrière un
+proxy, second argument de `retirePending`), jouer `spendAttempt` contre un vrai MongoDB ; rien n'est poussé ni publié.
