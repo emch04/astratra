@@ -160,12 +160,13 @@ export interface InvitationStore {
   /** Atomic status transition: null when the record was not in `from`. */
   claim(id: string, from: InvitationStatus[], patch: Record<string, unknown>): Awaitable<Invitation | null>;
   update(id: string, patch: Record<string, unknown>): Awaitable<Invitation | null>;
-  retirePending?(email: string): Awaitable<void>;
+  /** Closes the pending invitations of this address IN THIS TENANT (null: the invitations without a tenant). */
+  retirePending?(email: string, scope?: { tenant: unknown }): Awaitable<void>;
   list?(filter?: Record<string, unknown>): Awaitable<Invitation[]>;
 }
 
 export function createMemoryInvitationStore(): InvitationStore & {
-  retirePending(email: string): Promise<void>;
+  retirePending(email: string, scope?: { tenant: unknown }): Promise<void>;
   list(filter?: Record<string, unknown>): Promise<Invitation[]>;
   size(): number;
 };
