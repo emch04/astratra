@@ -3,6 +3,15 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-04 — revue de sécurité z14 (à publier) : tous les packs
+
+### Versions
+`@astratra/security` 1.18.1 et `@astratra/saas-kit` 3.0.1 (les versions de la revue z13, pas encore publiées).
+
+### Sécurité
+Chaque défaut est prouvé par une attaque (vrai serveur HTTP Express 5, vraie base SQLite en mémoire ou faux service local) en échec avant sa correction.
+- `@astratra/security` 1.18.1 — **Adresse du journal de sécurité choisie par le visiteur.** `createSecurityAuditLogger` écrivait la première adresse de l'en-tête `X-Forwarded-For`, que l'application fasse confiance à un proxy ou non : celui qui essayait des mots de passe signait chaque refus (401, 403, 429) de l'adresse de son choix. Le journal porte maintenant l'adresse qu'Express calcule (`req.ip`, selon `trust proxy`), puis celle de la connexion ; l'en-tête n'est plus lu.
+
 ## 2026-12-04 — revue de sécurité z13 (à publier) : les packs eux-mêmes
 
 ### Versions

@@ -2,11 +2,17 @@ const { createLogger } = require('@astratra/core');
 
 const DEFAULT_STATUS_CODES = [401, 403, 429];
 
-const clientIp = (req) => {
-  const forwarded = req.headers && (req.headers['x-forwarded-for'] || req.headers['X-Forwarded-For']);
-  if (forwarded) return String(forwarded).split(',')[0].trim();
-  return (req.connection && req.connection.remoteAddress) || req.ip || undefined;
-};
+/*
+ * L'adresse du visiteur est celle qu'Express calcule (req.ip) : l'adresse de la connexion, ou, quand l'application
+ * fait confiance à un proxy (« trust proxy »), celle que ce proxy transmet. L'en-tête X-Forwarded-For n'est jamais lu
+ * ici : le visiteur y écrit ce qu'il veut, et la première adresse de la liste est toujours la sienne.
+ */
+const clientIp = (req) => (
+  req.ip
+  || (req.socket && req.socket.remoteAddress)
+  || (req.connection && req.connection.remoteAddress)
+  || undefined
+);
 
 /**
  * A security event trail — none of the other layers (CSRF rejection, WAF

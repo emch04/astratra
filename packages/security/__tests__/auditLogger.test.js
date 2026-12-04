@@ -79,19 +79,35 @@ describe('security audit logger', () => {
     expect(log).toHaveBeenCalledTimes(1);
   });
 
-  test('prefers X-Forwarded-For over the raw connection address', () => {
+  test('ne lit jamais X-Forwarded-For : l’adresse est celle de la connexion', () => {
     const log = jest.fn();
     const res = createRes(401);
     const req = {
       method: 'GET',
       headers: { 'x-forwarded-for': '203.0.113.5, 10.0.0.1' },
-      connection: { remoteAddress: '10.0.0.1' }
+      socket: { remoteAddress: '10.0.0.1' }
     };
 
     createSecurityAuditLogger({ log })(req, res, jest.fn());
     res.emit('finish');
 
-    expect(log).toHaveBeenCalledWith('security_event', expect.objectContaining({ ip: '203.0.113.5' }));
+    expect(log).toHaveBeenCalledWith('security_event', expect.objectContaining({ ip: '10.0.0.1' }));
+  });
+
+  test('prend req.ip (calculée par Express selon « trust proxy ») avant l’adresse de la connexion', () => {
+    const log = jest.fn();
+    const res = createRes(401);
+    const req = {
+      method: 'GET',
+      headers: { 'x-forwarded-for': '203.0.113.5, 198.51.100.7' },
+      ip: '198.51.100.7',
+      socket: { remoteAddress: '10.0.0.1' }
+    };
+
+    createSecurityAuditLogger({ log })(req, res, jest.fn());
+    res.emit('finish');
+
+    expect(log).toHaveBeenCalledWith('security_event', expect.objectContaining({ ip: '198.51.100.7' }));
   });
 
   test('always calls next() synchronously, regardless of the eventual response status', () => {
