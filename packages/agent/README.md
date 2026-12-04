@@ -97,7 +97,10 @@ when the boundary falls inside one, so more than N messages may remain.
 `summarize({ messages, plan, signal })` returns non-empty summary text. Without
 it, a model request without tools uses `summaryInstruction` or a default
 instruction. The tail and separate plan remain intact; previous messages are
-replaced by a system summary. Compaction failure preserves the original history.
+replaced by one summary message: `{ role: 'assistant', summary: true, text }`. It
+is written by the model from the earlier messages, tool results included, so it
+never carries the `system` role: a sentence read on a page must not come back as
+an instruction of the application. Compaction failure preserves the original history.
 
 ## Persistence, confirmation and leases
 
