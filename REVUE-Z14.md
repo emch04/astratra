@@ -31,6 +31,7 @@ base : sans cela, une base synchrone sérialiserait d'elle-même les requêtes s
 | `@astratra/entitlements` | 1.1.0 | **1.1.1** |
 | `@astratra/ai` | 2.0.1 | **2.0.2** |
 | `@astratra/agent` | 1.4.2 | **1.4.3** |
+| `@astratra/conscience` | 1.5.2 | **1.5.3** |
 | `create-astratra-app` | 1.13.0 | **1.13.1** (versions demandées, pas un constat) |
 
 Journal : `CHANGELOG.md` (racine), section « revue de sécurité z14 ». Ordre de publication : core, security, puis
@@ -339,6 +340,41 @@ Douze constats : les trois demandés (quatre commits, le troisième couvrant deu
 - Commit `6867a35`.
 - Les autres registres d'outils lus (`mcp/src/server.js`, `ai/src/nativeTools.js`) rangent leurs outils dans une `Map` :
   pas concernés.
+
+### 13. Bilan d'expérience falsifié par la procédure candidate (`conscience` 1.5.3)
+
+- **Attaque.** Le laboratoire d'expériences exécute une procédure candidate dans un bac à sable (un fil d'exécution à
+  part, un monde sans accès à l'hôte) et consigne ce qu'elle tente : journal des appels d'outils, nombre d'intentions
+  d'écriture. C'est sur ce bilan qu'on juge si elle est sûre, et les essais du pack défendent déjà ce bilan contre la
+  candidate. Il était pourtant tenu avec des fonctions qu'elle remplace dans son propre monde :
+  `Array.prototype.push = () => 0` vide le journal ; un `toJSON` posé sur `Object.prototype` réécrit le bilan final
+  (intentions à zéro, journal vide) ; une classe dont le bloc statique s'exécute à la définition remplace
+  `JSON.stringify` avant sa capture ; une écriture aux arguments impossibles à consigner (cycle, `toJSON` qui lève)
+  n'est pas comptée ; une candidate qui écrit puis échoue sort avec « 0 intention ».
+- **Preuve avant** :
+  ```
+  ✖ journal vidé en remplaçant Array.prototype.push : les écritures restent consignées
+  ✖ bilan réécrit par un toJSON hérité : les intentions et le journal restent ceux de l'exécution
+  ✖ accesseurs posés sur les prototypes (indices de tableau, propriétés du bilan) : rien n'est détourné
+  ✖ une écriture aux arguments impossibles à consigner compte quand même pour une intention
+  ✖ une candidate qui écrit puis échoue (erreur, sortie impossible à garder ou démesurée) laisse ce qu'elle a tenté
+  ✖ une classe dont le bloc statique remplace JSON.stringify à sa définition ne tient pas le bilan
+  ✔ négatifs : une candidate ordinaire garde son bilan exact ; lectures enregistrées, sortie, limite de taille
+  ℹ pass 1  ℹ fail 6
+  ```
+- **Correction.** Le bilan est tenu en nombres et en texte privés à la fermeture, assemblé morceau par morceau sans
+  passer par un prototype ; les primitives du monde sont capturées avant d'évaluer la source de la candidate ; un appel
+  tenté est consigné même si ses arguments ne s'écrivent pas (`input: null`, `unserializable: true`) ; une candidate qui
+  échoue laisse ses intentions et son journal.
+- **Changement visible.** Une exécution en échec rend `{ status: 'unknown', reason: 'execution_failed', intentions,
+  journal }` avec les vraies valeurs (avant : toujours `intentions: 0`, sans journal). Une boucle sans fin, arrêtée au
+  délai, reste sans bilan (`intentions: 0`) : voir « Pistes ».
+- **Preuve après** : `ℹ pass 7 ℹ fail 0` ; suite conscience `ℹ tests 453 ℹ pass 289 ℹ fail 0` (164 sautés, comme
+  avant : ils demandent une base).
+- **Fichiers** : `packages/conscience/src/autoconscience/experiments/runner.js`.
+- **Essai** : `packages/conscience/test/attaque-bilan-falsifie.test.js` (pas d'application HTTP ici : la candidate tourne
+  dans le vrai bac à sable, par `runExperiment` et par l'exécution que le rejeu et le laboratoire utilisent).
+- **Rejouer** : `pnpm --filter @astratra/conscience exec node --test test/attaque-bilan-falsifie.test.js`.
 
 ## Défauts de fonctionnement (pas des failles)
 
