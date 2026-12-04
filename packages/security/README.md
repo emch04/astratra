@@ -464,6 +464,11 @@ Les deux vérifient le cookie déjà mis en file sur la même réponse avant d'e
 émettre un nouveau — les monter tous les deux sur la même requête ne pose
 jamais deux cookies différents.
 
+`rotateCsrfCookie(res, options)` tire un jeton neuf et le pose même si le
+navigateur en présente déjà un. À appeler quand une session s'ouvre (après
+une connexion réussie) : un jeton posé avant la connexion, par un sous-domaine
+voisin ou sur un poste partagé, ne doit pas devenir celui de la session.
+
 ## Révocation de session JWT
 
 ```js

@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { signJwt, decodeJwt } = require('@astratra/security');
 const { apiResponse, AppError, asyncHandler, validateMiddleware, body } = require('@astratra/core');
-const { clearSessionCookie, createWebauthnService, setSessionCookie } = require('@astratra/security');
+const { clearSessionCookie, createWebauthnService, rotateCsrfCookie, setSessionCookie } = require('@astratra/security');
 const { pickPublicUser } = require('../utils');
 
 /*
@@ -128,7 +128,12 @@ function createAuthRoutes(options) {
     /* The family id travels in the access token so that signing out can revoke
        the refresh chain without the client having to hand it back. */
     const token = await handOut(signAccessToken(publicUser, refresh ? { rfid: refresh.familyId } : {}), user.id);
-    if (res) setSessionCookie(res, token, cookieOptions);
+    if (res) {
+      setSessionCookie(res, token, cookieOptions);
+      /* Un jeton CSRF neuf à chaque session ouverte : celui que le navigateur portait avant la connexion (posé par
+         un sous-domaine voisin, resté sur un poste partagé) ne doit pas devenir celui de la session. */
+      if (options.csrf !== false) rotateCsrfCookie(res, options.csrf || {});
+    }
 
     return {
       token,

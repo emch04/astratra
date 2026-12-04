@@ -397,6 +397,11 @@ export function createCsrfMiddleware(options?: CsrfMiddlewareOptions): RequestHa
  * see createCsrfMiddleware's README section on double-submit CSRF.
  */
 export function createCsrfCookiePrimer(options?: Pick<CsrfMiddlewareOptions, 'name' | 'sameSite' | 'secure' | 'path' | 'domain' | 'skip'>): RequestHandler;
+/**
+ * Tire un jeton CSRF neuf et le pose, même si le navigateur en présente déjà un. À appeler à l'ouverture d'une
+ * session : un jeton posé avant la connexion ne doit pas devenir celui de la session. Rend le jeton.
+ */
+export function rotateCsrfCookie(res: ResponseLike, options?: Pick<CsrfMiddlewareOptions, 'name' | 'sameSite' | 'secure' | 'path' | 'domain'>): string;
 
 export interface RateLimitStore {
   /** Reçoit la fenêtre du limiteur ({ windowMs }) à sa création. */

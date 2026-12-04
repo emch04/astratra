@@ -123,7 +123,9 @@ test('login returns a JWT and public user data for a valid user', async () => {
   assert.equal(response.body.message, 'Login successful');
   assert.equal(typeof response.body.data.token, 'string');
   assert.equal(typeof jwt.decode(response.body.data.token).jti, 'string');
-  assert.match(response.headers['set-cookie'], /Max-Age=3600/);
+  /* La connexion pose le cookie de session, puis un jeton CSRF neuf. */
+  assert.match(response.headers['set-cookie'][0], /^astratra_session=.*Max-Age=3600/);
+  assert.match(response.headers['set-cookie'][1], /^astratra_csrf=[0-9a-f]{64};/);
   assert.deepEqual(response.body.data.user, {
     id: 'user-owner',
     email: 'owner@example.test',
@@ -149,7 +151,7 @@ test('login sets a session cookie and logout clears it', async () => {
 
   assert.equal(loginResponse.status, 200);
   assert.equal(
-    loginResponse.headers['set-cookie'],
+    loginResponse.headers['set-cookie'][0],
     'test_session=' + token + '; Max-Age=3600; Path=/auth; HttpOnly; SameSite=Strict'
   );
 
