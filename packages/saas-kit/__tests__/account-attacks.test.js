@@ -167,3 +167,95 @@ test('ATTACK: forgot-password and reset-password refuse arrays as well', async (
   }
 });
 
+// ─── Response times ─────────────────────────────────────────────────────────
+
+test('ATTACK: a refused login takes the same time whether the address has an account or not', async () => {
+  // A verifyPassword that costs 40 ms, like a real password hash.
+  const calls = [];
+  const { base, close } = await serve({
+    hashPassword,
+    verifyPassword: async (user, password) => {
+      calls.push(user);
+      await new Promise((done) => setTimeout(done, 40));
+      return verifyTestPassword(user, password);
+    }
+  });
+  try {
+    const known = [];
+    const unknown = [];
+    for (let i = 0; i < 7; i += 1) {
+      known.push(await timed(() => post(base, '/auth/login', { email: 'owner@example.test', password: 'faux' })));
+      unknown.push(await timed(() => post(base, '/auth/login', { email: `ghost${i}@example.test`, password: 'faux' })));
+    }
+    assert.ok(Math.abs(median(known) - median(unknown)) < 20, `known ${median(known).toFixed(1)} ms, unknown ${median(unknown).toFixed(1)} ms`);
+    // The unknown addresses went through verifyPassword with a decoy account, which carries a hash to compare with.
+    const decoys = calls.filter((user) => user.decoy === true);
+    assert.equal(decoys.length, 7);
+    assert.match(String(decoys[0].passwordHash), /^scrypt\$/);
+    assert.equal(decoys[0].email, 'ghost0@example.test');
+  } finally {
+    await close();
+  }
+});
+
+test('ATTACK: a verifyPassword that says yes to the decoy account opens nothing', async () => {
+  const { base, close } = await serve({ hashPassword, verifyPassword: async () => true });
+  try {
+    const response = await post(base, '/auth/login', { email: 'ghost@example.test', password: 'whatever' });
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('set-cookie'), null);
+  } finally {
+    await close();
+  }
+});
+
+test('a verifyPassword that throws on the decoy account still answers 401, and without hashPassword the decoy has no hash', async () => {
+  const calls = [];
+  const { base, close } = await serve({
+    verifyPassword: async (user) => {
+      calls.push(user);
+      throw new Error('no hash on this account');
+    }
+  });
+  try {
+    assert.equal((await post(base, '/auth/login', { email: 'ghost@example.test', password: 'whatever' })).status, 401);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].decoy, true);
+    assert.equal(calls[0].passwordHash, undefined);
+  } finally {
+    await close();
+  }
+});
+
+test('ATTACK: forgot-password answers without waiting for the mail (a slow transport tells nothing)', async () => {
+  let delivered = 0;
+  const { base, close } = await serve({
+    hashPassword,
+    passwordReset: { send: async () => { await new Promise((done) => setTimeout(done, 300)); delivered += 1; } },
+    passwordResetStore: createMemoryPasswordResetStore()
+  });
+  try {
+    const known = await timed(() => post(base, '/auth/forgot-password', { email: 'owner@example.test' }));
+    const unknown = await timed(() => post(base, '/auth/forgot-password', { email: 'ghost@example.test' }));
+    assert.ok(known < 150, `known address answered in ${known.toFixed(1)} ms`);
+    assert.ok(Math.abs(known - unknown) < 100, `known ${known.toFixed(1)} ms, unknown ${unknown.toFixed(1)} ms`);
+    // The mail still leaves.
+    await new Promise((done) => setTimeout(done, 400));
+    assert.equal(delivered, 1);
+  } finally {
+    await close();
+  }
+});
+
+test('a mail transport that fails, at once or later, changes neither the answer nor the process', async () => {
+  for (const send of [() => { throw new Error('down'); }, async () => { throw new Error('down'); }]) {
+    const { base, close } = await serve({ hashPassword, passwordReset: { send }, passwordResetStore: createMemoryPasswordResetStore() });
+    try {
+      assert.equal((await post(base, '/auth/forgot-password', { email: 'owner@example.test' })).status, 200);
+      await new Promise((done) => setTimeout(done, 20));
+    } finally {
+      await close();
+    }
+  }
+});
+

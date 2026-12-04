@@ -64,6 +64,21 @@ function createAuthRoutes(options) {
      router serves ("/LOGIN", "/login/"), not only the one a path comparison would recognise. */
   const loginLimiter = options.loginLimiter || ((req, res, next) => next());
 
+  /*
+   * An unknown address must cost what a known one costs. Verifying a password means computing its hash; answering
+   * at once when no account matches tells, by the response time alone, which addresses have an account. So the
+   * application's verifyPassword is also called for an unknown address, with a decoy account whose hash (when
+   * `hashPassword` is given) is that of a random password nobody knows. Its answer is ignored.
+   */
+  let decoyHash;
+  const decoyAccount = async (email) => {
+    if (typeof hashPassword === 'function') {
+      decoyHash = decoyHash || Promise.resolve(hashPassword(crypto.randomBytes(24).toString('hex')));
+    }
+    const hash = decoyHash ? await decoyHash.catch(() => undefined) : undefined;
+    return { id: '', email: String(email), role: '', decoy: true, ...(hash ? { passwordHash: hash, password: hash } : {}) };
+  };
+
   /**
    * One place that mints an access token, because two would drift: the refresh
    * route must produce a token indistinguishable from the login one.
@@ -124,7 +139,16 @@ function createAuthRoutes(options) {
 
   router.post('/login', loginLimiter, validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
     const user = await usersStore.findByEmail(req.body.email);
-    const valid = user ? await verifyPassword(user, req.body.password) : false;
+    let valid = false;
+    if (user) {
+      valid = await verifyPassword(user, req.body.password);
+    } else {
+      try {
+        await verifyPassword(await decoyAccount(req.body.email), req.body.password);
+      } catch (_error) {
+        /* The decoy is only there to spend the time; whatever it does, nobody signs in. */
+      }
+    }
     if (!user || !valid) {
       throw new AppError('Invalid credentials.', 401);
     }
@@ -216,11 +240,13 @@ function createAuthRoutes(options) {
           userId: String(user.id),
           expiresAt: Date.now() + resetTtlMs
         });
+        /* The answer does not wait for the mail: a transport that takes 300 ms would say, by the response time
+           alone, that this address has an account. A transport that is down must not become an oracle either:
+           the caller is told the same thing as always. */
         try {
-          await passwordReset.send({ user: pickPublicUser(user, publicUserFields), token });
+          Promise.resolve(passwordReset.send({ user: pickPublicUser(user, publicUserFields), token })).catch(() => {});
         } catch (_error) {
-          /* A mail transport that is down must not become an oracle either:
-             the caller is told the same thing as always. */
+          /* Thrown before any promise: same silence. */
         }
       }
 
