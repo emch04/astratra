@@ -201,10 +201,10 @@ function createAuthRoutes(options) {
   }));
 
   router.post('/logout-all', options.authMiddleware, csrfMiddleware, asyncHandler(async (req, res) => {
-    if (options.revocationStore && req.user && req.user.id && typeof options.revocationStore.revokeAllForUser === 'function') {
+    if (options.revocationStore && req.user && req.user.id !== undefined && req.user.id !== null && typeof options.revocationStore.revokeAllForUser === 'function') {
       await options.revocationStore.revokeAllForUser(req.user.id, Date.now());
     }
-    if (refreshTokenService && req.user && req.user.id) {
+    if (refreshTokenService && req.user && req.user.id !== undefined && req.user.id !== null) {
       await refreshTokenService.revokeAllForUser(String(req.user.id));
     }
     if (serverSessions && req.user && req.user.id !== undefined) await serverSessions.closeAllForUser(String(req.user.id));

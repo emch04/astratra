@@ -6,6 +6,11 @@ const purgeExpired = (revokedTokenIds, now = Date.now()) => {
   }
 };
 
+/* Une personne est rangée sous un seul nom : son identifiant en texte. Le jeton porte l'identifiant tel que la base
+   l'a rendu (1, une table SQL ordinaire), la réinitialisation du mot de passe le donne en texte ("1") : rangé tel
+   quel, « tout révoquer » ne retrouvait jamais le jeton du voleur. 0 est un identifiant comme un autre. */
+const userKey = (userId) => (userId === undefined || userId === null || userId === '' ? null : String(userId));
+
 const createMemoryRevocationStore = () => {
   const revokedTokenIds = new Map();
   const revokedUsers = new Map();
@@ -27,16 +32,18 @@ const createMemoryRevocationStore = () => {
     },
 
     async revokeAllForUser(userId, revokedBeforeMs = Date.now()) {
-      if (!userId) return;
+      const key = userKey(userId);
+      if (key === null) return;
 
       const revokedBefore = Number(revokedBeforeMs);
-      revokedUsers.set(userId, Number.isFinite(revokedBefore) ? revokedBefore : Date.now());
+      revokedUsers.set(key, Number.isFinite(revokedBefore) ? revokedBefore : Date.now());
     },
 
     async isRevokedForUser(userId, issuedAtSeconds) {
-      if (!userId) return false;
+      const key = userKey(userId);
+      if (key === null) return false;
 
-      const revokedBefore = revokedUsers.get(userId);
+      const revokedBefore = revokedUsers.get(key);
       if (revokedBefore === undefined) return false;
 
       // Sans date d'émission lisible, rien ne prouve que le jeton est postérieur

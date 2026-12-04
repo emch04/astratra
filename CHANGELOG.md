@@ -6,11 +6,13 @@ Chaque package Astratra est versionné indépendamment.
 ## 2026-12-04 — revue de sécurité z13 (à publier) : les packs eux-mêmes
 
 ### Versions
-`@astratra/security` 1.18.1.
+`@astratra/security` 1.18.1, `@astratra/saas-kit` 3.0.1 (dépend de `@astratra/security` ^1.18.1). À publier dans cet ordre : security, puis saas-kit.
 
 ### Sécurité
 Chaque défaut est prouvé par une attaque (vrai serveur HTTP Express 5, vraie base SQLite en mémoire) en échec avant sa correction.
 - `@astratra/security` 1.18.1 — **Jetons de renouvellement présentés deux fois en même temps.** Deux `rotate` simultanés du même jeton lisaient la ligne avant que l'un ne la marque consommée : chacun recevait un jeton neuf, et le rejeu n'était jamais vu (le voleur gardait une session). Les rotations d'un même jeton passent maintenant l'une après l'autre dans un processus, et `markConsumed` qui rend `false` (consommation comparée puis écrite d'un seul geste, ce que fait désormais le magasin en mémoire) vaut rejeu entre processus.
+- `@astratra/security` 1.18.1 — **« Tout révoquer » manqué quand l'identifiant est un nombre.** Le magasin de révocation rangeait la personne sous l'identifiant tel qu'on le lui donnait : la réinitialisation du mot de passe le donne en texte ("1"), le jeton le porte tel que la base l'a rendu (1, une table SQL ordinaire). Après une réinitialisation, le jeton du voleur ouvrait toujours le compte. L'identifiant est maintenant rangé et cherché en texte ; 0 se révoque aussi.
+- `@astratra/saas-kit` 3.0.1 — `/auth/logout-all` révoque aussi un compte d'identifiant 0.
 
 ## 2026-12-04 — `@astratra/saas-kit` 3.0.0 et `create-astratra-app` 1.13.0 (à publier) : routes des comptes, quatre défauts de sécurité
 
