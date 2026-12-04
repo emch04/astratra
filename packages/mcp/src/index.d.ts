@@ -99,5 +99,5 @@ export interface StreamableHttpHandler {
   closeAll(): Promise<void>;
   readonly sessionCount: number;
 }
-export function createStreamableHttpHandler(options: { createServer: () => McpServer; allowedOrigins?: string[]; maxBodyBytes?: number; maxSessions?: number; sessionIdleMs?: number; requestTimeoutMs?: number }): StreamableHttpHandler;
+export function createStreamableHttpHandler(options: { createServer: () => McpServer; allowedOrigins?: string[]; maxBodyBytes?: number; maxSessions?: number; /** Sessions one client may hold (default: a tenth of maxSessions). Opening one more closes its oldest idle session. */ maxSessionsPerClient?: number; /** What tells clients apart (default: req.ip, else the connection address). Give it behind a proxy. */ clientKey?: (req: any) => string | undefined; sessionIdleMs?: number; requestTimeoutMs?: number }): StreamableHttpHandler;
 export function readServerSentEvents(body: ReadableStream<Uint8Array>, options?: { maxEventBytes?: number; maxStreamBytes?: number }): AsyncGenerator<{ event: string; data: string; id?: string }>;

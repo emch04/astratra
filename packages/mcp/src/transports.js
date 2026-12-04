@@ -351,8 +351,18 @@ function readBody(req, limit) {
  * @param {object} options  { createServer, allowedOrigins = [], maxBodyBytes = 4 Mio, maxSessions = 1000,
  *   sessionIdleMs = 30 min, requestTimeoutMs = 5 min }
  */
-function createStreamableHttpHandler({ createServer, allowedOrigins = [], maxBodyBytes = MAX_MESSAGE, maxSessions = 1000, sessionIdleMs = 30 * 60_000, requestTimeoutMs = 5 * 60_000 } = {}) {
+function createStreamableHttpHandler({ createServer, allowedOrigins = [], maxBodyBytes = MAX_MESSAGE, maxSessions = 1000, maxSessionsPerClient, clientKey, sessionIdleMs = 30 * 60_000, requestTimeoutMs = 5 * 60_000 } = {}) {
   if (typeof createServer !== 'function') throw new TypeError('createStreamableHttpHandler needs createServer()');
+  /* Ouvrir une session ne prouve rien et ne coûte qu'une requête : sans part par client, un seul en ouvrait autant
+     que la limite du serveur et fermait la porte à tous les autres. Un client est reconnu à son adresse (req.ip
+     quand Express la calcule, sinon celle de la connexion) ; derrière un proxy, donner clientKey. */
+  const perClient = maxSessionsPerClient === undefined ? Math.max(1, Math.ceil(maxSessions / 10)) : maxSessionsPerClient;
+  if (!Number.isInteger(perClient) || perClient < 1) throw new TypeError('maxSessionsPerClient must be a positive integer');
+  if (clientKey !== undefined && typeof clientKey !== 'function') throw new TypeError('clientKey must be a function (req) => string');
+  const keyOf = (req) => {
+    const key = clientKey ? clientKey(req) : (req.ip || req.socket?.remoteAddress);
+    return key === undefined || key === null || key === '' ? 'unknown' : String(key).slice(0, 256);
+  };
   const sessions = new Map();
 
   const reply = (res, status, body, headers = {}) => {
@@ -420,12 +430,21 @@ function createStreamableHttpHandler({ createServer, allowedOrigins = [], maxBod
       if (initialize) {
         if (messages.length > 1) return reply(res, 400, rpcError(ErrorCode.InvalidRequest, 'Invalid Request: Only one initialization request is allowed'));
         if (sessionHeader && sessions.has(sessionHeader)) return reply(res, 400, rpcError(ErrorCode.InvalidRequest, 'Invalid Request: Server already initialized'));
+        /* Un client à sa part pleine fait place lui-même : sa plus ancienne session sans requête en cours est
+           fermée (un client qui oublie de fermer ses sessions n'est pas bloqué, et personne d'autre n'y perd). */
+        const client = keyOf(req);
+        const own = [...sessions.values()].filter((session) => session.client === client);
+        if (own.length >= perClient) {
+          const idle = own.find((session) => session.inflight === 0);
+          if (!idle) return reply(res, 429, rpcError(ErrorCode.ConnectionClosed, 'Too many sessions for this client'));
+          await closeSession(idle.id);
+        }
         if (sessions.size >= maxSessions) return reply(res, 503, rpcError(ErrorCode.ConnectionClosed, 'Too many sessions'));
         const transport = sessionTransport();
         transport.sessionId = crypto.randomUUID();
         const server = createServer();
         await server.connect(transport);
-        entry = { id: transport.sessionId, server, transport, inflight: 0 };
+        entry = { id: transport.sessionId, server, transport, inflight: 0, client };
         sessions.set(entry.id, entry);
       } else {
         if (!sessionHeader) return reply(res, 400, rpcError(ErrorCode.ConnectionClosed, 'Bad Request: Mcp-Session-Id header is required'));
