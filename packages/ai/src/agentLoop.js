@@ -87,7 +87,7 @@ async function runAgentLoop({
         const value = await spillStore.get(id);
         result = typeof value === 'string' ? { id, start, totalLength: value.length, text: value.slice(start, start + length) } : { error: 'spill_not_found' };
       }
-      messages.push({ role: 'assistant', content: response }, { role: 'tool', content: `<tool_result name="${SPILL_TOOL_NAME}">${JSON.stringify(result)}</tool_result>` });
+      messages.push({ role: 'assistant', content: response }, { role: 'tool', content: frameToolResult(SPILL_TOOL_NAME, JSON.stringify(result)) });
       continue;
     }
     const tool = registry.getToolByName(toolCall.name);
@@ -134,14 +134,14 @@ async function runAgentLoop({
       if (typeof confirmTool === 'function') approved = await confirmTool(toolCall, ctx);
       else if (pendingActions && typeof pendingActions.propose === 'function') {
         const proposed = await pendingActions.propose({ action: tool.name, payload: toolCall.params, description: `Appel ${tool.name} (${tool.risk || 'UNKNOWN'})`, proposedBy: ctx.userId, tenant: ctx.tenantId });
-        messages.push({ role: 'assistant', content: response }, { role: 'tool', content: `<tool_result name="${tool.name}">${JSON.stringify({ pending: true, actionId: proposed.action.id })}</tool_result>` });
+        messages.push({ role: 'assistant', content: response }, { role: 'tool', content: frameToolResult(tool.name, JSON.stringify({ pending: true, actionId: proposed.action.id })) });
         continue;
       } else approved = false;
       if (!approved) {
         messages.push({ role: 'assistant', content: response });
         messages.push({
           role: 'tool',
-          content: `<tool_result name="${tool.name}">${JSON.stringify({ denied: true, reason: 'Execution was not approved.' })}</tool_result>`
+          content: frameToolResult(tool.name, JSON.stringify({ denied: true, reason: 'Execution was not approved.' }))
         });
         continue;
       }
@@ -180,7 +180,7 @@ async function runAgentLoop({
     }
     messages.push({
       role: 'tool',
-      content: `<tool_result name="${tool.name}">${modelResult}</tool_result>`
+      content: frameToolResult(tool.name, modelResult)
     });
   }
 
@@ -193,6 +193,15 @@ async function runAgentLoop({
   }
 
   throw new AppError(`agentLoop reached maxSteps (${maxSteps}) before a final answer`, 500);
+}
+
+/*
+ * Le résultat d'un outil entre dans l'invite entre <tool_result …> et </tool_result>. Ce qu'un outil a lu (une page,
+ * un courriel, un document) ne doit pas pouvoir fermer ce cadre ni écrire une balise : chaque « < » du JSON devient
+ * son échappement JSON (\u003c). Le modèle lit le même JSON, qui redonne exactement le même texte.
+ */
+function frameToolResult(name, json) {
+  return `<tool_result name="${name}">${String(json).replace(/</g, '\\u003c')}</tool_result>`;
 }
 
 function stableStringify(value) {
