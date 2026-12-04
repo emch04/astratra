@@ -235,6 +235,9 @@ export function createAppleWebServiceRouter(options: {
   logger?: { warn(message: string): void };
   /** Devices registered at most for one pass (429 beyond). Default 20. */
   maxDevicesPerPass?: number;
+  /** Lines the public /v1/log route may write per minute, for the whole service. Default 60. */
+  maxLogLinesPerMinute?: number;
+  now?: () => number;
 }): Router;
 
 export type GoogleKind = 'loyalty' | 'generic' | 'offer' | 'giftCard' | 'eventTicket' | 'flight' | 'transit';

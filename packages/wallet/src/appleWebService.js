@@ -20,6 +20,8 @@ function bonJeton(entete, jeton) {
 const JETON_DE_NOTIFICATION = /^[0-9a-f]{8,400}$/i;
 const IDENTIFIANT_D_APPAREIL = /^[A-Za-z0-9._~-]{1,128}$/;
 const MAX_APPAREILS_PAR_CARTE = 20;
+const JETON_FACTICE = crypto.randomBytes(24).toString('hex');
+const MAX_LIGNES_DE_JOURNAL_PAR_MINUTE = 60;
 
 /* Une ligne de journal venue d'un appareil : sans saut de ligne (pas de
    fausse ligne forgée), bornée en longueur. */
@@ -46,13 +48,27 @@ const ligneDeJournal = (message) => String(message).replace(/[\p{Cc}\u2028\u2029
  * @param {(serialNumber: string) => Promise<Buffer>} options.buildPass
  * @param {object} options.registrations  voir registrations.js.
  * @param {{warn: Function}} [options.logger=console]
+ * @param {number} [options.maxLogLinesPerMinute=60]  lignes que la route publique /v1/log écrit au plus par minute.
  * @param {number} [options.maxDevicesPerPass=20]  appareils inscrits au plus pour une carte (429 au-delà) : chaque
  *        inscription coûte une connexion au service de notifications à chaque mise à jour de la carte.
  */
-function createAppleWebServiceRouter({ resolveConfig, findPass, buildPass, registrations, logger = console, maxDevicesPerPass = MAX_APPAREILS_PAR_CARTE }) {
+function createAppleWebServiceRouter({ resolveConfig, findPass, buildPass, registrations, logger = console, maxDevicesPerPass = MAX_APPAREILS_PAR_CARTE, maxLogLinesPerMinute = MAX_LIGNES_DE_JOURNAL_PAR_MINUTE, now = Date.now }) {
   if (!Number.isInteger(maxDevicesPerPass) || maxDevicesPerPass < 1) {
     throw new TypeError('maxDevicesPerPass doit être un entier positif.');
   }
+  if (!Number.isInteger(maxLogLinesPerMinute) || maxLogLinesPerMinute < 0) {
+    throw new TypeError('maxLogLinesPerMinute doit être un entier positif ou nul.');
+  }
+  /* Les lignes écrites par la route publique /v1/log, par minute, pour tout le service. */
+  let minute = null;
+  let lignesDeLaMinute = 0;
+  const ligneDeJournalPermise = () => {
+    const courante = Math.floor(now() / 60000);
+    if (courante !== minute) { minute = courante; lignesDeLaMinute = 0; }
+    if (lignesDeLaMinute >= maxLogLinesPerMinute) return false;
+    lignesDeLaMinute += 1;
+    return true;
+  };
   const router = express.Router();
 
   async function contexte(req, res, { authentifier = true } = {}) {
@@ -67,12 +83,15 @@ function createAppleWebServiceRouter({ resolveConfig, findPass, buildPass, regis
     }
     if (!req.params.serialNumber) return { config };
     const pass = await findPass(req.params.serialNumber);
-    if (!pass) {
-      res.sendStatus(404);
+    /* Une carte inconnue et un mauvais jeton répondent pareil (401) : sinon, sans rien présenter, on apprend quels
+       numéros de carte existent. La comparaison se fait aussi pour une carte inconnue, contre un jeton factice. */
+    const jetonBon = bonJeton(req.get('authorization'), pass ? pass.authenticationToken : JETON_FACTICE);
+    if (authentifier && (!pass || !jetonBon)) {
+      res.sendStatus(401);
       return null;
     }
-    if (authentifier && !bonJeton(req.get('authorization'), pass.authenticationToken)) {
-      res.sendStatus(401);
+    if (!pass) {
+      res.sendStatus(404);
       return null;
     }
     return { config, pass };
@@ -126,9 +145,13 @@ function createAppleWebServiceRouter({ resolveConfig, findPass, buildPass, regis
   }));
 
   router.post('/v1/log', (req, res) => {
-    /* Route publique (le protocole d'Apple n'y met aucun jeton) : nombre et taille bornés. */
+    /* Route publique (le protocole d'Apple n'y met aucun jeton) : nombre et taille bornés par requête, et nombre de
+       lignes borné par minute pour tout le service, sinon n'importe qui remplit le journal du serveur. */
     const messages = Array.isArray(req.body?.logs) ? req.body.logs.slice(0, MAX_LOG_MESSAGES) : [];
-    for (const message of messages) logger.warn(`Apple Wallet: ${ligneDeJournal(message)}`);
+    for (const message of messages) {
+      if (!ligneDeJournalPermise()) break;
+      logger.warn(`Apple Wallet: ${ligneDeJournal(message)}`);
+    }
     res.sendStatus(200);
   });
 

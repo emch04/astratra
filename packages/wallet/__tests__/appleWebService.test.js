@@ -32,7 +32,8 @@ test('inscrit un appareil authentifié : 201 puis 200', async () => {
 test('refuse sans le bon jeton, une carte inconnue ou un autre type de carte', async () => {
   const { serveur } = app();
   expect((await request(serveur).post(inscription).set({ Authorization: 'ApplePass faux' }).send({ pushToken: 'abcdef0000000000' })).status).toBe(401);
-  expect((await request(serveur).post(inscription.replace('C-1', 'C-9')).set({ Authorization: `ApplePass ${JETON}` }).send({ pushToken: 'abcdef0000000000' })).status).toBe(404);
+  /* Une carte inconnue répond comme un mauvais jeton : on n'apprend pas quels numéros existent. */
+  expect((await request(serveur).post(inscription.replace('C-1', 'C-9')).set({ Authorization: `ApplePass ${JETON}` }).send({ pushToken: 'abcdef0000000000' })).status).toBe(401);
   expect((await request(serveur).post(inscription.replace(PASS_TYPE, 'pass.autre')).send({ pushToken: 'abcdef0000000000' })).status).toBe(404);
 });
 
