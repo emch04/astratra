@@ -155,7 +155,14 @@ function createPendingActions(options = {}) {
     if (pending.status !== PROPOSED) {
       throw new AppError(`This action has already been ${pending.status}.`, 409);
     }
-    return store.update(id, { status: REJECTED, rejectedBy, rejectedAt: now(), reviewNote: note || null });
+    /* Le refus réserve l'action d'un seul geste, comme l'approbation. Écrit sans condition après la lecture, il
+       répondait « refusée » pour une action qu'une approbation simultanée venait de réserver et d'exécuter. */
+    const rejected = await store.claim(id, [PROPOSED], { status: REJECTED, rejectedBy, rejectedAt: now(), reviewNote: note || null });
+    if (!rejected) {
+      const current = await store.find(id);
+      throw new AppError(`This action has already been ${current ? current.status : 'handled'}.`, 409);
+    }
+    return rejected;
   }
 
   /** What waits for a human. */

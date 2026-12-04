@@ -68,7 +68,7 @@ function assertCanCreate(targetDir, force) {
 
 function packageJson(projectName, template, bricks = []) {
   const dependencies = {
-    '@astratra/ai': '^2.0.1',
+    '@astratra/ai': '^2.0.2',
     '@astratra/core': '^1.3.1',
     '@astratra/saas-kit': '^3.0.1',
     '@astratra/security': '^1.18.1'
