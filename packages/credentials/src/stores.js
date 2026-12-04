@@ -6,7 +6,9 @@ const { normalizeScope, sameScope, rowId } = require('./context');
  * whatever you write instead. Two contracts, both tiny:
  *
  *   credential store : findAll() -> rows, upsert(row)
- *   challenge store  : find(subjectId) -> record|null, save(subjectId, record)
+ *   challenge store  : find(subjectId) -> record|null, save(subjectId, record),
+ *                      spendAttempt(subjectId) -> number|null (optional: attempts + 1 in ONE statement, returns the
+ *                      new count; needed for the attempt limit to hold across several processes)
  *
  * A credential row is { key, value, secret, updatedAt, updatedBy }. `value` is
  * already encrypted when `secret` is true — encryption happens in the vault, so
@@ -44,6 +46,13 @@ function createMemoryChallengeStore() {
     },
     async save(subjectId, record) {
       records.set(String(subjectId), clone(record));
+    },
+    /* Compte un essai et rend le nouveau compte, sans attente entre la lecture et l'écriture. */
+    async spendAttempt(subjectId) {
+      const record = records.get(String(subjectId));
+      if (!record) return null;
+      record.attempts = (record.attempts || 0) + 1;
+      return record.attempts;
     }
   };
 }
@@ -112,6 +121,18 @@ function createMongoChallengeStore(options = {}) {
         { $set: { ...record, subject: String(subjectId), updatedAt: new Date() } },
         { upsert: true }
       );
+    },
+    /* Compte un essai d'un seul geste ($inc) et rend le nouveau compte : plusieurs processus sur la même collection
+       ne comparent pas, à eux tous, plus d'essais que la limite. */
+    async spendAttempt(subjectId) {
+      const result = await collection.findOneAndUpdate(
+        { subject: String(subjectId) },
+        { $inc: { attempts: 1 } },
+        { returnDocument: 'after' }
+      );
+      /* Le pilote rend le document (version 6 et suivantes) ou { value: document } (versions d'avant). */
+      const record = result && result.subject === undefined && result.value !== undefined ? result.value : result;
+      return record ? record.attempts : null;
     }
   };
 }

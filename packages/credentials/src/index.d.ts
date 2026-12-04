@@ -142,6 +142,11 @@ export interface ChallengeRecord {
 export interface ChallengeStore {
   find(subjectId: string | number): Promise<ChallengeRecord | null>;
   save(subjectId: string | number, record: ChallengeRecord): Promise<void>;
+  /**
+   * Optional. Adds one to `attempts` in ONE statement and returns the new count (null when there is no record).
+   * Needed for the attempt limit to hold when several processes share the store.
+   */
+  spendAttempt?(subjectId: string | number): Promise<number | null>;
 }
 
 export function createMemoryCredentialStore(initialRows?: CredentialRow[]): CredentialStore;

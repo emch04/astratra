@@ -35,7 +35,7 @@ async function monter(options = {}) {
   }));
   const serveur = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${serveur.address().port}/wallet/apple`;
-  const inscrire = (appareil, pushToken, { numero = 'C-1', jeton = JETON } = {}) => fetch(`${base}/v1/devices/${appareil}/registrations/${PASS_TYPE}/${numero}`, {
+  const inscrire = (appareil, pushToken, { numero = 'C-1', jeton = JETON } = {}) => globalThis.fetch(`${base}/v1/devices/${appareil}/registrations/${PASS_TYPE}/${numero}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `ApplePass ${jeton}` },
     body: JSON.stringify({ pushToken })
