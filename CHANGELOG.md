@@ -6,7 +6,7 @@ Chaque package Astratra est versionné indépendamment.
 ## 2026-12-04 — revue de sécurité z14 (à publier) : tous les packs
 
 ### Versions
-`@astratra/security` 1.18.1 et `@astratra/saas-kit` 3.0.1 (les versions de la revue z13, pas encore publiées, complétées ici). Correctifs de cette revue : `@astratra/core` 1.3.1, `@astratra/wallet` 1.2.2, `@astratra/credentials` 1.2.2, `@astratra/mcp` 1.0.1, `@astratra/entitlements` 1.1.1, `@astratra/ai` 2.0.2, `@astratra/agent` 1.4.3, `create-astratra-app` 1.13.1. Ordre de publication : core, security, puis saas-kit, credentials, entitlements, ai, agent, wallet, mcp ; create-astratra-app en dernier `@astratra/conscience` 1.5.3, `@astratra/native-ui` 1.3.1, `@astratra/rag` 1.1.1, `@astratra/create-astratra-app` 1.13.1,
+`@astratra/security` 1.18.1 et `@astratra/saas-kit` 3.0.1 (les versions de la revue z13, pas encore publiées, complétées ici). Correctifs de cette revue : `@astratra/core` 1.3.1, `@astratra/wallet` 1.2.2, `@astratra/credentials` 1.2.2, `@astratra/mcp` 1.0.1, `@astratra/entitlements` 1.1.1, `@astratra/ai` 2.0.2, `@astratra/agent` 1.4.3, `@astratra/conscience` 1.5.3, `@astratra/native-ui` 1.3.1, `@astratra/rag` 1.1.1, `create-astratra-app` 1.13.1. Ordre de publication : core, security, puis saas-kit, credentials, entitlements, ai, agent, conscience, rag, wallet, mcp, native-ui ; create-astratra-app en dernier.
 
 ### Sécurité
 Chaque défaut est prouvé par une attaque (vrai serveur HTTP Express 5, vraie base SQLite en mémoire ou faux service local) en échec avant sa correction.
