@@ -139,6 +139,12 @@ app.use(csrf({ skip: isWebhook }));
 app.use(subscriptionGuard({ skip: isWebhook }));
 ```
 
+Seules les requêtes `POST` sont exemptées (`methods` pour un prestataire qui appelle
+autrement) : une requête d'une autre méthode dont le chemin finit comme le webhook
+(`DELETE /api/finance/factures/webhook`, servie par une route `/factures/:id`) garde
+toutes ses couches. Évite quand même, sous le préfixe, une route `POST` dont le
+dernier segment est libre.
+
 Le préfixe **et** le suffixe ensemble : un préfixe seul exempterait toute une
 section de l'API — une zone de facturation entière sans CSRF ni
 authentification.
