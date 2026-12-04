@@ -357,6 +357,27 @@ function verificationKeyFor(header, key, options) {
   return given;
 }
 
+/** Vrai si la partie privée d'une JWK EC ou RSA est bien celle de sa partie publique. */
+function privateJwkMatches(jwk, keyObject) {
+  try {
+    if (jwk.kty === 'EC') {
+      const ecdh = crypto.createECDH(keyObject.asymmetricKeyDetails.namedCurve);
+      ecdh.setPrivateKey(Buffer.from(jwk.d, 'base64url'));
+      const point = ecdh.getPublicKey();
+      const size = (point.length - 1) / 2;
+      return point.subarray(1, 1 + size).equals(Buffer.from(jwk.x, 'base64url')) && point.subarray(1 + size).equals(Buffer.from(jwk.y, 'base64url'));
+    }
+    if (jwk.kty === 'RSA') {
+      const probe = Buffer.from('astratra-jwk-probe');
+      const publicKey = crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
+      return crypto.verify('sha256', probe, publicKey, crypto.sign('sha256', probe, keyObject));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** La clé pour l'algorithme, vérifiée : une clé d'une autre famille est refusée (pas de confusion d'algorithme). */
 function keyFor(alg, key, usage) {
   if (family(alg) === 'ML') return mldsaKey(key, usage);
@@ -371,13 +392,20 @@ function keyFor(alg, key, usage) {
     return crypto.createSecretKey(Buffer.isBuffer(key) ? key : Buffer.from(key, 'utf8'));
   }
   let keyObject;
+  // Une clé JWK (celle que rend generateJwtKeyPair, en objet ou en texte) : son « alg », s'il est écrit, doit être celui
+  // demandé ; une JWK sans « d » est une clé publique, qui ne signe pas.
+  if (isJwk(key) && key.alg !== undefined && key.alg !== alg) throw new JsonWebTokenError(`this JWK is for ${key.alg}, not ${alg}`);
   try {
     if (key && typeof key === 'object' && typeof key.type === 'string' && !Buffer.isBuffer(key)) keyObject = key;
+    else if (isJwk(key)) keyObject = usage === 'sign' && key.d !== undefined ? crypto.createPrivateKey({ key, format: 'jwk' }) : crypto.createPublicKey({ key, format: 'jwk' });
     else if (usage === 'sign') keyObject = crypto.createPrivateKey(key);
     else keyObject = crypto.createPublicKey(key);
   } catch {
     throw new JsonWebTokenError(`the key cannot be read for ${alg}`);
   }
+  // Une JWK privée dont la partie privée n'est pas celle de sa partie publique est refusée : Node la lit sans rien dire
+  // et garde « x », « y » tels quels. Le point public est recalculé depuis « d » ; une clé RSA signe un essai.
+  if (isJwk(key) && keyObject.type === 'private' && !privateJwkMatches(key, keyObject)) throw new JsonWebTokenError(`the private and public parts of the ${alg} JWK do not match`);
   if (keyObject.type === 'secret') throw new JsonWebTokenError(`a symmetric key cannot be used for ${alg}`);
   if (usage === 'sign' && keyObject.type !== 'private') throw new JsonWebTokenError(`a private key is needed to sign with ${alg}`);
   if (usage === 'verify' && keyObject.type === 'private') keyObject = crypto.createPublicKey(keyObject);

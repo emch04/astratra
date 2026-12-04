@@ -3,6 +3,29 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-04 — `@astratra/security` 1.17.0 (à publier) : clés d'accès hybrides (post-quantique)
+
+### Versions
+`@astratra/security` 1.17.0 (comprend le correctif 1.16.1).
+
+### Ajouté
+- Clés d'accès hybrides : WebAuthn n'a pas encore de signature post-quantique ; un appareil qui sait faire mieux (l'application de bureau Humalis sur un Mac dont la Secure Enclave fait ML-DSA-65, macOS 26 ou plus) présente une seconde clé dans l'extension `astratraPq` (propre à Astratra, non normalisée). `createWebauthnService` la propose dans les options d'enregistrement (`{ version: 1, algorithms: ['ML-DSA-65'] }`, ignorée par un navigateur), vérifie à l'enregistrement la possession de la seconde clé (signature ML-DSA-65 de l'objet d'attestation suivi de SHA-256(clientDataJSON), contexte « astratra-webauthn-pq-v1 create ») et l'enregistre avec la clé (`pqAlg`, `pqPublicKey`) ; à la connexion, une clé hybride exige les deux signatures, la seconde sur les mêmes octets que l'authentificateur (authenticatorData || SHA-256(clientDataJSON), contexte « astratra-webauthn-pq-v1 get »). `WEBAUTHN_PQ_EXTENSION`, `WEBAUTHN_PQ_ALGORITHMS` (registre fermé), option `requirePostQuantum` (refuse toute clé classique). Une clé classique (téléphone, navigateur, Windows Hello) reste acceptée par défaut. Node 24.8 ou plus pour ML-DSA-65 avec contexte.
+
+### Sécurité
+- Une extension présente mais fausse est refusée à l'enregistrement, jamais lue comme une clé classique ; une clé hybride sans sa signature ML-DSA, avec une signature d'une autre clé, d'un autre contexte, d'un autre algorithme, mal formée ou sur d'autres octets est refusée ; une preuve d'enregistrement rejouée sur un autre défi aussi. Essais avec le vrai SimpleWebAuthn (sans simulacre) ; cinq mutations des gardes tuées (une sixième est équivalente).
+
+## 2026-12-03 — `@astratra/security` 1.16.1 (à publier) : `signJwt` lit la clé privée ES256 en JWK
+
+### Versions
+`@astratra/security` 1.16.1 (seulement ce correctif ; rien d'autre ne change).
+
+### Corrigé
+- `signJwt` refusait la clé privée ES256 au format JWK que rend `generateJwtKeyPair('ES256')` (« the key cannot be read for ES256 ») : une JWK n'était lue que pour vérifier, et pour ML-DSA-65 et le composite. Une clé JWK EC ou RSA (en objet ou en texte JSON) signe désormais ; une JWK sans `d` est une clé publique, qui ne signe pas.
+
+### Sécurité
+- Une JWK dont l'`alg` écrit n'est pas celui demandé est refusée (« this JWK is for ES256, not ES384 »), jamais lue pour un autre algorithme.
+- Une JWK privée dont la partie privée n'est pas celle de sa partie publique est refusée : Node la lit sans rien dire et garde `x`, `y` tels quels. Le point public est recalculé depuis `d` (ECDH de `node:crypto`) ; une clé RSA signe un essai vérifié avec `n`, `e`. Deux mutations (sans ce contrôle, sans le contrôle de l'`alg`) tuées par les essais.
+
 ## 2026-12-03 — `@astratra/security` 1.16.0 et `@astratra/saas-kit` 2.2.0 (à publier) : agilité cryptographique, jetons et signatures hybrides post-quantiques
 
 ### Versions
