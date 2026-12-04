@@ -633,6 +633,36 @@ nouveaux. Les constats 19 à 22 viennent de la lecture ligne à ligne de la part
 - **Rejouer** : `pnpm --filter @astratra/agent exec node --test test/attaque-resume-systeme.test.js`.
 - Commit `ce1233e`.
 
+## Pistes reprises (suite de la revue, arrêtée par la fin du quota)
+
+Sept pistes sont devenues des constats prouvés et corrigés, une est vérifiée saine. Même règle : chaque essai échoue
+sur `62f5c9b` et passe sur la branche. Les preuves détaillées (sorties avant et après) n'ont pas été recopiées ici
+faute de quota : chaque essai se rejoue par la commande donnée.
+
+| N° | Pack | Constat | Essai (à rejouer) | Commit |
+| --- | --- | --- | --- | --- |
+| 23 | `payments` 1.2.1 | L'exemption des webhooks valait pour toute méthode : `DELETE /api/finance/factures/webhook` traversait CSRF et garde. Seul `POST` est exempté (option `methods`). | `pnpm --filter @astratra/payments exec jest __tests__/attaque-exemption-methode.test.js` | `4560afb` |
+| 24 | `payments` 1.2.1 | Un événement signé de type « constructor » était « traité » et inscrit ; de type « __proto__ », il répondait 500. Un traitement est une fonction déclarée. | `… jest __tests__/attaque-type-herite.test.js` | `cd77f80` |
+| 25 | `shipping` 1.2.1 | Un événement signé se rejouait après la purge du journal (« colis livré » traité deux fois). Un événement daté d'avant ce que le journal retient est accusé sans être traité. | `pnpm --filter @astratra/shipping exec jest __tests__/attaque-rejeu-apres-purge.test.js` | `adf5c5b` |
+| 26 | `wallet` 1.2.2 | Sans jeton : 404 pour une carte inconnue et 401 pour une carte prise (liste des cartes devinable) ; journal public inondable. 401 dans les deux cas ; 60 lignes par minute (`maxLogLinesPerMinute`). | `pnpm --filter @astratra/wallet exec jest __tests__/attaque-enumeration-journal.test.js` | `1570ea0` |
+| 27 | `mcp` 1.0.1 | La part de sessions se contournait en IPv6 (une adresse par requête dans le même bloc). Un bloc /56 compte pour un client. | `pnpm --filter @astratra/mcp exec jest __tests__/attaque-sessions-ipv6.test.js` | `fffe59d` |
+| 28 | `ai` 2.0.2 | Sas des actions : l'admin d'un locataire approuvait l'action d'un autre. `approve` et `reject` acceptent `tenant` (404 sinon) ; **les routes doivent le donner**. | `pnpm --filter @astratra/ai exec jest __tests__/attaque-sas-locataires.test.js` | `94f6e1e` |
+| 29 | `store-postgres` 1.2.1 | Deux écritures simultanées du même compte s'effaçaient : un rôle retiré restait « admin » en base. Écriture conditionnelle avec reprise. Prouvé sur la base en mémoire des essais ; **à jouer contre un vrai PostgreSQL**. | `pnpm --filter @astratra/store-postgres exec jest __tests__/attaque-mise-a-jour-perdue.test.js` | `203593f` |
+
+- **Vérifié sain** : le journal des clés de `credentials` ne se forge pas (un nom de clé hors catalogue est refusé avant
+  d'être écrit) : `packages/credentials/__tests__/verifie-journal.test.js`, commit `deae90e`.
+- **Choix documentés, laissés tels quels** : garde de fonctionnalité ouverte sans compte et invitation marquée
+  « failed » après un échec de création (`entitlements`, écrits dans la notice) ; approbation sans `authorize`
+  (`agent` : la règle de qui décide appartient à l'application) ; `loyalty` ne fait que calculer.
+- **Pas repris, faute de quota** : identifiants venus du corps dans les magasins MongoDB (un vrai MongoDB local est
+  disponible par les essais de `booking` et `store-mongo` : l'attaque sur `getBooking` de `booking` reste à écrire),
+  adresses de `notify`, confirmation parlée, origine du WebSocket et quota de `live`, boucle sans fin de `conscience`,
+  lenteurs quadratiques restantes (`ai/answerText`, `memory/consolidation`, `native-ui/markdown`) ; les parties non
+  lues (point 2 de la demande) ; l'injection de prompt à travers la garde, le sas et l'approbation (point 3).
+- **Contrôles** : après chaque constat, la suite du pack touché passe (`payments` 78, `shipping` 31, `wallet` 175,
+  `mcp` 18, `ai` 476, `store-postgres` 15). `pnpm typecheck` passe après le constat 28. Le contrôle de style complet
+  et les suites de tous les packs touchés n'ont **pas** été rejoués ensemble après les constats 23 à 29.
+
 ## Défauts de fonctionnement (pas des failles)
 
 - **Essais de versions du générateur en échec sur la base.** `create-astratra-app` exige que les projets créés
