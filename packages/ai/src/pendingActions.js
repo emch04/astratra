@@ -55,6 +55,11 @@ function createPendingActions(options = {}) {
     throw new Error('createPendingActions requires at least one tool in options.tools.');
   }
 
+  /* Le nom d'une action vient du modèle, donc de ce qu'il a lu. Un outil est une fonction déclarée dans `tools`,
+     jamais une propriété héritée de tout objet (« constructor », « toString »…) : celle-là ne fait rien, et l'action
+     serait marquée exécutée. */
+  const toolFor = (name) => (typeof name === 'string' && Object.hasOwn(tools, name) && typeof tools[name] === 'function' ? tools[name] : null);
+
   const onPending = options.onPending || null;
   const now = options.now || (() => new Date());
   const logger = options.logger || { info() {}, warn() {}, error() {} };
@@ -66,7 +71,7 @@ function createPendingActions(options = {}) {
    * proposals: the same open action is returned instead of a new one.
    */
   async function propose({ action, payload = {}, description, proposedBy, tenant, dedupeKey } = {}) {
-    if (!action || !tools[action]) {
+    if (!toolFor(action)) {
       throw new AppError(`"${action}" is not a tool this airlock knows.`, 400);
     }
 
@@ -109,7 +114,7 @@ function createPendingActions(options = {}) {
       throw new AppError(`This action has already been ${pending.status}.`, 409);
     }
 
-    const tool = tools[pending.action];
+    const tool = toolFor(pending.action);
     if (!tool) {
       /* Recorded under one catalogue, approved under another — a deploy
          between the two, or a tampered record. Refuse. */
