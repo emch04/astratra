@@ -269,6 +269,14 @@ const createWebauthnService = (store, options = {}) => {
       const isFirstDevice = existing.length === 0;
       const { credential } = verification.registrationInfo;
 
+      /* Un identifiant de clé déjà enregistré, pour ce compte ou pour un autre, est refusé (WebAuthn niveau 3, 7.1,
+         étape 26). L'attestation « none » ne prouve rien de l'appareil : n'importe qui fabrique une réponse avec
+         l'identifiant de son choix et sa propre clé publique. Accepté, il écrasait la clé de la victime dans le
+         magasin, rangée par identifiant, et sa clé d'accès ne marchait plus. */
+      if (await store.getCredentialById(credential.id)) {
+        throw createError('This passkey is already registered.', 400);
+      }
+
       await store.saveCredential(userId, {
         credentialID: credential.id,
         publicKey: publicKeyToBase64Url(credential.publicKey),

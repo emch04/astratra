@@ -244,12 +244,40 @@ describe('createMemoryWebauthnStore', () => {
     expect(firstUse).toBe(true);
     expect(secondUse).toBe(false);
 
-    // A second user's credential list is independent of the first's
+    // A second user's credential list is independent of the first's. Their passkey has its own id: the same id
+    // registered for a second account is refused (see the next test).
+    simpleWebauthn.verifyRegistrationResponse.mockResolvedValueOnce({
+      verified: true,
+      registrationInfo: { credential: { id: 'credential-2', publicKey: Buffer.from('public-key-2'), counter: 0, transports: ['internal'] } }
+    });
     await service.getRegistrationOptions({ headers: { origin: 'https://app.example.com' } }, 'u2', 'bob@example.com');
     await service.verifyRegistration('u2', {}, 'iPhone');
     const u1Credentials = await store.getCredentialsForUser('u1');
     expect(u1Credentials).toHaveLength(1);
     expect(await service.hasCredentials('u2')).toBe(true);
+  });
+});
+
+describe('webauthn: a passkey id is registered once, for one account', () => {
+  beforeEach(() => {
+    process.env.WEBAUTHN_ALLOWED_ORIGINS = 'https://app.example.com';
+  });
+
+  test('an id already registered by another account, or by the same one, is refused and overwrites nothing', async () => {
+    const { createMemoryWebauthnStore } = require('../src');
+    const store = createMemoryWebauthnStore();
+    const service = createWebauthnService(store, { rpName: 'Example', recoveryCodeSecret: 'pepper' });
+    const req = { headers: { origin: 'https://app.example.com' } };
+    await service.getRegistrationOptions(req, 'victim', 'victim@example.com');
+    await service.verifyRegistration('victim', {}, 'Phone');
+
+    for (const userId of ['attacker', 'victim']) {
+      await service.getRegistrationOptions(req, userId, `${userId}@example.com`);
+      await expect(service.verifyRegistration(userId, {}, 'Forged')).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect((await store.getCredentialById('credential-1')).userId).toBe('victim');
+    expect(await store.getCredentialsForUser('attacker')).toHaveLength(0);
+    expect(await store.getCredentialsForUser('victim')).toHaveLength(1);
   });
 });
 

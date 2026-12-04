@@ -145,3 +145,65 @@ function magasinReinitialisationSqlite(db) {
 }
 
 module.exports = { demarrer, requete, baseSqlite, magasinComptesSqlite, magasinRenouvellementSqlite, magasinReinitialisationSqlite, tour };
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Un authentificateur logiciel (clé d'accès ES256, attestation « none ») : il produit de vraies réponses WebAuthn,
+ * vérifiées par le vrai SimpleWebAuthn du paquet security. C'est ce que n'importe qui peut écrire : l'attestation
+ * « none » (celle que demande createWebauthnService) ne prouve rien de l'appareil.
+ * ---------------------------------------------------------------------------------------------------------------- */
+const crypto = require('node:crypto');
+
+function cbor(valeur) {
+  const tete = (majeur, n) => {
+    if (n < 24) return Buffer.from([(majeur << 5) | n]);
+    if (n < 256) return Buffer.from([(majeur << 5) | 24, n]);
+    if (n < 65536) { const b = Buffer.alloc(3); b[0] = (majeur << 5) | 25; b.writeUInt16BE(n, 1); return b; }
+    const b = Buffer.alloc(5); b[0] = (majeur << 5) | 26; b.writeUInt32BE(n, 1); return b;
+  };
+  if (Buffer.isBuffer(valeur)) return Buffer.concat([tete(2, valeur.length), valeur]);
+  if (typeof valeur === 'number') return valeur >= 0 ? tete(0, valeur) : tete(1, -1 - valeur);
+  if (typeof valeur === 'string') { const b = Buffer.from(valeur); return Buffer.concat([tete(3, b.length), b]); }
+  if (valeur instanceof Map) {
+    return Buffer.concat([tete(5, valeur.size), ...[...valeur].flatMap(([k, v]) => [cbor(k), cbor(v)])]);
+  }
+  throw new TypeError('cbor : type non pris en charge');
+}
+
+const b64u = (b) => Buffer.from(b).toString('base64url');
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest();
+
+function authentificateur({ rpID = 'localhost', origin = 'http://localhost:3000', credentialId = crypto.randomBytes(16) } = {}) {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  let compteur = 0;
+  const cle = cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]));
+  const donneesClient = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+  return {
+    credentialId,
+    id: b64u(credentialId),
+    /** La réponse à navigator.credentials.create() pour ces options. */
+    enregistrer(options) {
+      const idLongueur = Buffer.alloc(2); idLongueur.writeUInt16BE(credentialId.length);
+      const authData = Buffer.concat([sha256(rpID), Buffer.from([0x45]), Buffer.alloc(4), Buffer.alloc(16), idLongueur, credentialId, cle]);
+      const attestationObject = cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
+      return {
+        id: b64u(credentialId), rawId: b64u(credentialId), type: 'public-key', clientExtensionResults: {},
+        response: { clientDataJSON: b64u(donneesClient('webauthn.create', options.challenge)), attestationObject: b64u(attestationObject), transports: ['internal'] }
+      };
+    },
+    /** La réponse à navigator.credentials.get() pour ces options. */
+    signer(options) {
+      compteur += 1;
+      const c = Buffer.alloc(4); c.writeUInt32BE(compteur);
+      const authenticatorData = Buffer.concat([sha256(rpID), Buffer.from([0x05]), c]);
+      const clientDataJSON = donneesClient('webauthn.get', options.challenge);
+      const signature = crypto.sign('sha256', Buffer.concat([authenticatorData, sha256(clientDataJSON)]), privateKey);
+      return {
+        id: b64u(credentialId), rawId: b64u(credentialId), type: 'public-key', clientExtensionResults: {},
+        response: { clientDataJSON: b64u(clientDataJSON), authenticatorData: b64u(authenticatorData), signature: b64u(signature) }
+      };
+    }
+  };
+}
+
+module.exports.authentificateur = authentificateur;
