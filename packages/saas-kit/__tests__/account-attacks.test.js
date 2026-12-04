@@ -259,3 +259,38 @@ test('a mail transport that fails, at once or later, changes neither the answer 
   }
 });
 
+// ─── The accounts summary ───────────────────────────────────────────────────
+
+const signIn = async (base, email) => (await (await post(base, '/auth/login', { email, password: TEST_PASSWORD })).json()).data.token;
+const summary = (base, token) => fetch(base + '/dashboard/summary', { headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+test('ATTACK: an ordinary account does not read the number of accounts by role', async () => {
+  const { base, close } = await serve();
+  try {
+    const member = await summary(base, await signIn(base, 'member@example.test'));
+    assert.equal(member.status, 403);
+    assert.equal(JSON.stringify(await member.json()).includes('roleBreakdown'), false);
+    assert.equal((await summary(base)).status, 401);
+    const owner = await summary(base, await signIn(base, 'owner@example.test'));
+    assert.equal(owner.status, 200);
+    assert.deepEqual((await owner.json()).data.roleBreakdown, { owner: 1, member: 1 });
+  } finally {
+    await close();
+  }
+});
+
+test('dashboard: false does not mount the route; access "authenticated" opens it to every signed-in account', async () => {
+  const off = await serve({ dashboard: false });
+  try {
+    assert.equal((await summary(off.base, await signIn(off.base, 'owner@example.test'))).status, 404);
+  } finally {
+    await off.close();
+  }
+  const open = await serve({ dashboard: { access: 'authenticated' } });
+  try {
+    assert.equal((await summary(open.base, await signIn(open.base, 'member@example.test'))).status, 200);
+    assert.equal((await summary(open.base)).status, 401);
+  } finally {
+    await open.close();
+  }
+});

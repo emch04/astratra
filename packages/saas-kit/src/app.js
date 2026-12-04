@@ -269,9 +269,15 @@ function createSaasApp(options = {}) {
     authorizeAdmin,
     devicesStore: normalized.devicesStore
   }));
-  app.use('/dashboard', authMiddleware, csrfMiddleware, createDashboardRoutes({
-    usersStore: normalized.usersStore
-  }));
+  /* Le résumé des comptes (leur nombre, par rôle) est réservé aux admins. `dashboard: false` ne monte pas la route ;
+     `dashboard: { access: 'authenticated' }` la rend à tout compte connecté, comme avant la 2.3.0. */
+  if (normalized.dashboard !== false) {
+    app.use('/dashboard', authMiddleware, csrfMiddleware, createDashboardRoutes({
+      usersStore: normalized.usersStore,
+      authorizeAdmin,
+      access: normalized.dashboard && normalized.dashboard.access
+    }));
+  }
 
   // Exposed so a consumer can reuse the exact same auth/CSRF instances
   // instead of rebuilding duplicates with (easy to get out of sync)
