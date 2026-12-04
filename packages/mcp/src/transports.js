@@ -1,5 +1,6 @@
 /* global AbortController, TextDecoder, queueMicrotask */
 const crypto = require('node:crypto');
+const net = require('node:net');
 const { messageKind, McpError, ErrorCode, SUPPORTED_PROTOCOL_VERSIONS } = require('./jsonrpc');
 
 /*
@@ -351,6 +352,34 @@ function readBody(req, limit) {
  * @param {object} options  { createServer, allowedOrigins = [], maxBodyBytes = 4 Mio, maxSessions = 1000,
  *   sessionIdleMs = 30 min, requestTimeoutMs = 5 min }
  */
+/*
+ * Ce qui identifie un client d'après son adresse. Un abonné IPv6 reçoit un bloc entier et change d'adresse à chaque
+ * requête : son bloc /56 compte pour un seul client. Une IPv4 écrite en IPv6 (::ffff:a.b.c.d) est cette IPv4.
+ */
+function clientBlock(address) {
+  let text = String(address).trim().toLowerCase();
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  const zone = text.indexOf('%');
+  if (zone !== -1) text = text.slice(0, zone);
+  if (!net.isIPv6(text)) return text;
+  let expanded = text;
+  const lastColon = text.lastIndexOf(':');
+  const tailV4 = text.slice(lastColon + 1);
+  if (net.isIPv4(tailV4)) {
+    const bytes = tailV4.split('.').map(Number);
+    expanded = `${text.slice(0, lastColon + 1)}${((bytes[0] << 8) | bytes[1]).toString(16)}:${((bytes[2] << 8) | bytes[3]).toString(16)}`;
+  }
+  const [head, tail] = expanded.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = [...left, ...Array(expanded.includes('::') ? Math.max(0, 8 - left.length - right.length) : 0).fill('0'), ...right].map((group) => parseInt(group, 16) || 0);
+  if (groups.length !== 8) return text;
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    return `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`;
+  }
+  return `${groups[0].toString(16)}:${groups[1].toString(16)}:${groups[2].toString(16)}:${(groups[3] & 0xff00).toString(16)}::/56`;
+}
+
 function createStreamableHttpHandler({ createServer, allowedOrigins = [], maxBodyBytes = MAX_MESSAGE, maxSessions = 1000, maxSessionsPerClient, clientKey, sessionIdleMs = 30 * 60_000, requestTimeoutMs = 5 * 60_000 } = {}) {
   if (typeof createServer !== 'function') throw new TypeError('createStreamableHttpHandler needs createServer()');
   /* Ouvrir une session ne prouve rien et ne coûte qu'une requête : sans part par client, un seul en ouvrait autant
@@ -360,8 +389,12 @@ function createStreamableHttpHandler({ createServer, allowedOrigins = [], maxBod
   if (!Number.isInteger(perClient) || perClient < 1) throw new TypeError('maxSessionsPerClient must be a positive integer');
   if (clientKey !== undefined && typeof clientKey !== 'function') throw new TypeError('clientKey must be a function (req) => string');
   const keyOf = (req) => {
-    const key = clientKey ? clientKey(req) : (req.ip || req.socket?.remoteAddress);
-    return key === undefined || key === null || key === '' ? 'unknown' : String(key).slice(0, 256);
+    if (clientKey) {
+      const key = clientKey(req);
+      return key === undefined || key === null || key === '' ? 'unknown' : String(key).slice(0, 256);
+    }
+    const address = req.ip || req.socket?.remoteAddress;
+    return address === undefined || address === null || address === '' ? 'unknown' : clientBlock(address).slice(0, 256);
   };
   const sessions = new Map();
 

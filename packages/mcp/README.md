@@ -49,7 +49,7 @@ http.createServer(handler).listen(3001);          // ou app.post('/mcp', handler
   requête (jamais pendant une requête) ; une requête plus longue que 5 minutes répond 504.
 - Un client tient au plus un dixième des sessions (`maxSessionsPerClient`, 100 par défaut) : ouvrir une session de
   plus ferme sa plus ancienne session au repos, pour qu'un seul client ne prenne pas toutes les sessions du serveur.
-  Un client est reconnu à son adresse (`req.ip`, sinon celle de la connexion) ; derrière un proxy, donne
+  Un client est reconnu à son adresse (`req.ip`, sinon celle de la connexion ; en IPv6, son bloc /56 entier) ; derrière un proxy, donne
   `clientKey: (req) => …` (l'adresse transmise par le proxy, ou le compte connecté), sinon tous les clients
   partagent la même part.
 - Le serveur répond en JSON ; il n'ouvre pas de flux GET (rien n'est poussé au client hors des réponses).
