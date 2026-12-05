@@ -79,7 +79,7 @@ function packageJson(projectName, template, bricks = []) {
   // real driver dependency) before the project has ever chosen to use it.
   // `npm install @astratra/store-mongo mongoose` to switch to MongoDB.
   const optionalDependencies = {
-    '@astratra/store-mongo': '^1.2.0',
+    '@astratra/store-mongo': '^1.2.1',
     mongoose: '^8.17.0'
   };
   const devDependencies = {};
