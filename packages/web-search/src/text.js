@@ -18,9 +18,11 @@ function decodeEntities(text) {
       const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : '';
     }
-    if (NAMED[body] !== undefined) return NAMED[body];
-    const named = NAMED[body.toLowerCase()];
-    if (named === undefined) return whole;
+    /* Seules les entrées propres de la table comptent : « &constructor; » n'est pas une entité. */
+    if (Object.hasOwn(NAMED, body)) return NAMED[body];
+    const lower = body.toLowerCase();
+    if (!Object.hasOwn(NAMED, lower)) return whole;
+    const named = NAMED[lower];
     /* &Eacute; → É : la majuscule suit celle du nom de l'entité. */
     return /^[A-Z][a-z]+$/.test(body) && /^\p{Ll}$/u.test(named) ? named.toUpperCase() : named;
   });
