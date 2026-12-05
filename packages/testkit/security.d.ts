@@ -200,6 +200,8 @@ export function measureTiming<T>(fn: (input: T) => unknown, options: TimingOptio
 export function checkConstantTime<T>(fn: (input: T) => unknown, options: TimingOptions<T> & { threshold?: number; attempts?: number }): { constant: boolean; threshold: number; runs: TimingMeasure[] };
 export function assertConstantTime<T>(fn: (input: T) => unknown, options: TimingOptions<T> & { threshold?: number; attempts?: number; name?: string }): { constant: boolean; threshold: number; runs: TimingMeasure[] };
 export function welchT(a: number[], b: number[]): number;
+/** Welch's t over two series of durations, after several trims of the extremes (dudect); the strongest one counts. */
+export function strongestDifference(times: [number[], number[]]): { t: number; absT: number; percentile?: number; meanA?: number; meanB?: number; countA?: number; countB?: number };
 
 export function captureOutput<T>(run: () => T | Promise<T>, options?: { passThrough?: boolean }): Promise<{ output: string; result?: T; error?: unknown }>;
 export interface SecretFinding { kind: string; encoding?: string; excerpt: string }
@@ -254,3 +256,145 @@ export function checkDependencyAllowlist(options: AllowlistOptions): { passed: b
 export function assertDependencyAllowlist(options: AllowlistOptions): { passed: boolean; unexpected: { name: string; file: string; field: string }[]; unused: string[] };
 
 export function describeValue(value: unknown, max?: number): string;
+
+// --- 2.1.0 : attaques par le réseau (à n'employer que contre vos propres systèmes ou avec une autorisation écrite) ---
+
+export interface HttpAnswer { status: number; headers: Record<string, string | string[] | undefined>; rawHeaders: string[]; body: Buffer; text: string; truncated: boolean; ms: number }
+export interface HttpRequestOptions { method?: string; headers?: Record<string, string>; body?: string | Buffer | object; path?: string; timeoutMs?: number; agent?: unknown; maxBytes?: number; rejectUnauthorized?: boolean }
+/** A request whose path is sent as written (never normalized), any method allowed; never throws on a status. */
+export function httpRequest(url: string | URL, options?: HttpRequestOptions): Promise<HttpAnswer>;
+export function connectRaw(url: string | URL, options?: { timeoutMs?: number; rejectUnauthorized?: boolean }): Promise<{ socket: import('node:net').Socket; target: { secure: boolean; host: string; port: number; path: string; hostHeader: string; origin: string } }>;
+export interface RawResponse { status: number; reason: string; version: string; headers: Record<string, string>; body: Buffer; text: string; complete: boolean }
+export function parseHttpResponses(buffer: Buffer): RawResponse[];
+
+export interface Percentiles { count: number; min: number | null; mean: number | null; p50: number | null; p95: number | null; p99: number | null; max: number | null }
+export function percentiles(values: number[]): Percentiles;
+export interface MemorySample { t: number; rssBytes: number }
+export interface MemoryTrend { samples: number; slopeBytesPerSecond: number; growthBytes: number; startBytes: number | null; endBytes: number | null; peakBytes: number | null; leaking: boolean }
+export function readProcessMemory(pid: number): Promise<number | null>;
+export function watchProcessMemory(pid: number, options?: { intervalMs?: number }): { samples: MemorySample[]; stop(): Promise<{ samples: MemorySample[] }> };
+export function memoryTrend(samples: MemorySample[], options?: { warmupMs?: number; maxSlopeBytesPerSecond?: number }): MemoryTrend;
+export interface LoadOptions {
+  url: string | URL;
+  kind?: 'http' | 'websocket' | 'sse';
+  connections?: number;
+  durationMs?: number;
+  /** Target rate for the whole run, per second; without it each connection goes as fast as the server answers. */
+  rate?: number;
+  timeoutMs?: number;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string | Buffer | object;
+  request?: (count: number, connection: number) => { url?: string; method?: string; headers?: Record<string, string>; body?: string | Buffer | object; path?: string } | undefined | Promise<{ url?: string; method?: string; headers?: Record<string, string>; body?: string | Buffer | object; path?: string } | undefined>;
+  message?: string | Buffer | ((count: number, connection: number) => string | Buffer);
+  memory?: { pid: number; intervalMs?: number; warmupMs?: number; maxSlopeBytesPerSecond?: number };
+  isFailure?: (status: number) => boolean;
+  rejectUnauthorized?: boolean;
+  name?: string;
+}
+export interface LoadReport {
+  kind: 'http' | 'websocket' | 'sse';
+  url: string;
+  connections: number;
+  durationMs: number;
+  requests: number;
+  failed: number;
+  errorRate: number;
+  throughput: number;
+  statuses: Record<string, number>;
+  errors: Record<string, number>;
+  latency: Percentiles;
+  bytes: number;
+  connectionsOpened?: number;
+  connectionsDropped?: number;
+  events?: number;
+  eventGap?: Percentiles;
+  memory?: MemoryTrend & { pid: number; samples: MemorySample[] };
+}
+export function runLoad(options: LoadOptions): Promise<LoadReport>;
+export function assertLoad(options: LoadOptions, limits?: { maxErrorRate?: number; maxP50Ms?: number; maxP95Ms?: number; maxP99Ms?: number; minThroughput?: number }): Promise<LoadReport>;
+
+export interface NetworkTimingMeasure { t: number; absT: number; percentile?: number; meanAMs?: number; meanBMs?: number; medianAMs: number; medianBMs: number; differenceMs: number; countA: number; countB: number }
+export interface NetworkTimingOptions<T> { classes: [((random: Random) => T) | T, ((random: Random) => T) | T]; samples?: number; warmup?: number; seed?: number | string }
+export function measureNetworkTiming<T>(send: (input: T, which: 0 | 1) => Promise<unknown>, options: NetworkTimingOptions<T>): Promise<NetworkTimingMeasure>;
+export function checkNetworkTiming<T>(send: (input: T, which: 0 | 1) => Promise<unknown>, options: NetworkTimingOptions<T> & { threshold?: number; attempts?: number; minDifferenceMs?: number }): Promise<{ constant: boolean; threshold: number; runs: NetworkTimingMeasure[] }>;
+export function assertNetworkConstantTime<T>(send: (input: T, which: 0 | 1) => Promise<unknown>, options: NetworkTimingOptions<T> & { threshold?: number; attempts?: number; minDifferenceMs?: number; name?: string }): Promise<{ constant: boolean; threshold: number; runs: NetworkTimingMeasure[] }>;
+
+export type RawPart = string | Buffer | { data: string | Buffer; delayMs?: number };
+export interface RawExchange { connected: boolean; raw: Buffer; responses: RawResponse[]; closedByServer: boolean; timedOut: boolean; bytesSent: number; ms: number; error?: string | null }
+export function rawExchange(url: string | URL, parts: RawPart | RawPart[], options?: { timeoutMs?: number; idleMs?: number; rejectUnauthorized?: boolean; stopWhenAnswered?: boolean }): Promise<RawExchange>;
+export interface SlowConnectionsReport { probe: 'slow-connections'; mode: 'headers' | 'body'; connections: number; connected: number; durationMs: number; heldOpen: number; closed: number; firstClosedAfterMs: number | null; lastClosedAfterMs: number | null; statuses: Record<string, number>; servedDuringAttack: boolean; normalRequest: { ok: boolean; status?: number; ms?: number; error?: string }; vulnerable: boolean }
+export function probeSlowConnections(url: string | URL, options?: { mode?: 'headers' | 'body'; connections?: number; durationMs?: number; intervalMs?: number; timeoutMs?: number; rejectUnauthorized?: boolean }): Promise<SlowConnectionsReport>;
+export type ProbeVerdict = 'refused' | 'accepted' | 'unclear';
+export interface OversizedCase { kind: 'header' | 'header-count' | 'body' | 'chunked-body'; size: number; name: string; status: number | null; verdict: ProbeVerdict; bytesSent: number; closedByServer: boolean; ms: number }
+export interface OversizedReport { probe: 'oversized'; cases: OversizedCase[]; accepted: string[]; vulnerable: boolean }
+export function probeOversized(url: string | URL, options?: { headerBytes?: number[]; headerCount?: number[]; bodyBytes?: number[]; chunkedBodyBytes?: number[]; method?: string; timeoutMs?: number; rejectUnauthorized?: boolean }): Promise<OversizedReport>;
+export interface SmugglingCase { name: string; description: string; status: number | null; statuses: number[]; responses: number; verdict: ProbeVerdict; reading: 'content-length' | 'transfer-encoding' | null; smuggled: boolean; closedByServer: boolean }
+export interface SmugglingReport { probe: 'smuggling'; baseline: { status: number | null; responses: number }; cases: SmugglingCase[]; accepted: string[]; vulnerable: boolean }
+export function probeSmuggling(url: string | URL, options?: { method?: string; timeoutMs?: number; idleMs?: number; rejectUnauthorized?: boolean }): Promise<SmugglingReport>;
+export interface WsFrameSpec { opcode?: 'continuation' | 'text' | 'binary' | 'close' | 'ping' | 'pong' | number; payload?: string | Buffer; fin?: boolean; mask?: boolean; maskKey?: Buffer; rsv?: number; declaredLength?: number | bigint; lengthBytes?: 0 | 2 | 8 }
+export interface WsFrame { fin: boolean; rsv: number; opcode: number; type: string; masked: boolean; payload: Buffer; code?: number; reason?: string }
+export function wsFrame(spec?: WsFrameSpec): Buffer;
+export function readWsFrames(buffer: Buffer): { frames: WsFrame[]; rest: Buffer };
+export interface RawWebSocket { socket: import('node:net').Socket; status: number; headers: Record<string, string>; readonly closed: boolean; readonly closedBy: 'client' | 'server' | null; readonly error?: Error; frames: WsFrame[]; send(frame: Buffer | string | WsFrameSpec): boolean; sendRaw(bytes: Buffer | string): boolean; nextFrame(waitMs?: number): Promise<WsFrame | null>; close(): void }
+export function openRawWebSocket(url: string | URL, options?: { headers?: Record<string, string>; timeoutMs?: number; rejectUnauthorized?: boolean; protocols?: string | string[] }): Promise<RawWebSocket>;
+export const WS_OPCODES: { continuation: 0; text: 1; binary: 2; close: 8; ping: 9; pong: 10 };
+export interface WebSocketFramesCase { name: string; description: string; outcome: 'closed' | 'dropped' | 'answered' | 'swallowed' | 'held'; closeCode: number | null; answer?: string; verdict: 'refused' | 'accepted' }
+export interface WebSocketFramesReport { probe: 'websocket-frames'; baseline: { outcome: string; verdict: string; closeCode?: number | null }; cases: WebSocketFramesCase[]; accepted: string[]; vulnerable: boolean }
+export function probeWebSocketFrames(url: string | URL, options?: { waitMs?: number; timeoutMs?: number; headers?: Record<string, string>; rejectUnauthorized?: boolean }): Promise<WebSocketFramesReport>;
+export function assertNoProbeFindings<R extends SlowConnectionsReport | OversizedReport | SmugglingReport | WebSocketFramesReport>(report: R, options?: { name?: string; allow?: string[] }): R;
+
+export type CoverageTarget<T> = ((input: T) => unknown) | { module: string; export?: string } | { load: () => ((input: T) => unknown) | Promise<(input: T) => unknown> };
+export interface CoverageFuzzOptions<T> {
+  seeds?: T[];
+  runs?: number;
+  durationMs?: number;
+  seed?: number | string;
+  timeoutMs?: number;
+  /** Files whose coverage guides the search: a RegExp, part of a path, a list, or a function of the script URL. */
+  include?: RegExp | string | string[] | ((url: string) => boolean);
+  dictionary?: (string | Buffer)[];
+  autoDictionary?: boolean;
+  maxLength?: number;
+  corpusDir?: string;
+  isExpectedError?: (error: unknown, input: T) => boolean;
+  check?: (result: unknown, input: T) => boolean | string | void | Promise<boolean | string | void>;
+  stopAfter?: number;
+  minimize?: boolean;
+  as?: 'string' | 'buffer';
+  name?: string;
+}
+export interface CoverageFuzzFailure<T> { run: number; seed: number | string; input: T; minimized?: T; kind: 'crash' | 'timeout' | 'slow' | 'check'; message: string; error?: unknown; result?: unknown; ms: number }
+export interface CoverageFuzzReport<T> {
+  passed: boolean;
+  runs: number;
+  seed: number | string;
+  ms: number;
+  corpus: T[];
+  newCoverageRuns: number;
+  dictionary: number;
+  coverage: { functions: { url: string; functionName: string; line: number | null; reached: boolean }[]; functionsReached: number; withoutBlocks: number; uncovered: { url: string; functionName: string; line: number | null; startOffset: number; endOffset: number; source: string | null }[] };
+  failures: CoverageFuzzFailure<T>[];
+}
+export function fuzzCoverage<T extends string | Buffer = string>(target: CoverageTarget<T>, options?: CoverageFuzzOptions<T>): Promise<CoverageFuzzReport<T>>;
+export function assertFuzzCoverage<T extends string | Buffer = string>(target: CoverageTarget<T>, options?: CoverageFuzzOptions<T>): Promise<CoverageFuzzReport<T>>;
+export function minimizeFailure<T extends string | Buffer>(target: (input: T) => unknown, input: T, options?: { timeoutMs?: number; isExpectedError?: (error: unknown, input: T) => boolean; check?: (result: unknown, input: T) => boolean | string | void | Promise<boolean | string | void>; maxRuns?: number }): Promise<T>;
+
+export interface LibFuzzerCrash { sanitizer: string; kind: string; message?: string; summary: string; stack: string[]; artifact: string | null; input: Buffer | null }
+export function findFuzzerClang(options?: { clang?: string }): string | null;
+export function buildLibFuzzer(options: { sources?: string[]; harness?: string; output?: string; clang?: string; runner?: string[]; sanitizers?: string[]; flags?: string[]; includeDirs?: string[]; timeoutMs?: number }): Promise<{ binary: string; command: string[]; output: string }>;
+export function runLibFuzzer(options: { binary: string; corpusDir?: string; artifactDir?: string; maxTotalTimeSec?: number; maxLen?: number; seed?: number; dictionary?: string; inputTimeoutSec?: number; args?: string[]; runner?: string[]; env?: NodeJS.ProcessEnv }): Promise<{ crashed: boolean; crashes: LibFuzzerCrash[]; executions: number | null; coverage: number | null; exitCode: number | null; timedOut: boolean; output: string; command: string[] }>;
+export function parseLibFuzzerOutput(text: string): { crashes: LibFuzzerCrash[]; executions: number | null; coverage: number | null };
+
+export interface DistributedOutcome<T> { target: string; index: number; ok: boolean; value?: T; error?: unknown; startedAt: number }
+export interface DistributedReport<T> { targets: { target: string; attempts: number; succeeded: number; errors: Record<string, number> }[]; total: number; outcomes: DistributedOutcome<T>[]; succeeded: DistributedOutcome<T>[]; failed: DistributedOutcome<T>[]; spreadMs: number }
+export interface DistributedOptions<T> { targets: string[]; run: (target: string, index: number) => T | Promise<T>; perTarget?: number; isSuccess?: (outcome: DistributedOutcome<T>) => boolean }
+export function distributedRace<T>(options: DistributedOptions<T>): Promise<DistributedReport<T>>;
+export function assertDistributedAtMost<T>(options: DistributedOptions<T> & { max?: number; name?: string }): Promise<DistributedReport<T> & { successes: DistributedOutcome<T>[] }>;
+
+export type BlackBoxKind = 'missing-security-header' | 'insecure-cookie' | 'information-leak' | 'dangerous-method' | 'reflected-input' | 'reflected-payload' | 'openapi-exposed';
+export interface BlackBoxFinding { kind: BlackBoxKind; severity: 'high' | 'medium' | 'low'; message: string; detail: Record<string, unknown> }
+export interface BlackBoxReport { base: string; unreachable: boolean; error?: string; routes: { path: string; source: string; params?: string[] }[]; findings: BlackBoxFinding[]; severityCounts: { high: number; medium: number; low: number }; clean: boolean; toText(): string }
+export interface BlackBoxOptions { commonPaths?: string[]; routes?: (string | { path: string; params?: string[] })[]; commonParams?: string[]; attackCatalogue?: boolean; maxRoutesToAttack?: number; timeoutMs?: number; headers?: Record<string, string>; ignore?: (BlackBoxKind | { kind: BlackBoxKind; what?: string; header?: string })[]; rejectUnauthorized?: boolean; concurrency?: number }
+export function scanBlackBox(base: string | URL, options?: BlackBoxOptions): Promise<BlackBoxReport>;
+export function assertBlackBoxClean(base: string | URL, options?: BlackBoxOptions & { name?: string }): Promise<BlackBoxReport>;

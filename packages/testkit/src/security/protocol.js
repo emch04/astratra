@@ -3,7 +3,7 @@
 const { AssertionError } = require('node:assert');
 const crypto = require('node:crypto');
 const { request, connectRaw, parseResponses, parseTarget } = require('./http');
-const { wsFrame, readFrames, openRawWebSocket } = require('./websocket');
+const { wsFrame, readFrames, openRawWebSocket, WS_OPCODES } = require('./websocket');
 
 /**
  * Les sondes de protocole : des octets écrits sur la connexion brute, que nul client honnête n'envoie, et ce que le
@@ -314,6 +314,6 @@ function assertNoProbeFindings(report, { name, allow = [] } = {}) {
 }
 
 module.exports = {
-  httpRequest: request, connectRaw, parseHttpResponses: parseResponses, wsFrame, readWsFrames: readFrames, openRawWebSocket,
+  httpRequest: request, connectRaw, parseHttpResponses: parseResponses, wsFrame, readWsFrames: readFrames, openRawWebSocket, WS_OPCODES,
   rawExchange, probeSlowConnections, probeOversized, probeSmuggling, probeWebSocketFrames, assertNoProbeFindings,
 };

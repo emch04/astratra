@@ -121,14 +121,97 @@ test('la limite reste fermée quand Redis tombe', async () => {
   sans fuite ne démontre rien. Les tampons sont recopiés avant chaque mesure
   (une même adresse fausse le résultat par le seul effet du cache), et une fuite
   doit se voir à chaque tentative (`attempts`, 3 par défaut).
-- Le **fuzz** est tiré au hasard, sans couverture du code (pas d'instrumentation
-  comme Jazzer.js) ; il complète les essais écrits, il ne les remplace pas.
+- `fuzz` est tiré au hasard, sans couverture du code ; `fuzzCoverage` (plus
+  bas) est guidé par la couverture de V8. L'un et l'autre complètent les essais
+  écrits, ils ne les remplacent pas.
 - `checkRegex` essaie des attaques devinées d'après l'expression, chacune dans
   un fil arrêté net après le temps permis ; une expression qui passe n'est pas
   prouvée sûre pour toutes les entrées. `assertLinearTime` mesure dans le
   processus même : on part de petites tailles.
 - `fromWycheproof` lit les fichiers du projet Wycheproof (C2SP, licence
   Apache-2.0), à télécharger depuis son dépôt ; ils ne sont pas recopiés ici.
+
+## Attaques par le réseau (2.1.0)
+
+> **À n'employer que contre vos propres systèmes, ou avec une autorisation
+> écrite.** Ces outils attaquent un serveur qui tourne : une charge, une
+> connexion lente ou une requête de contrebande sont des attaques pour celui qui
+> ne les attend pas. Visez vos serveurs d'essai et vos bases locales, jamais un
+> service tiers.
+
+Toujours sans dépendance : `node:http`, `node:net`, `node:tls`,
+`node:inspector`, `node:child_process`. Les requêtes partent par une aide à
+soi (`httpRequest`), car `fetch` range les chemins (`../` disparaît), refuse
+des méthodes et cache la connexion.
+
+| Forme | Fonctions | Ce qu'elle attrape |
+|---|---|---|
+| Charge soutenue | `runLoad`, `assertLoad`, `percentiles`, `readProcessMemory`, `watchProcessMemory`, `memoryTrend` | en HTTP, WebSocket ou SSE : centiles p50/p95/p99, erreurs par statut, et une **fuite de mémoire** du processus visé (pid donné, RSS lu par `ps` ou `/proc`, pente de Theil-Sen après l'échauffement) |
+| Temps par le réseau | `measureNetworkTiming`, `checkNetworkTiming`, `assertNetworkConstantTime` | une réponse plus rapide pour un compte qui n'existe pas (le test de Welch de `measureTiming` sur de vraies requêtes, avec échauffement, alternance au hasard et plusieurs tentatives) |
+| Sondes de protocole | `rawExchange`, `probeSlowConnections`, `probeOversized`, `probeSmuggling`, `probeWebSocketFrames`, `assertNoProbeFindings`, `wsFrame`, `openRawWebSocket` | connexions lentes gardées (slowloris), en-têtes et corps géants avalés, **contrebande de requêtes** (Content-Length et Transfer-Encoding contradictoires, avec une requête cachée), trames WebSocket piégées (sans masque, fragments, tailles fausses) |
+| Fuzz guidé | `fuzzCoverage`, `assertFuzzCoverage`, `minimizeFailure` | en JavaScript, un défaut enfoui sous plusieurs conditions : la couverture précise de V8 guide les mutations vers le code jamais atteint, avec un corpus gardé, un dictionnaire et le plus petit cas qui casse |
+| Fuzz du C et du C++ | `findFuzzerClang`, `buildLibFuzzer`, `runLibFuzzer`, `parseLibFuzzerOutput` | débordement, mémoire relue après libération, comportement indéfini : un banc libFuzzer (`clang -fsanitize=fuzzer,address,undefined`) lancé un temps donné |
+| Courses distribuées | `distributedRace`, `assertDistributedAtMost` | la même place accordée par deux exemplaires d'un service derrière une réserve partagée |
+| Boîte noire | `scanBlackBox`, `assertBlackBoxClean` | depuis une seule adresse : routes (OpenAPI, liens, chemins courants), en-têtes de sécurité, cookies sans `Secure`/`HttpOnly`/`SameSite`, fuites (piles d'appels, versions, chemins), méthodes dangereuses, paramètre renvoyé sans échappement |
+
+```js
+const { test } = require('node:test');
+const security = require('@astratra/testkit/security');
+
+test('la connexion ne dit pas qui a un compte', async () => {
+  const agent = new (require('node:http').Agent)({ keepAlive: true, maxSockets: 1 });
+  await security.assertNetworkConstantTime(
+    (email) => security.httpRequest(`${base}/auth/login`, { method: 'POST', body: { email, password: 'faux' }, agent }),
+    { classes: [() => 'inscrit@example.test', (r) => `inconnu${r.int(0, 1e6)}@example.test`], samples: 200 },
+  );
+});
+
+test('le serveur tient la charge sans fuir', async () => {
+  await security.assertLoad(
+    { url: `${base}/api/notes`, connections: 20, durationMs: 30_000, rate: 500, memory: { pid: serveur.pid, warmupMs: 5_000 } },
+    { maxErrorRate: 0.001, maxP99Ms: 250 },
+  );
+});
+
+test('aucune requête contradictoire n’est acceptée', async () => {
+  security.assertNoProbeFindings(await security.probeSmuggling(base));
+  security.assertNoProbeFindings(await security.probeSlowConnections(base, { durationMs: 70_000 }));
+});
+
+test('le lecteur ne plante jamais, même au fond de ses conditions', async () => {
+  await security.assertFuzzCoverage({ module: require.resolve('../src/lecteur'), export: 'lire' }, { seeds: ['a=1'], runs: 50_000 });
+});
+
+test('la boîte noire ne trouve rien', async () => {
+  await security.assertBlackBoxClean(base, { attackCatalogue: true });
+});
+```
+
+- **Charge** : `rate` est le débit visé pour l'ensemble des connexions ; sans
+  lui, chaque connexion enchaîne aussi vite que le serveur répond. Une erreur
+  réseau n'est jamais une exception : elle est comptée sous son nom
+  (`ECONNREFUSED`, `ETIMEDOUT`…). La mémoire d'un serveur monte toujours en
+  démarrant : `memory.warmupMs` écarte ces relevés.
+- **Temps par le réseau** : une seule connexion gardée ouverte (un agent
+  keep-alive), au plus près du serveur. `minDifferenceMs` écarte un écart sûr
+  mais trop petit pour servir à travers le réseau visé.
+- **Sondes** : chaque rapport dit ce qui a été envoyé, ce que le serveur a
+  répondu et un verdict par cas ; `allow` tait un cas accepté en connaissance de
+  cause. Pour les connexions lentes, `durationMs` doit dépasser le délai attendu
+  du serveur (Node laisse 60 s aux en-têtes par défaut).
+- **Fuzz guidé** : V8 ne compte les blocs que du code compilé après le début du
+  relevé ; donnez la cible par son fichier (`{ module, export }`) ou par
+  `{ load }` : elle est rechargée une fois le relevé commencé, puis le cache de
+  `require` est remis comme il était. Une fonction donnée telle quelle n'est
+  suivie qu'à la fonction près (`coverage.withoutBlocks` le dit). Une boucle sans
+  fin synchrone ne peut pas être interrompue ; deux recherches ne tournent pas
+  en même temps.
+- **libFuzzer** fait partie de LLVM ; le clang livré avec certains systèmes ne
+  l'a pas : `findFuzzerClang` le dit, `buildLibFuzzer` lève alors une erreur au
+  code `ENOFUZZER`. `runner` fait passer les commandes par un autre programme
+  (un conteneur qui a clang), avec les mêmes chemins.
+- **Boîte noire** : une reconnaissance, pas un audit complet. Une route que
+  rien n'annonce ni ne relie reste invisible ; donnez-la par `routes`.
 
 ## Base jetable
 

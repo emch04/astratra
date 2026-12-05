@@ -51,12 +51,63 @@ await assertFailsClosed(redisClient, 'eval', faults.rejecting(), () => callRoute
 ```
 
 Limits: constant time is statistical evidence, not proof (buffers are copied
-before each measurement, and a leak must show at every attempt). Fuzzing is
-random, without coverage instrumentation. `checkRegex` tries attacks guessed
+before each measurement, and a leak must show at every attempt). `fuzz` is
+random; `fuzzCoverage` (below) is guided by V8 coverage. `checkRegex` tries attacks guessed
 from the expression, each in a worker stopped after the time limit; passing
 does not prove safety for every input. `fromWycheproof` reads files from the
 Wycheproof project (C2SP, Apache-2.0), downloaded from its repository; they are
 not copied here.
+
+## Network attacks (2.1.0)
+
+> **Use only against your own systems, or with written authorization.** These
+> tools attack a running server: a load, a slow connection or a smuggled
+> request is an attack for whoever does not expect it. Aim at your test servers
+> and local databases, never at a third-party service.
+
+Still no dependency: `node:http`, `node:net`, `node:tls`, `node:inspector`,
+`node:child_process`. Requests go through `httpRequest`, because `fetch`
+normalizes paths (`../` disappears), refuses some methods and hides the
+connection.
+
+| Kind | Functions | What it catches |
+|---|---|---|
+| Sustained load | `runLoad`, `assertLoad`, `percentiles`, `readProcessMemory`, `watchProcessMemory`, `memoryTrend` | over HTTP, WebSocket or SSE: p50/p95/p99, errors by status, and a **memory leak** in the target process (given pid, RSS from `ps` or `/proc`, Theil-Sen slope after warm-up) |
+| Network timing | `measureNetworkTiming`, `checkNetworkTiming`, `assertNetworkConstantTime` | a faster answer for an account that does not exist (Welch's t-test of `measureTiming` on real requests, with warm-up, random interleaving and several attempts) |
+| Protocol probes | `rawExchange`, `probeSlowConnections`, `probeOversized`, `probeSmuggling`, `probeWebSocketFrames`, `assertNoProbeFindings`, `wsFrame`, `openRawWebSocket` | slow connections kept open (slowloris), huge headers and bodies swallowed, **request smuggling** (conflicting Content-Length and Transfer-Encoding, with a hidden request), malformed WebSocket frames (unmasked, fragments, false lengths) |
+| Guided fuzzing | `fuzzCoverage`, `assertFuzzCoverage`, `minimizeFailure` | in JavaScript, a bug buried under several conditions: V8 precise coverage steers mutations toward code never reached, with a kept corpus, a dictionary and the smallest failing input |
+| C and C++ fuzzing | `findFuzzerClang`, `buildLibFuzzer`, `runLibFuzzer`, `parseLibFuzzerOutput` | overflow, use after free, undefined behavior: a libFuzzer harness (`clang -fsanitize=fuzzer,address,undefined`) run for a given time |
+| Distributed races | `distributedRace`, `assertDistributedAtMost` | the same seat granted by two instances of a service behind a shared reservation |
+| Black box | `scanBlackBox`, `assertBlackBoxClean` | from a single address: routes (OpenAPI, links, common paths), security headers, cookies without `Secure`/`HttpOnly`/`SameSite`, leaks (stack traces, versions, paths), dangerous methods, a parameter echoed unescaped |
+
+```js
+const agent = new (require('node:http').Agent)({ keepAlive: true, maxSockets: 1 });
+await assertNetworkConstantTime(
+  (email) => httpRequest(`${base}/auth/login`, { method: 'POST', body: { email, password: 'wrong' }, agent }),
+  { classes: [() => 'known@example.test', (r) => `unknown${r.int(0, 1e6)}@example.test`], samples: 200 },
+);
+await assertLoad({ url: `${base}/api/notes`, connections: 20, durationMs: 30_000, rate: 500, memory: { pid: server.pid, warmupMs: 5_000 } }, { maxErrorRate: 0.001, maxP99Ms: 250 });
+assertNoProbeFindings(await probeSmuggling(base));
+await assertFuzzCoverage({ module: require.resolve('../src/parser'), export: 'parse' }, { seeds: ['a=1'], runs: 50_000 });
+await assertBlackBoxClean(base, { attackCatalogue: true });
+```
+
+Limits: `rate` is the target rate of all connections together; a network
+error is counted by name, never thrown; `memory.warmupMs` drops the start-up
+growth every server has. Network timing wants one kept-alive connection, close
+to the server; `minDifferenceMs` ignores a real but useless difference. Each
+probe report gives what was sent, what came back and a verdict per case;
+`allow` silences a case accepted on purpose; slow-connection probes must last
+longer than the server's timeout (Node allows 60 s for headers by default). V8
+counts blocks only for code compiled after coverage starts: give the target by
+its file (`{ module, export }`) or `{ load }` so it is reloaded, then the
+`require` cache is put back; a function passed as is is followed per function
+only (`coverage.withoutBlocks`). A synchronous endless loop cannot be stopped,
+and two guided searches never run at once. libFuzzer ships with LLVM; some
+system clangs lack it: `buildLibFuzzer` then throws `ENOFUZZER`, and `runner`
+can route the commands through a container with the same paths. The black box
+is reconnaissance, not a full audit: a route nothing announces or links stays
+invisible; pass it in `routes`.
 
 ## Agent evaluation
 

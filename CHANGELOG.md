@@ -3,6 +3,23 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-05 — `@astratra/testkit` 2.1.0 (à publier) : attaques par le réseau
+
+### Versions
+`@astratra/testkit` 2.1.0 (ajouts seulement ; toujours sans dépendance pour l'entrée `@astratra/testkit/security`).
+
+### Ajouté
+Sous `@astratra/testkit/security`, sur Node seul (`node:http`, `node:net`, `node:tls`, `node:inspector`, `node:child_process`), à n'employer que contre ses propres systèmes ou avec une autorisation écrite :
+- **Charge soutenue** (`runLoad`, `assertLoad`) en HTTP, WebSocket et SSE : connexions simultanées, durée, débit visé ; centiles p50, p95, p99, réponses par statut, erreurs par nom ; mémoire du processus visé suivie par son pid (`ps` ou `/proc`), avec une pente qui signale une fuite.
+- **Temps par le réseau** (`measureNetworkTiming`, `checkNetworkTiming`, `assertNetworkConstantTime`) : le test de Welch de `measureTiming` sur de vraies requêtes asynchrones, avec échauffement, alternance au hasard et plusieurs tentatives.
+- **Sondes de protocole** sur la connexion brute (`probeSlowConnections`, `probeOversized`, `probeSmuggling`, `probeWebSocketFrames`, `assertNoProbeFindings`, `rawExchange`, `wsFrame`, `openRawWebSocket`) : connexions lentes, en-têtes et corps géants, onze requêtes de contrebande avec une requête cachée, treize trames WebSocket piégées.
+- **Fuzz guidé par la couverture** (`fuzzCoverage`, `assertFuzzCoverage`, `minimizeFailure`) : la couverture précise de V8 guide les mutations vers le code jamais atteint ; corpus gardé, dictionnaire tiré des fichiers suivis, plus petit cas qui casse. Pour le C et le C++ : `buildLibFuzzer`, `runLibFuzzer`, `parseLibFuzzerOutput`, `findFuzzerClang`.
+- **Courses distribuées** (`distributedRace`, `assertDistributedAtMost`) : la même requête au même instant sur plusieurs exemplaires d'un service.
+- **Boîte noire** (`scanBlackBox`, `assertBlackBoxClean`) : depuis une seule adresse, routes (OpenAPI, liens, chemins courants), catalogue d'attaques, en-têtes de sécurité, cookies, fuites, méthodes ; un rapport par gravité.
+
+### Essais
+`packages/testkit/test/security-{load,network-timing,protocol,coverage,distributed,blackbox}.test.js` (40 essais, dont un qui demande libFuzzer), chacun contre de petits serveurs lancés dans l'essai : des serveurs volontairement vulnérables que l'outil attrape (une fuite de mémoire, une connexion qui répond plus vite pour un compte inconnu, un serveur HTTP naïf et Node avec `insecureHTTPParser` qui acceptent la contrebande, un serveur WebSocket naïf, un défaut enfoui sous quatre conditions, une réserve sans verrou, un serveur qui laisse fuir sa pile) et des serveurs sains où il ne signale rien. Le banc libFuzzer réel ne tourne qu'avec un clang qui a libFuzzer (ou un conteneur, `TESTKIT_FUZZER_RUNNER`).
+
 ## 2026-12-04 — `@astratra/saas-kit` 3.0.0 et `create-astratra-app` 1.13.0 (à publier) : routes des comptes, quatre défauts de sécurité
 
 ### Versions
