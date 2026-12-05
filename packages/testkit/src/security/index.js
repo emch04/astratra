@@ -29,4 +29,6 @@ module.exports = {
   ...require('./protocol'),
   ...require('./coverageFuzz'),
   ...require('./libFuzzer'),
+  ...require('./distributed'),
+  ...require('./blackbox'),
 };
