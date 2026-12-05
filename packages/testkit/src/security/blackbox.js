@@ -92,7 +92,8 @@ async function scanBlackBox(base, { commonPaths = COMMON_PATHS, routes = [], com
       const attrs = raw.toLowerCase();
       const missing = [];
       if (!/;\s*secure/.test(attrs)) missing.push('Secure');
-      if (!/;\s*httponly/.test(attrs)) missing.push('HttpOnly');
+      // Un jeton anti-CSRF « double envoi » est lu par la page pour être renvoyé en en-tête : sans HttpOnly, c'est voulu.
+      if (!/;\s*httponly/.test(attrs) && !/csrf|xsrf/i.test(name)) missing.push('HttpOnly');
       if (!/;\s*samesite/.test(attrs)) missing.push('SameSite');
       if (missing.length) add('insecure-cookie', missing.includes('HttpOnly') ? 'medium' : 'low', `cookie ${name} is set without ${missing.join(', ')}`, { cookie: name, missing, path });
     }

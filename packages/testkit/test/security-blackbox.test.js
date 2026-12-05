@@ -19,7 +19,7 @@ function leakyServer() {
     if (url.pathname === '/openapi.json') return json(res, 200, { openapi: '3.0.0', paths: { '/users/{id}': { get: {} }, '/admin/stats': { get: {} }, '/boom': { get: {} } } });
     if (url.pathname === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end('<a href="/login">Entrer</a> <a href="/dashboard?tab=1">Tableau</a> <form action="/search"></form>');
     if (url.pathname === '/login') {
-      res.setHeader('set-cookie', 'session=abc123; Path=/');
+      res.setHeader('set-cookie', ['session=abc123; Path=/', 'XSRF-TOKEN=t; Path=/']);
       return res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Connexion</title>');
     }
     if (url.pathname === '/search') return res.writeHead(200, { 'content-type': 'text/html' }).end(`résultats pour ${url.searchParams.get('q') || ''}`);
@@ -42,7 +42,8 @@ function cleanServer() {
     if (!['GET', 'HEAD', 'POST'].includes(req.method)) return res.writeHead(405, { allow: 'GET, HEAD, POST' }).end();
     if (url.pathname === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end('<a href="/login">Entrer</a>');
     if (url.pathname === '/login') {
-      res.setHeader('set-cookie', 'session=xyz; Path=/; Secure; HttpOnly; SameSite=Strict');
+      // Le jeton anti-CSRF « double envoi » doit être lisible par la page : sans HttpOnly, c'est voulu.
+      res.setHeader('set-cookie', ['session=xyz; Path=/; Secure; HttpOnly; SameSite=Strict', 'app_csrf=tok; Path=/; Secure; SameSite=Strict']);
       return res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Connexion</title>');
     }
     if (url.pathname === '/search') {
@@ -80,6 +81,9 @@ test('un serveur troué : en-têtes manquants, cookie nu, fuites, méthodes, ref
     // Cookie sans Secure, HttpOnly ni SameSite.
     const cookie = report.findings.find((f) => f.kind === 'insecure-cookie');
     assert.deepEqual(cookie.detail.missing.sort(), ['HttpOnly', 'SameSite', 'Secure']);
+    // Un jeton anti-CSRF sans Secure ni SameSite reste signalé, mais pas pour HttpOnly.
+    const csrf = report.findings.find((f) => f.kind === 'insecure-cookie' && f.detail.cookie === 'XSRF-TOKEN');
+    assert.deepEqual(csrf.detail.missing.sort(), ['SameSite', 'Secure']);
     // Fuites : version du serveur (Server, X-Powered-By) et pile d'appels.
     const leaks = report.findings.filter((f) => f.kind === 'information-leak').map((f) => f.detail.what);
     assert.ok(leaks.includes('server version') && leaks.includes('stack trace'), JSON.stringify(leaks));
