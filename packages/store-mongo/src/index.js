@@ -83,6 +83,14 @@ function initModel(Model) {
   return Model.astratraInitPromise;
 }
 
+/*
+ * Ce qui vient d'un corps JSON peut être un objet à la place d'un texte, et MongoDB lit un objet comme une condition :
+ * { "$ne": null } désigne n'importe quel document. Un identifiant est un texte, un nombre ou un ObjectId ; un rôle et
+ * une clé de réglage sont des textes. Tout le reste ne désigne rien.
+ */
+const isIdentifier = (mongoose, value) => typeof value === 'string' || typeof value === 'number' || value instanceof mongoose.Types.ObjectId;
+const isText = (value) => typeof value === 'string';
+
 function createMongoUsersStore(options = {}) {
   const collection = options.collection || DEFAULT_USERS_COLLECTION;
   const uniqueEmail = options.uniqueEmail !== false;
@@ -112,6 +120,7 @@ function createMongoUsersStore(options = {}) {
 
     async findById(id) {
       await ready();
+      if (!isIdentifier(context.mongoose, id)) return null;
       try {
         const user = await User.findById(id).lean();
         return stripMongoFields(user);
@@ -144,6 +153,7 @@ function createMongoUsersStore(options = {}) {
 
     async list({ role, limit = 50, offset = 0 } = {}) {
       await ready();
+      if (role !== undefined && role !== null && role !== '' && !isText(role)) return [];
       const query = role ? { role } : {};
       const users = await User.find(query)
         .sort({ _id: 1 })
@@ -155,6 +165,7 @@ function createMongoUsersStore(options = {}) {
 
     async count({ role } = {}) {
       await ready();
+      if (role !== undefined && role !== null && role !== '' && !isText(role)) return 0;
       const query = role ? { role } : {};
       return User.countDocuments(query);
     },
@@ -170,6 +181,7 @@ function createMongoUsersStore(options = {}) {
 
     async update(id, patch) {
       await ready();
+      if (!isIdentifier(context.mongoose, id)) return null;
       const data = { ...(patch || {}) };
       delete data.id;
       delete data._id;
@@ -215,12 +227,14 @@ function createMongoSettingsStore(options = {}) {
   return {
     async get(key) {
       await ready();
+      if (!isText(key)) return null;
       const setting = await Setting.findOne({ key }).lean();
       return setting ? setting.value : null;
     },
 
     async set(key, value) {
       await ready();
+      if (!isText(key) || !key) throw new TypeError('@astratra/store-mongo: a setting key must be a non-empty string.');
       const setting = await Setting.findOneAndUpdate(
         { key },
         { $set: { key, value } },
