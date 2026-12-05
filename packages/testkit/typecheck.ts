@@ -53,3 +53,33 @@ async function exerciseSecurity(): Promise<void> {
   void forged;
 }
 void exerciseSecurity;
+
+// 2.1.0 : les attaques par le réseau gardent leurs types.
+import { runLoad, assertLoad, measureNetworkTiming, assertNetworkConstantTime, httpRequest, probeSmuggling, probeSlowConnections, probeOversized, probeWebSocketFrames, assertNoProbeFindings, wsFrame, openRawWebSocket, fuzzCoverage, assertFuzzCoverage, minimizeFailure, buildLibFuzzer, runLibFuzzer, distributedRace, assertDistributedAtMost, scanBlackBox, assertBlackBoxClean } from './security';
+import type { LoadReport, CoverageFuzzReport, BlackBoxReport, SmugglingReport } from './security';
+
+async function exerciseNetwork(): Promise<void> {
+  const load: LoadReport = await runLoad({ url: 'http://127.0.0.1:3000/', connections: 4, durationMs: 100, rate: 50, memory: { pid: 1234 } });
+  await assertLoad({ url: 'ws://127.0.0.1:3000/', kind: 'websocket', message: 'ping' }, { maxErrorRate: 0, maxP99Ms: 200 });
+  const timing = await measureNetworkTiming((email: string) => httpRequest('http://127.0.0.1:3000/login', { method: 'POST', body: { email } }), { classes: ['known@example.test', () => 'unknown@example.test'] });
+  await assertNetworkConstantTime(async (n: number) => n, { classes: [1, 2], attempts: 2 });
+  const smuggling: SmugglingReport = await probeSmuggling('http://127.0.0.1:3000/');
+  assertNoProbeFindings(smuggling, { allow: ['signed-content-length'] });
+  assertNoProbeFindings(await probeSlowConnections('http://127.0.0.1:3000/', { mode: 'body' }));
+  assertNoProbeFindings(await probeOversized('http://127.0.0.1:3000/'));
+  assertNoProbeFindings(await probeWebSocketFrames('ws://127.0.0.1:3000/'));
+  const frame: Buffer = wsFrame({ payload: 'x', mask: false, declaredLength: 2n ** 40n });
+  const socket = await openRawWebSocket('ws://127.0.0.1:3000/');
+  socket.send({ opcode: 'ping' });
+  const fuzzed: CoverageFuzzReport<string> = await fuzzCoverage({ module: './parser.js', export: 'parse' }, { seeds: ['a=1'], include: /parser\.js$/ });
+  await assertFuzzCoverage((b: Buffer) => b.length, { seeds: [Buffer.alloc(4)] });
+  const smallest: string = await minimizeFailure((s: string) => s, 'abc');
+  const built = await buildLibFuzzer({ sources: ['parser.c'], harness: 'int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n) { return 0; }' });
+  const ran = await runLibFuzzer({ binary: built.binary, maxTotalTimeSec: 5 });
+  const raced = await distributedRace({ targets: ['http://a', 'http://b'], run: (url) => httpRequest(url), perTarget: 3 });
+  await assertDistributedAtMost({ targets: ['http://a'], run: async () => ({ status: 200 }), max: 1 });
+  const report: BlackBoxReport = await scanBlackBox('http://127.0.0.1:3000', { attackCatalogue: true, ignore: [{ kind: 'information-leak', what: 'server version' }] });
+  await assertBlackBoxClean('http://127.0.0.1:3000', { name: 'service' });
+  void [load, timing, frame, fuzzed, smallest, ran.crashed, raced.spreadMs, report.toText()];
+}
+void exerciseNetwork;

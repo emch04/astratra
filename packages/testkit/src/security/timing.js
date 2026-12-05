@@ -28,7 +28,14 @@ function measureTiming(fn, { classes, samples = 4_000, batch = 8, warmup = 500, 
     for (const input of inputs) fn(input);
     times[which].push(Number(process.hrtime.bigint() - started) / batch);
   }
-  // Comme dudect : plusieurs coupes des valeurs extrêmes (interruptions, ramasse-miettes), la plus forte différence compte.
+  return strongestDifference(times);
+}
+
+/**
+ * Comme dudect : plusieurs coupes des valeurs extrêmes (interruptions, ramasse-miettes, retransmissions), et la plus
+ * forte différence compte. `times` porte les deux séries de durées.
+ */
+function strongestDifference(times) {
   const all = [...times[0], ...times[1]].sort((a, b) => a - b);
   let worst = { t: 0 };
   for (const percentile of [1, 0.99, 0.95, 0.9, 0.75, 0.5]) {
@@ -74,4 +81,4 @@ function welch(a, b) {
   return denom === 0 ? 0 : (ma - mb) / denom;
 }
 
-module.exports = { measureTiming, checkConstantTime, assertConstantTime, welchT: welch };
+module.exports = { measureTiming, checkConstantTime, assertConstantTime, welchT: welch, strongestDifference };

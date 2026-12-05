@@ -24,4 +24,11 @@ module.exports = {
   ...require('./mutation'),
   ...require('./supplyChain'),
   ...require('./describe'),
+  ...require('./load'),
+  ...require('./networkTiming'),
+  ...require('./protocol'),
+  ...require('./coverageFuzz'),
+  ...require('./libFuzzer'),
+  ...require('./distributed'),
+  ...require('./blackbox'),
 };
