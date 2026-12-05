@@ -188,7 +188,7 @@ function createToolPolicy(options = {}) {
   const refuse = (code, extra = {}) => ({ decision: TOOL_DECISIONS.REFUSED, code, ...extra });
 
   /* The verdict for one call, in canonical words. */
-  async function judge(call, tool, run, rank, rankOfTool) {
+  async function judge(call, tool, run, rank, rankOfTool, ahead = 0) {
     const organisationId = call.organisationId ?? null;
     let state;
     try { state = await haltState(organisationId); } catch (_error) { return refuse(TOOL_REASONS.UNAVAILABLE); }
@@ -210,7 +210,8 @@ function createToolPolicy(options = {}) {
     let standing = null;
     if (budget && !tool.budgetExempt) {
       try {
-        standing = await budget.check({ scope: call.budgetScope ?? organisationId ?? undefined, limit: settings.budgetLimit, estimate: tool.estimatedCost });
+        /* `ahead`: what the calls asked just before this one, and still running, are expected to cost. */
+        standing = await budget.check({ scope: call.budgetScope ?? organisationId ?? undefined, limit: settings.budgetLimit, estimate: tool.estimatedCost + ahead });
       } catch (_error) { return refuse(TOOL_REASONS.UNAVAILABLE, { input }); }
       if (!standing.allowed) return refuse(TOOL_REASONS.BUDGET, { input, budget: standing });
     }
@@ -242,7 +243,27 @@ function createToolPolicy(options = {}) {
     };
   }
 
-  async function decideCanonical(call) {
+  /* Estimates of the calls being judged or run, by budget scope. The budget is read before a call and the real
+     spend recorded after it: without this, ten calls asked together would all read the same spend and all pass.
+     Reserved at once (before the first await), like the caps of a run; given back when the call is refused, when
+     its verdict is returned (decide) or when it has run (execute). */
+  const reserved = new Map();
+  function reserve(call, tool) {
+    const estimate = budget && tool && !tool.budgetExempt ? tool.estimatedCost : 0;
+    const scope = String(call.budgetScope ?? call.organisationId ?? '');
+    const ahead = reserved.get(scope) ?? 0;
+    if (estimate > 0) reserved.set(scope, ahead + estimate);
+    let held = estimate > 0;
+    const release = () => {
+      if (!held) return;
+      held = false;
+      const left = (reserved.get(scope) ?? 0) - estimate;
+      if (left > 0) reserved.set(scope, left); else reserved.delete(scope);
+    };
+    return { ahead, release };
+  }
+
+  async function decideCanonical(call, { hold = false } = {}) {
     if (!isObject(call)) throw new GovernorError('invalid_call', 'A tool call must be an object { tool, input, ... }.');
     const run = call.run ?? createRun();
     const name = typeof call.tool === 'string' ? call.tool : call.tool?.name;
@@ -250,27 +271,32 @@ function createToolPolicy(options = {}) {
     /* Counted at once: calls asked together cannot all slip under a cap. */
     run.calls += 1;
     run.byTool[name] = (run.byTool[name] ?? 0) + 1;
-    const verdict = await judge(call, tool, run, run.calls, run.byTool[name]);
-    const actor = actorOf(call.actor);
-    const record = await audit({
-      action: 'tool_decision', organisationId: call.organisationId ?? null, actor,
-      tool: String(name ?? '').slice(0, 200), family: tool?.family ?? null, level: tool?.level ?? null,
-      decision: verdict.decision, reasons: verdict.code ? [verdict.code] : [],
-      inputFingerprint: fingerprintOf(call.input ?? null), callRank: run.calls,
-      budget: verdict.budget ? { period: verdict.budget.period, spent: verdict.budget.spent, limit: verdict.budget.limit } : null,
-      untrusted: run.untrusted || call.untrusted === true
-    });
-    return {
-      allowed: verdict.decision === TOOL_DECISIONS.ALLOWED, decision: verdict.decision, code: verdict.code ?? null,
-      tool: record.tool, family: tool?.family ?? null, level: tool?.level ?? null,
-      input: verdict.input ?? call.input ?? null, budget: verdict.budget ?? null, rank: run.calls, auditId: record.id
-    };
+    const { ahead, release } = reserve(call, tool);
+    let kept = false;
+    try {
+      const verdict = await judge(call, tool, run, run.calls, run.byTool[name], ahead);
+      const actor = actorOf(call.actor);
+      const record = await audit({
+        action: 'tool_decision', organisationId: call.organisationId ?? null, actor,
+        tool: String(name ?? '').slice(0, 200), family: tool?.family ?? null, level: tool?.level ?? null,
+        decision: verdict.decision, reasons: verdict.code ? [verdict.code] : [],
+        inputFingerprint: fingerprintOf(call.input ?? null), callRank: run.calls,
+        budget: verdict.budget ? { period: verdict.budget.period, spent: verdict.budget.spent, limit: verdict.budget.limit } : null,
+        untrusted: run.untrusted || call.untrusted === true
+      });
+      const allowed = verdict.decision === TOOL_DECISIONS.ALLOWED;
+      kept = hold && allowed;
+      return {
+        allowed, decision: verdict.decision, code: verdict.code ?? null,
+        tool: record.tool, family: tool?.family ?? null, level: tool?.level ?? null,
+        input: verdict.input ?? call.input ?? null, budget: verdict.budget ?? null, rank: run.calls, auditId: record.id,
+        ...(kept ? { release } : {})
+      };
+    } finally {
+      if (!kept) release();
+    }
   }
 
-  /**
-   * Decision for ONE call { tool, input, run?, actor?, organisationId?, untrusted?, budgetScope? }.
-   * Never throws for a refusal; throws only if the audit journal cannot be written (nothing runs then).
-   */
   const decide = async (call) => present(await decideCanonical(call));
 
   /** True when the actor may pull the kill switch. */
@@ -316,7 +342,7 @@ function createToolPolicy(options = {}) {
    */
   async function execute(call, fn) {
     if (typeof fn !== 'function') throw new GovernorError('invalid_call', 'execute needs the function to run.');
-    const verdict = await decideCanonical(call);
+    const { release, ...verdict } = await decideCanonical(call, { hold: true });
     if (!verdict.allowed) return { ...present(verdict), executed: false, interrupted: false };
     const controller = new globalThis.AbortController();
     let stopped = false;
@@ -360,6 +386,7 @@ function createToolPolicy(options = {}) {
       if (timer) clearInterval(timer);
       outer?.removeEventListener('abort', onOuter);
       active.delete(running);
+      release();
     }
   }
 
