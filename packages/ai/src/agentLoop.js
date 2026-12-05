@@ -221,11 +221,14 @@ async function runAgentLoop({
 
 /*
  * Le résultat d'un outil entre dans l'invite entre <tool_result …> et </tool_result>. Ce qu'un outil a lu (une page,
- * un courriel, un document) ne doit pas pouvoir fermer ce cadre ni écrire une balise : chaque « < » du JSON devient
- * son échappement JSON (\u003c). Le modèle lit le même JSON, qui redonne exactement le même texte.
+ * un courriel, un document) ne doit pas pouvoir fermer ce cadre ni écrire une balise d'outil : le « < » qui ouvre
+ * « tool_result » ou « tool_call » (avec ou sans « / », avec ou sans espaces, quelle que soit la casse) devient son
+ * échappement JSON (\u003c). Le modèle lit le même JSON, qui redonne exactement le même texte. Les autres « < »
+ * restent tels quels : le cadre des données non fiables (<<<UNTRUSTED_DATA …>>>) qu'un outil pose lui-même doit
+ * arriver au modèle mot pour mot.
  */
 function frameToolResult(name, json) {
-  return `<tool_result name="${name}">${String(json).replace(/</g, '\\u003c')}</tool_result>`;
+  return `<tool_result name="${name}">${String(json).replace(/<(?=[\s/]*tool_)/gi, '\\u003c')}</tool_result>`;
 }
 
 function stableStringify(value) {
