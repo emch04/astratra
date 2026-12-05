@@ -23,6 +23,9 @@ const cases = [
   ['src/validation.js', 'promesse niée ignorée', '      if ((!isPromise && failed) || (isPromise && negated)) context.addError', '      if (!isPromise && failed) context.addError'],
   ['src/validation.js', 'message en fonction non appelé', "msg: typeof msg === 'function' ? msg(value, meta) : msg,", 'msg,'],
   ['src/validation.js', 'tableau créé comme objet', "current[segment] = /^\\d+$/.test(segments[i + 1]) ? [] : {};", 'current[segment] = {};'],
+  ['src/validateMiddleware.js', 'règle étrangère acceptée', '    if (!validation?.[CHAIN]) {', '    if (false) {'],
+  ['src/validateMiddleware.js', 'liste hors tableau acceptée', '  if (!Array.isArray(validations)) {', '  if (false) {'],
+  ['src/validateMiddleware.js', 'règle ajoutée après le montage', '      assertCoreChains(validations); // la liste', '      // la liste'],
   ['src/validators.js', 'adresse sans longueur totale', '  if (!o.ignore_max_length && str.length > DEFAULT_MAX_EMAIL_LENGTH) return false;', ''],
   ['src/validators.js', 'émoji compté double', '  const len = str.length - presentation.length - surrogates.length;', '  const len = str.length - presentation.length;'],
   ['src/validators.js', 'points Gmail gardés', "    if (o.gmail_remove_dots) parts[0] = parts[0].replace(/\\.+/g, (m) => (m.length > 1 ? m : ''));", ''],
@@ -34,7 +37,7 @@ const cases = [
 const report = runMutations({
   cwd: path.resolve(__dirname, '..'),
   cases,
-  command: ['npx', ['jest', '__tests__/validation.test.js', '__tests__/validateMiddleware.test.js', '--testTimeout=60000']],
+  command: ['npx', ['jest', '__tests__/validation.test.js', '__tests__/validateMiddleware.test.js', '__tests__/attaque-validation-etrangere.test.js', '--testTimeout=60000']],
   onResult: (r) => process.stdout.write(`${r.killed ? 'tuée    ' : 'SURVIT  '} ${r.name}\n`),
 });
 if (!report.allKilled) {

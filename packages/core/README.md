@@ -22,7 +22,7 @@ const {
   errorMiddleware,      // gestionnaire d'erreurs Express — ne rend le message d'une panne (5xx) et la pile d'appels que si NODE_ENV vaut `development` ou `test` (une variable absente, `staging`… se comportent comme la production), logge les 5xx via req.log ou console
   notFoundMiddleware,   // gestionnaire 404 Express via apiResponse
   requestIdMiddleware,  // attache req.requestId (header X-Request-Id, respecte un id entrant)
-  validateMiddleware,   // (validations) => lance des chaînes de validation, 400 si échec
+  validateMiddleware,   // (validations) => lance des chaînes de validation de core, 400 si échec
   body, param, query, header, cookie, check, // chaînes de validation, comme express-validator
   validationResult, matchedData,
   loadEnv,               // (schema) => lit process.env avec valeurs par défaut/requis/transform/validate
@@ -208,7 +208,8 @@ app.post('/photos', upload.single('photo'), (req, res) => {
 ## Valider une requête
 
 Les chaînes de validation, à la manière d'express-validator 7, sans dépendance : mêmes méthodes, mêmes erreurs,
-mêmes nettoyages écrits dans la requête. Un projet qui utilisait express-validator change seulement son `require`.
+mêmes nettoyages écrits dans la requête. Un projet qui utilisait express-validator change ses `require` (voir
+« Venir d'express-validator »).
 
 ```js
 const { body, param, validationResult, matchedData, validateMiddleware } = require('@astratra/core');
@@ -235,7 +236,32 @@ Vérifications : `exists`, `notEmpty`, `isEmpty`, `isString`, `isArray`, `isObje
 `withMessage`, `hide`. Une méthode absente (`isURL`…) échoue au démarrage de l'application, pas à la première
 requête.
 
-Plus sûr qu'express-validator :
+### Venir d'express-validator
+
+`validateMiddleware` n'accepte que les chaînes de ce paquet. Toute autre règle (express-validator, objet avec un
+seul `run`, `false` laissé par une condition) lève une `TypeError` au montage : l'application ne démarre pas. De
+core 1.3.0 à 1.3.1, une règle d'express-validator s'exécutait mais ses erreurs n'étaient jamais lues : **toute
+requête passait, sans erreur ni avertissement**. Une application dans ce cas a servi ses routes sans validation.
+
+1. Prendre `body`, `param`, `query`, `header`, `cookie`, `check`, `validationResult` et `matchedData` dans
+   `@astratra/core`, dans **tous** les fichiers :
+
+   ```js
+   // avant : const { body, validationResult } = require('express-validator');
+   const { body, validationResult, validateMiddleware } = require('@astratra/core');
+   ```
+
+2. Ne rien mélanger, même hors de `validateMiddleware` : le `validationResult` d'une bibliothèque ne voit pas les
+   erreurs des chaînes de l'autre et rend un résultat vide. Ce cas-là n'est signalé par rien : chercher
+   `express-validator` dans tout le projet, puis le retirer de `package.json`.
+3. Récrire ce qui n'a pas d'équivalent (`checkSchema`, `oneOf`, `checkExact`, `isURL`, `isISO8601`…) avec des
+   chaînes et `custom()`.
+4. Envoyer à chaque route une requête invalide et vérifier qu'elle répond `400`.
+
+Les chaînes d'une copie de core antérieure à 1.3.2 sont refusées aussi : n'avoir qu'une version de
+`@astratra/core` dans le projet (`npm ls @astratra/core`).
+
+### Plus sûr qu'express-validator
 
 - **Aucune écriture sur un prototype** : un champ ou un joker vers `__proto__`, `constructor` ou `prototype`
   n'est jamais lu ni écrit, et seules les propriétés propres de la requête sont lues.

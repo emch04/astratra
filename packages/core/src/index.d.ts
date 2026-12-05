@@ -64,7 +64,11 @@ export interface ValidationLike {
   run(req: RequestLike): unknown | Promise<unknown>;
 }
 
-export function validateMiddleware(validations?: ValidationLike[]): RequestHandler;
+/**
+ * Chaînes de @astratra/core seulement : toute autre règle (express-validator, objet avec un seul run) lève une
+ * TypeError au montage.
+ */
+export function validateMiddleware(validations?: ValidationChain[]): RequestHandler;
 
 export type EnvDefault = string | number | boolean | null | undefined;
 

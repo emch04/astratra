@@ -1,5 +1,6 @@
 /* global structuredClone */
 const { validators: V, sanitizers: S } = require('./validators');
+const CHAIN = require('./chainMark');
 
 /*
  * La validation des requêtes Express par chaînes — body('email').trim().isEmail().withMessage('…') — sans
@@ -394,6 +395,7 @@ function createChain(fields, locations, message) {
     return addValidator(customValidation(validator, negateNext));
   };
 
+  Object.defineProperty(chain, CHAIN, { value: true });
   Object.assign(chain, {
     builder,
     run: (req, options) => runChain(builder, req, options),

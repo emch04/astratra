@@ -43,7 +43,9 @@ requestIdMiddleware({ headers: { 'x-request-id': 'req-1' } }, response, () => {}
 const validation = {
   async run(_req: unknown) {}
 };
-validateMiddleware([validation])({}, response, () => {});
+// @ts-expect-error — validateMiddleware n'accepte que les chaînes de core
+validateMiddleware([validation]);
+validateMiddleware([])({}, response, () => {});
 
 const env = loadEnv({
   OPTIONAL_TEXT: 'fallback',
