@@ -153,9 +153,15 @@ function abortable(promise, signal) {
  * @returns {(call: { id: string, name: string, args: object|null, invalid?: boolean }) => Promise<{ role: 'tool', toolCallId: string, name: string, result: unknown }>}
  */
 function createToolCaller(options = {}) {
-  const tools = options.tools instanceof Map
-    ? options.tools
-    : new Map((options.tools || []).map((tool) => [tool.name, tool]));
+  /* Une liste d'outils est rangée par nom. Deux outils du même nom ne se remplacent pas en silence : un serveur
+     d'outils tiers qui exposerait le nom d'un outil de l'application prendrait sa place (et ses appels). */
+  const tools = options.tools instanceof Map ? options.tools : new Map();
+  if (!(options.tools instanceof Map)) {
+    for (const tool of options.tools || []) {
+      if (tools.has(tool.name)) throw new Error(`The agent tool ${tool.name} is declared twice.`);
+      tools.set(tool.name, tool);
+    }
+  }
   const context = options.context || {};
   const signal = options.signal || new globalThis.AbortController().signal;
   const timeoutMs = options.timeoutMs || DEFAULT_TOOL_MS;

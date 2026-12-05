@@ -10,6 +10,8 @@
  *     de l'application (prompt-injection) le traitent comme tel ;
  *   - un outil est « read » par défaut ; l'application déclare elle-même ceux qui écrivent (`kinds`), avec leur risque ;
  *   - `allow` limite les outils exposés à une liste connue : un serveur qui ajoute un outil ne le donne pas à l'IA en douce ;
+ *   - un outil du serveur ne remplace jamais un outil de l'application : createToolCaller refuse deux outils du même
+ *     nom. Donnez un `prefix` aux outils d'un serveur que vous ne tenez pas ;
  *   - la clé (en-tête Authorization) n'est jamais journalisée ni rendue.
  */
 
@@ -92,7 +94,9 @@ async function connectMcpServer(options = {}) {
         }
       };
     })
-    .filter(Boolean);
+    .filter(Boolean)
+    /* Deux outils du serveur ramenés au même nom : le premier est gardé, les suivants ne sont pas exposés. */
+    .filter((tool, index, list) => list.findIndex((other) => other.name === tool.name) === index);
 
   const instructions = client.getInstructions() || null;
   return {
