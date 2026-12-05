@@ -3,22 +3,23 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
-## 2026-12-05 — `@astratra/core` 1.3.2 (à publier) : une règle d'express-validator laissait passer toutes les requêtes
+## 2026-12-05 — `@astratra/core` 1.3.2 (à publier) : des règles d'express-validator laissaient passer toutes les requêtes
 
 ### Versions
 `@astratra/core` 1.3.2 et `create-astratra-app` 1.13.2 (le projet créé demande `@astratra/core` ^1.3.2). À publier : core, puis create-astratra-app.
 
 ### Sécurité
 - `@astratra/core` 1.3.2 — **Validation entièrement sautée.** Depuis core 1.3.0, une application qui écrit ses règles avec `express-validator` et les passe à `validateMiddleware` n'avait plus aucune validation, sans erreur ni avertissement : chaque règle s'exécutait, rangeait ses erreurs là où le `validationResult` de core ne regarde pas, et la requête passait au gestionnaire. Une plage `^1.0.0` suffisait à recevoir 1.3.0. `validateMiddleware` refuse maintenant, au montage, par une `TypeError`, toute règle qui n'est pas une chaîne de core.
+- `@astratra/core` 1.3.2 — **Même trou sans `validateMiddleware`.** Une chaîne d'express-validator posée directement en middleware (ou `checkSchema`, `oneOf`), puis lue par le `validationResult` de core, donnait zéro erreur. `validationResult` (et `validationResult.withDefaults`) lève maintenant une erreur quand des chaînes d'express-validator ont tourné sur la requête ; `validateMiddleware` la transmet à `next`.
 
 ### Changement visible
-Une application concernée ne démarre plus tant que ses règles ne viennent pas de core. Sont refusés aussi : un objet écrit à la main avec une méthode `run` (le mettre dans `custom()` ou dans un middleware Express), un élément `false` ou `undefined` dans la liste, une chaîne passée seule hors d'un tableau (elle échouait déjà à la première requête), et les chaînes d'une copie de core antérieure à 1.3.2. Dans les types, `validateMiddleware` attend des `ValidationChain` (`ValidationLike` reste exporté). Une règle ajoutée à la liste après le montage est contrôlée à la requête (erreur transmise à `next`).
+Une application concernée ne démarre plus tant que ses règles ne viennent pas de core. Sont refusés aussi : un objet écrit à la main avec une méthode `run` (le mettre dans `custom()` ou dans un middleware Express), un élément `false` ou `undefined` dans la liste, une chaîne passée seule hors d'un tableau (elle échouait déjà à la première requête), et les chaînes d'une copie de core antérieure à 1.3.2. Dans les types, `validateMiddleware` attend des `ValidationChain` (`ValidationLike` reste exporté). Une règle ajoutée à la liste après le montage est contrôlée à la requête (erreur transmise à `next`). Une requête passée par des chaînes d'express-validator reçoit une erreur (500) dès que core la lit, même si l'application contrôlait aussi ces chaînes avec le `validationResult` d'express-validator : par exemple une chaîne montée sur toute l'application, devant des routes d'un pack qui valident avec core. Les erreurs levées pendant `validateMiddleware` sont maintenant transmises à `next` (sous Express 4, la promesse était rejetée sans être rattrapée).
 
 ### Marche à suivre
-Prendre `body`, `param`, `query`, `header`, `cookie`, `check`, `validationResult` et `matchedData` dans `@astratra/core`, retirer `express-validator` du projet, puis envoyer à chaque route une requête invalide et vérifier le `400` (détail dans `packages/core/README.md`, « Venir d'express-validator »). Le mélange hors de `validateMiddleware` (chaînes d'une bibliothèque, `validationResult` de l'autre) rend toujours un résultat vide, sans signal.
+Prendre `body`, `param`, `query`, `header`, `cookie`, `check`, `validationResult` et `matchedData` dans `@astratra/core`, retirer `express-validator` du projet, puis envoyer à chaque route une requête invalide et vérifier le `400` (détail dans `packages/core/README.md`, « Venir d'express-validator »). Le mélange inverse (chaînes de core, `validationResult` d'express-validator) rend toujours un résultat vide, sans signal : core ne peut pas le voir.
 
 ### Essais
-`packages/core/__tests__/attaque-validation-etrangere.test.js` (14), sur un vrai serveur Express 5 : avant la correction, les formes d'express-validator (chaîne, tableau de `checkSchema`, `oneOf`) laissaient passer une adresse envoyée en tableau (11 essais en échec) ; les chaînes de core, y compris d'une autre copie du paquet, passent comme avant. Reproduit aussi avec express-validator 7.3.2. Trois mutations ajoutées à `scripts/verify-validation-mutations.cjs`.
+`packages/core/__tests__/attaque-validation-etrangere.test.js` (21), sur un vrai serveur Express 5 : avant chaque correction, les formes d'express-validator laissaient passer une adresse envoyée en tableau (11 essais en échec pour `validateMiddleware`, puis 6 pour la lecture par `validationResult`) ; les chaînes de core, y compris d'une autre copie du paquet, passent comme avant. Les deux trous reproduits aussi avec express-validator 7.3.2. Cinq mutations ajoutées à `scripts/verify-validation-mutations.cjs`.
 
 ## 2026-12-05 — `@astratra/testkit` 2.1.0 (à publier) : attaques par le réseau
 

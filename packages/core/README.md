@@ -251,9 +251,12 @@ requête passait, sans erreur ni avertissement**. Une application dans ce cas a 
    const { body, validationResult, validateMiddleware } = require('@astratra/core');
    ```
 
-2. Ne rien mélanger, même hors de `validateMiddleware` : le `validationResult` d'une bibliothèque ne voit pas les
-   erreurs des chaînes de l'autre et rend un résultat vide. Ce cas-là n'est signalé par rien : chercher
-   `express-validator` dans tout le projet, puis le retirer de `package.json`.
+2. Ne rien mélanger, même hors de `validateMiddleware`. Quand des chaînes d'express-validator ont tourné sur la
+   requête (posées en middleware, `checkSchema`, `oneOf`), le `validationResult` de core et `validateMiddleware`
+   lèvent une erreur (500), y compris si l'application lit aussi ces chaînes avec le `validationResult`
+   d'express-validator. Le sens inverse n'est signalé par rien : le `validationResult` d'express-validator ne voit
+   pas les erreurs des chaînes de core et rend un résultat vide. Chercher `express-validator` dans tout le projet,
+   puis le retirer de `package.json`.
 3. Récrire ce qui n'a pas d'équivalent (`checkSchema`, `oneOf`, `checkExact`, `isURL`, `isISO8601`…) avec des
    chaînes et `custom()`.
 4. Envoyer à chaque route une requête invalide et vérifier qu'elle répond `400`.

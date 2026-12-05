@@ -26,6 +26,8 @@ const cases = [
   ['src/validateMiddleware.js', 'règle étrangère acceptée', '    if (!validation?.[CHAIN]) {', '    if (false) {'],
   ['src/validateMiddleware.js', 'liste hors tableau acceptée', '  if (!Array.isArray(validations)) {', '  if (false) {'],
   ['src/validateMiddleware.js', 'règle ajoutée après le montage', '      assertCoreChains(validations); // la liste', '      // la liste'],
+  ['src/validation.js', 'chaînes d’express-validator ignorées', '    assertNoForeignChains(req);\n', ''],
+  ['src/validateMiddleware.js', 'erreur de lecture non transmise', '      return next(error);\n    }\n\n    if (result', '      throw error;\n    }\n\n    if (result'],
   ['src/validators.js', 'adresse sans longueur totale', '  if (!o.ignore_max_length && str.length > DEFAULT_MAX_EMAIL_LENGTH) return false;', ''],
   ['src/validators.js', 'émoji compté double', '  const len = str.length - presentation.length - surrogates.length;', '  const len = str.length - presentation.length;'],
   ['src/validators.js', 'points Gmail gardés', "    if (o.gmail_remove_dots) parts[0] = parts[0].replace(/\\.+/g, (m) => (m.length > 1 ? m : ''));", ''],

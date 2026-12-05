@@ -11,12 +11,15 @@
  * middleware avec run(req) et builder, un tableau pour checkSchema, un run seul pour oneOf). Vérifié aussi à la main
  * avec express-validator 7.3.2 : les trois laissaient passer la requête.
  *
+ * Même trou sans validateMiddleware : une chaîne d'express-validator posée directement en middleware, puis lue par le
+ * validationResult de core, qui rendait un résultat vide.
+ *
  * L'essai monte une application Express 5 et envoie de vraies requêtes HTTP.
  *
  * Rejouer : pnpm --filter @astratra/core exec jest __tests__/attaque-validation-etrangere.test.js
  */
 const express = require('express');
-const { body, check, validateMiddleware, errorMiddleware } = require('../src');
+const { body, check, validationResult, validateMiddleware, errorMiddleware } = require('../src');
 
 /** Une règle à la manière d'express-validator : elle refuse tout, mais range ses erreurs à sa propre place. */
 function regleEtrangere() {
@@ -85,13 +88,60 @@ describe('règles qui ne viennent pas de core', () => {
     const regles = [body('email').isString()];
     const erreurs = jest.spyOn(console, 'error').mockImplementation(() => {});
     const app = await monter((a, gestionnaire) => a.post('/login', validateMiddleware(regles), gestionnaire));
-    regles.push(regleEtrangere());
+    regles.push({ run: async () => {} }); // rien d'autre ne la signalerait : elle ne range rien sur la requête
     const reponse = await app.envoyer({ email: 'a@b.fr' });
     await app.fermer();
     erreurs.mockRestore();
 
     expect(app.atteint).toEqual([]);
     expect(reponse.status).toBe(500);
+  });
+});
+
+const lire = (resultat) => (req, res, next) => {
+  const erreurs = resultat(req);
+  if (!erreurs.isEmpty()) return res.status(400).json({ errors: erreurs.array() });
+  return next();
+};
+
+const LECTURES = [
+  ['chaîne étrangère en middleware, lue par validationResult', () => [regleEtrangere(), lire(validationResult)]],
+  ['la même, lue par validationResult.withDefaults', () => [regleEtrangere(), lire(validationResult.withDefaults({ formatter: (e) => e.msg }))]],
+  ['à côté d’une chaîne de core valide', () => [body('email').exists(), regleEtrangere(), lire(validationResult)]],
+  ['avant un validateMiddleware de chaînes de core', () => [regleEtrangere(), validateMiddleware([body('email').exists()])]],
+  ['avant un validateMiddleware sans règle', () => [regleEtrangere(), validateMiddleware()]],
+];
+
+describe('chaînes d’express-validator lancées sur la requête, lues par core', () => {
+  let silence;
+  beforeEach(() => { silence = jest.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => silence.mockRestore());
+
+  test.each(LECTURES)('%s : erreur, la requête n’atteint pas le gestionnaire', async (_cas, middlewares) => {
+    const app = await monter((a, gestionnaire) => a.post('/login', ...middlewares(), gestionnaire));
+    const reponse = await app.envoyer({ email: ['pas une adresse'] });
+    await app.fermer();
+
+    expect(app.atteint).toEqual([]);
+    expect(reponse.status).toBe(500);
+    expect(reponse.texte).toMatch(/express-validator.*from @astratra\/core/); // NODE_ENV=test : le message est rendu
+  });
+
+  test('validateMiddleware transmet l’erreur à next (Express 4 ne rattrape pas une promesse rejetée)', async () => {
+    const req = { body: {} };
+    await regleEtrangere().run(req);
+    const next = jest.fn();
+    await expect(validateMiddleware([])(req, {}, next)).resolves.toBeUndefined();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/express-validator/) }));
+  });
+
+  test('sans chaîne étrangère lancée, validationResult lit comme avant', async () => {
+    const app = await monter((a, gestionnaire) => a.post('/login', body('email').isEmail(), lire(validationResult), gestionnaire));
+    expect((await app.envoyer({ email: 'non' })).status).toBe(400);
+    expect((await app.envoyer({ email: 'a@b.fr' })).status).toBe(200);
+    await app.fermer();
+    expect(validationResult({}).isEmpty()).toBe(true);
+    expect(validationResult({ 'express-validator#contexts': [] }).isEmpty()).toBe(true);
   });
 });
 

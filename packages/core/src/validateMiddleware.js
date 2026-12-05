@@ -25,17 +25,16 @@ function validateMiddleware(validations = []) {
   assertCoreChains(validations);
 
   return async function validateRequest(req, res, next) {
+    let result;
     try {
       assertCoreChains(validations); // la liste a pu changer depuis le montage
+      for (const validation of validations) {
+        await validation.run(req);
+      }
+      result = validationResult(req); // lève si des chaînes d'express-validator ont tourné avant
     } catch (error) {
       return next(error);
     }
-
-    for (const validation of validations) {
-      await validation.run(req);
-    }
-
-    const result = validationResult(req);
 
     if (result.isEmpty()) {
       return next();
