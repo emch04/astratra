@@ -648,17 +648,29 @@ faute de quota : chaque essai se rejoue par la commande donnée.
 | 27 | `mcp` 1.0.1 | La part de sessions se contournait en IPv6 (une adresse par requête dans le même bloc). Un bloc /56 compte pour un client. | `pnpm --filter @astratra/mcp exec jest __tests__/attaque-sessions-ipv6.test.js` | `fffe59d` |
 | 28 | `ai` 2.0.2 | Sas des actions : l'admin d'un locataire approuvait l'action d'un autre. `approve` et `reject` acceptent `tenant` (404 sinon) ; **les routes doivent le donner**. | `pnpm --filter @astratra/ai exec jest __tests__/attaque-sas-locataires.test.js` | `94f6e1e` |
 | 29 | `store-postgres` 1.2.1 | Deux écritures simultanées du même compte s'effaçaient : un rôle retiré restait « admin » en base. Écriture conditionnelle avec reprise. Prouvé sur la base en mémoire des essais ; **à jouer contre un vrai PostgreSQL**. | `pnpm --filter @astratra/store-postgres exec jest __tests__/attaque-mise-a-jour-perdue.test.js` | `203593f` |
+| 30 | `booking` 1.1.1 | Un identifiant de réservation qui n'est pas un texte (`{ "$ne": null }`) lisait ou annulait la réservation d'un autre sur le magasin MongoDB. Un identifiant est un texte ; les services sont lus par leurs entrées propres. Prouvé sur un vrai MongoDB local. | `pnpm --filter @astratra/booking exec jest __tests__/attaque-identifiant-mongo.test.js` | `2037a5b` |
+| 31 | `store-mongo` 1.2.1 | Même classe dans le magasin des comptes : `findById`, `update`, la liste par rôle et les réglages acceptaient un objet d'opérateurs. Prouvé sur un vrai MongoDB local. | `pnpm --filter @astratra/store-mongo exec jest __tests__/attaque-identifiant-objet.test.js` | `a7511d4` |
+| 32 | `live` 1.1.2 | Le WebSocket de voix acceptait toute origine : une page hostile ouvrait une session avec le cookie de la victime. Contrôle de l'origine (`allowedOrigins`, même origine par défaut). | `pnpm --filter @astratra/live exec jest __tests__/attaque-origine.test.js` | `b4bf1bd` |
+| 33 | `live` 1.1.2 | Après la lecture d'un contenu externe, un « oui » parlé confirmait une action d'écriture. La confirmation passe alors par l'écran (`SCREEN_CONFIRMATION_REQUIRED`). | `… jest __tests__/attaque-confirmation-parlee.test.js` | `1abaf77` |
+| 34 | `conscience` 1.5.3 | Une candidate qui écrit puis ne finit jamais était arrêtée sans bilan (« 0 intention »). Le bilan partiel est lu au délai. | `pnpm --filter @astratra/conscience exec node --test test/attaque-bilan-falsifie.test.js` | `e54fa74` |
+| 35 | `memory` 2.1.2 | La réponse d'un modèle faite d'accolades jamais fermées bloquait la consolidation des souvenirs (temps quadratique). Budget de pas, motif borné. | `pnpm --filter @astratra/memory exec jest __tests__/attaque-reponse-modele-lente.test.js` | `60fe8f3` |
+| 36 | `ai` 2.0.2 | `plainText` et `tidyMarkdown` nettoyaient un long texte en temps quadratique. Un seul passage ; même résultat que l'ancienne version au hasard. | `pnpm --filter @astratra/ai exec jest __tests__/attaque-mise-en-forme-lente.test.js` | `0f5533c` |
+| 37 | `native-ui` 1.3.1 | Une réponse faite de délimiteurs jamais fermés figeait l'affichage Markdown. Un seul passage, recherches mémorisées ; 0 écart sur 400 000 comparaisons. | `pnpm --filter @astratra/native-ui exec jest __tests__/attaque-markdown-lent.render.test.js` | `f5b0f6f` |
+| 38 | `conscience` 1.5.3 | Une étiquette de correction au nom hérité (`toString`, `constructor`) rétrogradait une correction factuelle en désaccord, ou donnait une fonction pour classe. Entrées propres seulement ; même fermeture pour la portée d'une règle de constitution et la langue des cas adverses. | `… node --test test/attaque-etiquette-heritee.test.js` | `018c17f` |
+| 39 | `web-search` 1.2.3 | « &constructor; » dans un titre, un extrait ou une page rendait au modèle « function Object() { [native code] } » à la place du texte de la page. Seules les entrées propres de la table sont des entités. Faux fournisseur local. | `pnpm --filter @astratra/web-search exec jest __tests__/attaque-entite-heritee.test.js` | `d81ec9c` |
+| 40 | `web-search` 1.2.3 | **Le plus grave de cette suite.** Une règle de robots.txt « /*a*a*a…z » figeait le navigateur intégré : 8 étoiles, 11 s ; 12 étoiles, le service ne répond plus à personne. Le site hostile choisit son robots.txt et le chemin. Comparaison sans expression régulière ; 0 écart sur 400 000 comparaisons. Faux site local, fil à part avec délai. | `… jest __tests__/attaque-robots-lent.test.js` | `209be04` |
+| 41 | `notify` 1.3.1 | Un nom d'expéditeur finissant par « \\ » protégeait le guillemet fermant : l'adresse de l'application n'était plus lue. Service strict : message refusé ; service tolérant : expéditeur pris dans le nom. Faux service d'envoi local qui lit l'en-tête selon la RFC 5322 (le lecteur est écrit dans l'essai : aucune bibliothèque de courriel n'est installée). | `pnpm --filter @astratra/notify exec jest __tests__/attaque-nom-expediteur.test.js` | `1db2c7c` |
 
 - **Vérifié sain** : le journal des clés de `credentials` ne se forge pas (un nom de clé hors catalogue est refusé avant
   d'être écrit) : `packages/credentials/__tests__/verifie-journal.test.js`, commit `deae90e`.
 - **Choix documentés, laissés tels quels** : garde de fonctionnalité ouverte sans compte et invitation marquée
   « failed » après un échec de création (`entitlements`, écrits dans la notice) ; approbation sans `authorize`
   (`agent` : la règle de qui décide appartient à l'application) ; `loyalty` ne fait que calculer.
-- **Pas repris, faute de quota** : identifiants venus du corps dans les magasins MongoDB (un vrai MongoDB local est
-  disponible par les essais de `booking` et `store-mongo` : l'attaque sur `getBooking` de `booking` reste à écrire),
-  adresses de `notify`, confirmation parlée, origine du WebSocket et quota de `live`, boucle sans fin de `conscience`,
-  lenteurs quadratiques restantes (`ai/answerText`, `memory/consolidation`, `native-ui/markdown`) ; les parties non
-  lues (point 2 de la demande) ; l'injection de prompt à travers la garde, le sas et l'approbation (point 3).
+- **Correction d'une correction** : la première version du constat 19 échappait tous les « < » d'un résultat d'outil
+  et abîmait le cadre des données non fiables posé par `web-search` (essai `packages/web-search/__tests__/tools.test.js`
+  en échec, vu en rejouant toute la suite du dépôt). Seules les balises d'outil sont échappées : commit `cb85322`.
+- **Reste à faire dans cette suite** : fin des parties non lues (`native-ui`, `native`, `saas-kit-ui`, `tooling`) ;
+  l'injection de prompt à travers la garde, le sas et l'approbation (point 3).
 - **Contrôles** : après chaque constat, la suite du pack touché passe (`payments` 78, `shipping` 31, `wallet` 175,
   `mcp` 18, `ai` 476, `store-postgres` 15). `pnpm typecheck` passe après le constat 28. Le contrôle de style complet
   et les suites de tous les packs touchés n'ont **pas** été rejoués ensemble après les constats 23 à 29.
