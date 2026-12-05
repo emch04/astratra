@@ -43,8 +43,8 @@ test('plan changes are durable and exposed to the next model turn', async () => 
   let count = 0; const events = [];
   const agent = createAgent({ onEvent: event => events.push(event), turn: request => {
     if (++count === 1) return { toolCalls: [call('update_plan', 'p', { steps: [{ id: 'a', text: 'Calculate', state: 'done' }] })] };
-    // The plan is also visible through the tool result within a single loop.
-    assert.ok(JSON.stringify(request.messages).includes('Calculate')); assert.match(request.system, /Calculate/); return { text: 'Done' };
+    // The plan is visible through the tool result and as request.plan; it is not part of the system instruction.
+    assert.ok(JSON.stringify(request.messages).includes('Calculate')); assert.equal(request.plan[0].text, 'Calculate'); assert.doesNotMatch(request.system, /Calculate/); return { text: 'Done' };
   } });
   const result = await agent.run({ question: 'Work' });
   assert.equal(result.plan[0].state, 'done'); assert.equal(events.filter(event => event.type === 'plan').length, 1);

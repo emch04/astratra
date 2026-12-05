@@ -79,8 +79,12 @@ is unknown. `usageHistory` and `usage` expose per-turn and aggregate accounting.
 The built-in `update_plan` tool replaces the plan with
 `{ steps: [{ id, text, state }] }`. States: `todo`, `in_progress`, `done`,
 `abandoned`. Duplicate IDs and malformed steps are rejected. The name is
-reserved. The current plan is included in the execution system instruction
-and is stored separately from the transcript.
+reserved. The current plan is stored separately from the transcript and
+given to `turn` as `request.plan`. It is **not** part of the system
+instruction: the model writes its plan from what it has read (a page, a
+document), and a sentence copied from there must not become an instruction of
+the application. The model still sees its plan through the `update_plan`
+result in the transcript and through the context summary.
 
 `verify({ task, text, signal })` returns a boolean or `{ complete, feedback? }`.
 Alternatively, `verificationInstruction` runs a model request without tools,

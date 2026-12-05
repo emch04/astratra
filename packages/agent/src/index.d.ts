@@ -31,6 +31,8 @@ export interface TaskStore {
 export interface Budget { maxMs?: number; maxTurns?: number; maxTokens?: number; maxCost?: number }
 export interface TurnRequest {
   system: string; messages: Message[]; tools: Array<Record<string, unknown>>; signal: AbortSignal; phase: string;
+  /** The task's current plan (execution phase): data written by the model, never part of `system`. */
+  plan?: Array<{ id: string; text: string; state: string }>;
   /**
    * Avec des gardes : rend les vrais mots d'un texte du modèle (masqué). Pour montrer une réponse pendant qu'elle
    * s'écrit (`onText` de @astratra/ai) ; la réponse finale, elle, passe toujours par la garde de sortie.
