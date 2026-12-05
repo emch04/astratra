@@ -25,4 +25,6 @@ module.exports = {
   ...require('./supplyChain'),
   ...require('./describe'),
   ...require('./load'),
+  ...require('./networkTiming'),
+  ...require('./protocol'),
 };
