@@ -68,10 +68,10 @@ function assertCanCreate(targetDir, force) {
 
 function packageJson(projectName, template, bricks = []) {
   const dependencies = {
-    '@astratra/ai': '^2.0.1',
-    '@astratra/core': '^1.3.0',
-    '@astratra/saas-kit': '^3.0.0',
-    '@astratra/security': '^1.18.0'
+    '@astratra/ai': '^2.0.2',
+    '@astratra/core': '^1.3.1',
+    '@astratra/saas-kit': '^3.0.1',
+    '@astratra/security': '^1.18.1'
   };
   // Scaffolded (api/stores/mongo.js, api/db/mongo.js) but not wired into
   // api/server.js by default — the project starts on the in-memory store.
@@ -79,7 +79,7 @@ function packageJson(projectName, template, bricks = []) {
   // real driver dependency) before the project has ever chosen to use it.
   // `npm install @astratra/store-mongo mongoose` to switch to MongoDB.
   const optionalDependencies = {
-    '@astratra/store-mongo': '^1.2.0',
+    '@astratra/store-mongo': '^1.2.1',
     mongoose: '^8.17.0'
   };
   const devDependencies = {};
@@ -206,16 +206,31 @@ listen(preferredPort);
 }
 
 function envConfig() {
-  return `const nodeEnv = process.env.NODE_ENV || 'development';
-const jwtSecret = process.env.JWT_SECRET || 'change-me-in-production';
+  return `import crypto from 'node:crypto';
+
+const nodeEnv = process.env.NODE_ENV || 'development';
+
+/* The secret that signs every session. A value anyone can read (an example, a default written in a file) lets
+   anyone forge an owner's token: it is never used. In production the server refuses to start without a real one.
+   In development, when none is given, a fresh random secret is drawn at each start: sessions do not survive a
+   restart, and no public value ever signs a token. */
+const PLACEHOLDER_SECRETS = ['change-me', 'change-me-in-production', 'changeme', 'secret'];
+const MIN_SECRET_LENGTH = 32;
+const givenSecret = process.env.JWT_SECRET || '';
+const usableSecret = givenSecret.length >= MIN_SECRET_LENGTH && !PLACEHOLDER_SECRETS.includes(givenSecret);
 
 function assertProductionEnv() {
-  if (nodeEnv === 'production' && jwtSecret === 'change-me-in-production') {
-    throw new Error('JWT_SECRET is required in production.');
+  if (nodeEnv === 'production' && !usableSecret) {
+    throw new Error(\`JWT_SECRET is required in production: at least \${MIN_SECRET_LENGTH} random characters (for example: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))").\`);
   }
 }
 
 assertProductionEnv();
+
+if (givenSecret && !usableSecret) {
+  console.warn(\`JWT_SECRET is ignored: it is a placeholder or shorter than \${MIN_SECRET_LENGTH} characters. A random secret is used for this run.\`);
+}
+const jwtSecret = usableSecret ? givenSecret : crypto.randomBytes(48).toString('base64url');
 
 export const env = {
   nodeEnv,
@@ -655,7 +670,12 @@ et affiché dans la console de l'API (ou fixé par \`DEMO_PASSWORD\` dans
 \`.env\`). Il n'est gardé que sous forme d'empreinte scrypt (\`hashPassword\`),
 et la connexion le vérifie avec \`verifyPasswordHash\`, jamais en clair.
 
-Avant la production, remplace \`JWT_SECRET\` et branche de vrais stores : les
+\`JWT_SECRET\` signe toutes les sessions : donne au moins 32 caractères tirés au
+hasard. Sans lui, en développement, un secret est tiré au hasard à chaque
+démarrage (les sessions ne survivent pas au redémarrage) ; en production, le
+serveur refuse de démarrer sans lui, ou avec une valeur d'exemple.
+
+Avant la production, donne \`JWT_SECRET\` et branche de vrais stores : les
 stores en mémoire refusent de démarrer avec \`NODE_ENV=production\`. Définis aussi \`JWT_ISSUER\` et
 \`JWT_AUDIENCE\` quand l'API sort du développement local.
 `;
@@ -749,7 +769,7 @@ export function createProject({ targetDir, template = 'fullstack', force = false
   writeFile(absoluteTarget, 'api/modules/settings.js', settingsModule());
   writeFile(absoluteTarget, 'api/modules/notifications.js', notificationsModule());
   writeFile(absoluteTarget, '.gitignore', 'node_modules\n.env\n.astratra\n');
-  writeFile(absoluteTarget, '.env.example', 'PORT=\nHOST=127.0.0.1\nJWT_SECRET=change-me\nLEGACY_JWT_SECRET=\nJWT_ISSUER=\nJWT_AUDIENCE=\nCORS_ORIGIN=\nMONGO_URI=\nREDIS_URL=\n# Développement seulement : mot de passe des comptes de démonstration (vide = tiré au hasard à chaque démarrage).\nDEMO_PASSWORD=\n');
+  writeFile(absoluteTarget, '.env.example', 'PORT=\nHOST=127.0.0.1\n# Au moins 32 caractères tirés au hasard : node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"\n# Vide en développement : un secret est tiré au hasard à chaque démarrage (les sessions ne survivent pas au redémarrage).\nJWT_SECRET=\nLEGACY_JWT_SECRET=\nJWT_ISSUER=\nJWT_AUDIENCE=\nCORS_ORIGIN=\nMONGO_URI=\nREDIS_URL=\n# Développement seulement : mot de passe des comptes de démonstration (vide = tiré au hasard à chaque démarrage).\nDEMO_PASSWORD=\n');
   writeFile(absoluteTarget, 'README.md', readme(projectName, template));
 
   if (template === 'fullstack') {

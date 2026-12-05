@@ -14,16 +14,74 @@
  */
 
 /** Markdown and stray asterisks out, the words kept: what is read aloud. */
+/*
+ * Trois recherches de ce fichier repartaient de chaque caractère d'une longue suite (des sauts de ligne, des blancs,
+ * des « [ ») et relisaient la suite à chaque fois : leur temps croissait comme le carré de la longueur. Elles
+ * rendent le même texte en un passage.
+ */
+/* Une puce en début de ligne, blancs compris avant et après (l'effet de /^\s*[puce]\s+/gm, où \s franchit les
+   lignes) : `replacement` reçoit les blancs qui précèdent la puce. */
+const LINE_END = /[\n\r\u2028\u2029]/g;
+const SPACES = /\s*/y;
+const isLineEnd = (char) => char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029';
+function replaceBulletLines(text, bullets, replacement) {
+  const length = text.length;
+  let out = '';
+  let from = 0;
+  let start = 0;
+  for (;;) {
+    SPACES.lastIndex = start;
+    SPACES.exec(text);
+    const bullet = SPACES.lastIndex;
+    let next = bullet;
+    if (bullet < length && bullets.includes(text[bullet])) {
+      SPACES.lastIndex = bullet + 1;
+      SPACES.exec(text);
+      const end = SPACES.lastIndex;
+      if (end > bullet + 1) {
+        out += text.slice(from, start) + replacement(text.slice(start, bullet));
+        from = end;
+        if (isLineEnd(text[end - 1])) { start = end; continue; }
+        next = end;
+      }
+    }
+    /* Aucun début de ligne avant `next` ne peut donner une puce : on reprend au début de ligne suivant. */
+    LINE_END.lastIndex = next;
+    const line = LINE_END.exec(text);
+    if (!line) break;
+    start = line.index + 1;
+  }
+  return out + text.slice(from);
+}
+
+/* « [texte](adresse) » devient « texte ». */
+function withoutLinks(text) {
+  let out = '';
+  let from = 0;
+  for (let at = text.indexOf('['); at !== -1; at = text.indexOf('[', at)) {
+    const bracket = text.indexOf(']', at + 1);
+    if (bracket === -1) break;
+    if (bracket === at + 1) { at += 1; continue; }
+    if (text[bracket + 1] !== '(') { at = bracket + 1; continue; }
+    const paren = text.indexOf(')', bracket + 2);
+    if (paren === -1) break;
+    out += text.slice(from, at) + text.slice(at + 1, bracket);
+    from = paren + 1;
+    at = from;
+  }
+  return out + text.slice(from);
+}
+
 function plainText(text) {
-  return String(text === null || text === undefined ? '' : text)
+  const lines = String(text === null || text === undefined ? '' : text)
     .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^>\s?/gm, '')
-    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/^>\s?/gm, '');
+  const inline = replaceBulletLines(lines, '-*•', () => '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/\*([^*\s][^*]*)\*/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1');
+  return withoutLinks(inline)
     .replace(/ ?\*+ ?/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -44,13 +102,13 @@ function tidyMarkdown(text, options = {}) {
     /* Tables: the separator row goes, each row becomes "a · b · c". */
     .replace(/^[ \t]*\|[ \t:|-]+\|[ \t]*(\n|$)/gm, '')
     .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_row, cells) => cells.split('|').map((cell) => cell.trim()).filter(Boolean).join(' · '))
-    .replace(/^#{1,6}\s+(.+)$/gm, '### $1')
-    .replace(/^(\s*)[*•]\s+/gm, '$1- ')
+    .replace(/^#{1,6}\s+(.+)$/gm, '### $1');
+  out = replaceBulletLines(out, '*•', (indent) => `${indent}- `)
     .replace(/__([^_\n]+)__/g, '**$1**')
     .replace(/(^|[^*])\*(?!\*)([^*\n]+?)\*(?!\*)/g, '$1$2')
     .replace(/(^|[^*])\*(?!\*)/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    .replace(/`([^`]+)`/g, '$1');
+  out = withoutLinks(out);
   for (const pattern of options.remove || []) {
     if (!(pattern instanceof RegExp) || !pattern.global) throw new Error('tidyMarkdown: every options.remove entry must be a global RegExp.');
     out = out.replace(pattern, '');
@@ -60,7 +118,7 @@ function tidyMarkdown(text, options = {}) {
   }
   return out
     .replace(/(\S)[ \t]{2,}/g, '$1 ')
-    .replace(/[ \t]+$/gm, '')
+    .replace(/(?<![ \t])[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

@@ -82,7 +82,10 @@ test('createProject writes a fullstack Astratra starter', () => {
   assert.equal(authSecurity.includes('jwtIssuer'), true);
   assert.equal(authSecurity.includes('jwtAudience'), true);
   assert.equal(envConfig.includes('assertProductionEnv'), true);
-  assert.equal(envConfig.includes('change-me-in-production'), true);
+  /* Les valeurs d'exemple sont une liste de secrets refusés, plus jamais le secret par défaut. */
+  assert.equal(envConfig.includes('PLACEHOLDER_SECRETS'), true);
+  assert.equal(/JWT_SECRET \|\| 'change-me/.test(envConfig), false);
+  assert.match(envExample, /^JWT_SECRET=$/m);
   assert.equal(notificationsModule.includes('notify: async (userId, notification)'), true);
   assert.equal(notificationsModule.includes('userId'), true);
   assert.equal(notificationsModule.includes('notification'), true);

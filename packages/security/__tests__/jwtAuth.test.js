@@ -164,20 +164,35 @@ describe('jwtAuth', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  test('keeps explicit verifySession in control when revocationStore is also provided', async () => {
+  test('reads the revocationStore even when an explicit verifySession is given (a revoked token stays refused)', async () => {
     const token = jwt.sign({ id: 'u1', jti: 'revoked-token' }, 'secret', { expiresIn: '1h' });
     const revocationStore = {
       isRevoked: jest.fn().mockResolvedValue(true)
     };
     const verifySession = jest.fn().mockResolvedValue(true);
     const req = { cookies: {}, headers: { authorization: `Bearer ${token}` } };
+    const res = createRes();
     const next = jest.fn();
 
-    await createAuthMiddleware({ secret: 'secret', revocationStore, verifySession })(req, createRes(), next);
+    await createAuthMiddleware({ secret: 'secret', revocationStore, verifySession })(req, res, next);
 
-    expect(verifySession).toHaveBeenCalledWith(expect.objectContaining({ jti: 'revoked-token' }));
-    expect(revocationStore.isRevoked).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledTimes(1);
+    expect(revocationStore.isRevoked).toHaveBeenCalledWith('revoked-token');
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('keeps explicit verifySession in control of a token the revocationStore lets through', async () => {
+    const token = jwt.sign({ id: 'u1', jti: 'active-token' }, 'secret', { expiresIn: '1h' });
+    const revocationStore = { isRevoked: jest.fn().mockResolvedValue(false) };
+    const verifySession = jest.fn().mockResolvedValue(false);
+    const res = createRes();
+    const next = jest.fn();
+
+    await createAuthMiddleware({ secret: 'secret', revocationStore, verifySession })({ cookies: {}, headers: { authorization: `Bearer ${token}` } }, res, next);
+
+    expect(verifySession).toHaveBeenCalledWith(expect.objectContaining({ jti: 'active-token' }));
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
   });
 
   test('does not verify sessions when callback is absent', async () => {

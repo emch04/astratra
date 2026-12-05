@@ -1,6 +1,6 @@
 {
   "name": "@astratra/core",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Generic core utilities for Astratra SaaS packages.",
   "engines": {
     "node": ">=22"

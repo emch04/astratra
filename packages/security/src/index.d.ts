@@ -338,6 +338,7 @@ export interface AuthMiddlewareOptions<TDecoded = Record<string, unknown>> {
   maxAge?: string | number;
   message?: unknown;
   extractToken?: (req: RequestLike) => Awaitable<string | null | undefined>;
+  /** Vérification de l'application, faite APRÈS le magasin de révocation (elle ne le remplace pas). */
   verifySession?: (decoded: TDecoded) => Awaitable<boolean>;
   revocationStore?: RevocationStore;
 }
@@ -396,6 +397,11 @@ export function createCsrfMiddleware(options?: CsrfMiddlewareOptions): RequestHa
  * see createCsrfMiddleware's README section on double-submit CSRF.
  */
 export function createCsrfCookiePrimer(options?: Pick<CsrfMiddlewareOptions, 'name' | 'sameSite' | 'secure' | 'path' | 'domain' | 'skip'>): RequestHandler;
+/**
+ * Tire un jeton CSRF neuf et le pose, même si le navigateur en présente déjà un. À appeler à l'ouverture d'une
+ * session : un jeton posé avant la connexion ne doit pas devenir celui de la session. Rend le jeton.
+ */
+export function rotateCsrfCookie(res: ResponseLike, options?: Pick<CsrfMiddlewareOptions, 'name' | 'sameSite' | 'secure' | 'path' | 'domain'>): string;
 
 export interface RateLimitStore {
   /** Reçoit la fenêtre du limiteur ({ windowMs }) à sa création. */
@@ -743,7 +749,8 @@ export interface RefreshTokenRecord {
 export interface RefreshTokenStore {
   save(record: RefreshTokenRecord): Promise<unknown>;
   findByHash(hash: string): Promise<RefreshTokenRecord | null>;
-  markConsumed(id: string, at: number): Promise<unknown>;
+  /** false si le jeton était déjà consommé (comparer puis écrire d'un seul geste) ; un magasin qui ne rend rien reste accepté. */
+  markConsumed(id: string, at: number): Promise<boolean | void>;
   revokeFamily(familyId: string, at: number): Promise<unknown>;
   revokeAllForUser(userId: string, at: number): Promise<unknown>;
   deleteExpired?(before: number): Promise<number>;

@@ -87,6 +87,8 @@ const pqSignatureMatches = (alg, publicKey, signed, signature, context) => {
   }
 };
 
+const isResponseObject = (response) => Boolean(response) && typeof response === 'object' && !Array.isArray(response);
+
 const createError = (message, statusCode) => {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -236,14 +238,19 @@ const createWebauthnService = (store, options = {}) => {
         throw createError('Expired WebAuthn registration challenge.', 400);
       }
 
-      const verification = await verifyRegistrationResponse({
-        response,
-        expectedChallenge: pending.challenge,
-        expectedOrigin: pending.origin,
-        expectedRPID: pending.rpID
-      });
+      /* La bibliothèque lève une erreur ordinaire dès que la réponse n'est pas celle attendue (autre défi, autre
+         site, réponse mal formée) : c'est un refus (400), pas une panne du serveur (500 et un rapport d'erreur à
+         chaque essai). */
+      const verification = isResponseObject(response)
+        ? await verifyRegistrationResponse({
+          response,
+          expectedChallenge: pending.challenge,
+          expectedOrigin: pending.origin,
+          expectedRPID: pending.rpID
+        }).catch(() => null)
+        : null;
 
-      if (!verification.verified || !verification.registrationInfo) {
+      if (!verification || !verification.verified || !verification.registrationInfo) {
         throw createError('WebAuthn registration verification failed.', 400);
       }
 
@@ -268,6 +275,14 @@ const createWebauthnService = (store, options = {}) => {
       const existing = await store.getCredentialsForUser(userId);
       const isFirstDevice = existing.length === 0;
       const { credential } = verification.registrationInfo;
+
+      /* Un identifiant de clé déjà enregistré, pour ce compte ou pour un autre, est refusé (WebAuthn niveau 3, 7.1,
+         étape 26). L'attestation « none » ne prouve rien de l'appareil : n'importe qui fabrique une réponse avec
+         l'identifiant de son choix et sa propre clé publique. Accepté, il écrasait la clé de la victime dans le
+         magasin, rangée par identifiant, et sa clé d'accès ne marchait plus. */
+      if (await store.getCredentialById(credential.id)) {
+        throw createError('This passkey is already registered.', 400);
+      }
 
       await store.saveCredential(userId, {
         credentialID: credential.id,
@@ -316,6 +331,10 @@ const createWebauthnService = (store, options = {}) => {
         throw createError('Expired WebAuthn authentication challenge.', 400);
       }
 
+      if (!isResponseObject(response)) {
+        throw createError('WebAuthn authentication verification failed.', 401);
+      }
+
       const stored = await store.getCredentialById(response.id);
       if (!stored) {
         throw createError('Unknown WebAuthn credential.', 401);
@@ -325,6 +344,7 @@ const createWebauthnService = (store, options = {}) => {
       }
 
       const credentialID = stored.credentialID || stored.id;
+      /* Comme à l'enregistrement : une réponse signée pour un autre défi ou un autre site est un refus (401). */
       const verification = await verifyAuthenticationResponse({
         response,
         expectedChallenge: pending.challenge,
@@ -336,9 +356,9 @@ const createWebauthnService = (store, options = {}) => {
           counter: stored.counter,
           transports: stored.transports || []
         }
-      });
+      }).catch(() => null);
 
-      if (!verification.verified) {
+      if (!verification || !verification.verified) {
         throw createError('WebAuthn authentication verification failed.', 401);
       }
 

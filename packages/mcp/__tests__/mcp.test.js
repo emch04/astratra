@@ -270,7 +270,7 @@ describe('attaques et limites', () => {
 
   test('le serveur HTTP : Origin, taille du corps, lot trop grand, nombre et durée des sessions, délai d’une requête', async () => {
     const slow = () => m.createMcpServer({ name: 's', version: '1' }).tool({ name: 'lent', description: 'l', inputSchema: { type: 'object' } }, () => new Promise(() => {}));
-    const handler = m.createStreamableHttpHandler({ createServer: slow, allowedOrigins: ['https://app.example'], maxBodyBytes: 10_000, maxSessions: 2, sessionIdleMs: 300, requestTimeoutMs: 600 });
+    const handler = m.createStreamableHttpHandler({ createServer: slow, allowedOrigins: ['https://app.example'], maxBodyBytes: 10_000, maxSessions: 2, maxSessionsPerClient: 3, sessionIdleMs: 300, requestTimeoutMs: 600 });
     answer = handler;
     const post = (body, headers = {}) => fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
     const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'x', version: '1' } } };

@@ -225,7 +225,11 @@ function createAgent(options = {}) {
         await emit('warning', { taskId: id, code: 'guards_missing', message: 'No guards: pass guards (createGuards / recommendedGuards from @astratra/ai/guards) or guards:false to silence this.' });
       }
       await emit('run', { taskId: id, runId: id });
-      const system = () => `${options.system || ''}${task.feedbackDigest ? `\n${task.feedbackDigest}` : ''}\nTask: ${task.maskedQuestion ?? task.question}\nCurrent plan: ${JSON.stringify(task.plan)}`;
+      /* Le plan est écrit par le modèle, à partir de ce qu'il a lu (une page, un document) : il n'entre pas dans la
+         consigne système, qui est le rôle des consignes de l'application. Le modèle le garde sous les yeux par le
+         résultat de update_plan dans la conversation, par le résumé de contexte, et l'application le reçoit dans la
+         requête (`plan`) pour le montrer où elle veut. */
+      const system = () => `${options.system || ''}${task.feedbackDigest ? `\n${task.feedbackDigest}` : ''}\nTask: ${task.maskedQuestion ?? task.question}`;
       const summarize = options.summarize || (async ({ messages, plan }) => {
         const response = await model({ system: options.summaryInstruction || 'Summarize the completed work, evidence, constraints and remaining work. Preserve references needed to continue.', messages: [...messages, { role: 'system', text: JSON.stringify(plan) }], tools: [] }, signal, false, 'summary');
         return response.text;
@@ -257,7 +261,7 @@ function createAgent(options = {}) {
           const response = await runToolLoop({ system: system(), messages: local, tools: toolSpecs(tools), maxTurns: Number.MAX_SAFE_INTEGER, maxMs: Number.MAX_SAFE_INTEGER, signal, callTool, turn: async (request) => {
             if (task.pending) { task.messages = request.messages; task.pending = null; await save(); }
             else task.messages = request.messages;
-            return model({ ...request, system: system() });
+            return model({ ...request, system: system(), plan: JSON.parse(JSON.stringify(task.plan)) });
           } });
           task.messages.push({ role: 'assistant', text: response.text }); await save();
           text = await checkOutput(response.text);

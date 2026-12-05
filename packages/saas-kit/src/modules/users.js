@@ -36,7 +36,7 @@ function pickWritable(input, fields) {
   }, {});
 }
 
-function createUsersRoutes({ usersStore, authorizeAdmin, publicUserFields, adminRoles = ['owner', 'admin'], ownerRoles = ['owner'], writableUserFields = DEFAULT_WRITABLE_USER_FIELDS }) {
+function createUsersRoutes({ usersStore, authorizeAdmin, publicUserFields, adminRoles = ['owner', 'admin'], ownerRoles = ['owner'], writableUserFields = DEFAULT_WRITABLE_USER_FIELDS, endSessions = async () => {} }) {
   const router = express.Router();
 
   router.use(authorizeAdmin);
@@ -101,6 +101,12 @@ function createUsersRoutes({ usersStore, authorizeAdmin, publicUserFields, admin
     const user = await usersStore.update(req.params.id, patch);
     if (!user) {
       throw new AppError('User not found.', 404);
+    }
+    /* Le rôle voyage dans le jeton, et les gardes le lisent là : un admin rétrogradé gardait ses droits jusqu'à
+       l'expiration de son jeton. Un rôle changé ferme donc toutes les sessions du compte ; il se reconnecte (ou
+       renouvelle) avec son nouveau rôle. */
+    if (patch.role !== undefined && String(patch.role) !== String(target.role)) {
+      await endSessions(target.id);
     }
 
     return apiResponse(res, 200, 'User updated', sanitizeUser(user, publicUserFields));

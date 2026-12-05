@@ -57,10 +57,13 @@ function sanitizeAddress(value) {
 function formatSender(address, name) {
   const safeAddress = sanitizeAddress(address);
   if (!safeAddress) return null;
-  /* Quotes go, then trim again: stripping a trailing quote otherwise leaves a
-     dangling space inside the display name. The name stays inside its own
-     quotes, so an address smuggled into it is inert. */
-  const safeName = sanitizeHeader(name).replace(/"/g, '').trim();
+  /* Quotes and backslashes go, then trim again: stripping a trailing quote
+     otherwise leaves a dangling space inside the display name. Inside quotes
+     a backslash protects the next character (RFC 5322): left in, a name that
+     ends with one would protect the closing quote and swallow the address.
+     The name stays inside its own quotes, so an address smuggled into it is
+     inert. */
+  const safeName = sanitizeHeader(name).replace(/["\\]/g, '').trim();
   return safeName ? `"${safeName}" <${safeAddress}>` : safeAddress;
 }
 

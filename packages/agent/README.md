@@ -79,8 +79,12 @@ is unknown. `usageHistory` and `usage` expose per-turn and aggregate accounting.
 The built-in `update_plan` tool replaces the plan with
 `{ steps: [{ id, text, state }] }`. States: `todo`, `in_progress`, `done`,
 `abandoned`. Duplicate IDs and malformed steps are rejected. The name is
-reserved. The current plan is included in the execution system instruction
-and is stored separately from the transcript.
+reserved. The current plan is stored separately from the transcript and
+given to `turn` as `request.plan`. It is **not** part of the system
+instruction: the model writes its plan from what it has read (a page, a
+document), and a sentence copied from there must not become an instruction of
+the application. The model still sees its plan through the `update_plan`
+result in the transcript and through the context summary.
 
 `verify({ task, text, signal })` returns a boolean or `{ complete, feedback? }`.
 Alternatively, `verificationInstruction` runs a model request without tools,
@@ -97,7 +101,10 @@ when the boundary falls inside one, so more than N messages may remain.
 `summarize({ messages, plan, signal })` returns non-empty summary text. Without
 it, a model request without tools uses `summaryInstruction` or a default
 instruction. The tail and separate plan remain intact; previous messages are
-replaced by a system summary. Compaction failure preserves the original history.
+replaced by one summary message: `{ role: 'assistant', summary: true, text }`. It
+is written by the model from the earlier messages, tool results included, so it
+never carries the `system` role: a sentence read on a page must not come back as
+an instruction of the application. Compaction failure preserves the original history.
 
 ## Persistence, confirmation and leases
 

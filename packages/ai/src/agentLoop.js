@@ -36,6 +36,12 @@ async function runAgentLoop({
 
   const messages = Array.isArray(history) ? [...history] : [];
   const loopCounts = new Map();
+  /* Vrai dès qu'un outil `external: true` a été appelé dans cette boucle, ou que l'historique rendu par l'application
+     porte déjà le résultat d'un tel outil (voir la confirmation plus bas). */
+  let exposed = messages.some((message) => {
+    const name = message && message.role === 'tool' && typeof message.content === 'string' ? /^<tool_result name="([^"]+)">/.exec(message.content) : null;
+    return Boolean(name) && registry.getToolByName(name[1])?.external === true;
+  });
   const spillStore = spill.store || createMemorySpillStore();
   const spillThreshold = Number.isFinite(spill.threshold) && spill.threshold >= 0 ? spill.threshold : DEFAULT_SPILL_THRESHOLD;
   const thresholds = { ...DEFAULT_LOOP_THRESHOLDS, ...loopGuard };
@@ -57,20 +63,44 @@ async function runAgentLoop({
       intent: 'agent_loop',
       estimatedTokens: estimateTokens(outbound)
     }, ctx);
-    const readable = masker ? unmaskAnswer(masker, raw) : raw;
     // onChunk, when provided, is called with each chunk AS IT ARRIVES if
     // router.ask() returns a stream — real token-by-token streaming to the
     // caller. The loop itself still needs the fully-assembled text to
     // detect a <tool_call>, so it accumulates in parallel regardless.
-    return stringifyModelResponse(readable, onChunk);
+    if (!masker) {
+      const text = await stringifyModelResponse(raw, onChunk);
+      return { text, written: text };
+    }
+    /* Ce que le modèle a écrit, jetons compris, est gardé à côté du texte rendu lisible : c'est dans ce texte-là
+       qu'un appel d'outil se lit (voir readToolCall). */
+    let written = '';
+    const heard = isAsyncIterable(raw)
+      ? (async function* listen() { for await (const chunk of raw) { written += String(chunk); yield chunk; } })()
+      : raw;
+    if (!isAsyncIterable(raw)) written = typeof raw === 'string' ? raw : String(raw ?? '');
+    const text = await stringifyModelResponse(unmaskAnswer(masker, heard), onChunk);
+    return { text, written };
+  }
+
+  /*
+   * L'appel d'outil se lit dans ce que le modèle a écrit, AVANT de remettre les vraies valeurs, puis chaque valeur
+   * est rendue à sa place dans les paramètres déjà lus. Remettre les valeurs dans le texte puis lire le JSON laissait
+   * une valeur qui contient un guillemet (un nom d'affichage choisi par quelqu'un) fermer sa chaîne et ajouter des
+   * paramètres à l'appel.
+   */
+  function readToolCall(answer) {
+    if (!masker) return parseToolCall(answer.text);
+    const call = parseToolCall(answer.written);
+    return call ? { name: call.name, params: masker.unmaskDeep(call.params) } : null;
   }
 
   const outOfTime = () => Number.isFinite(maxMs) && now() - started >= maxMs;
 
   for (let step = 0; step < maxSteps && !outOfTime(); step += 1) {
     const spillInstruction = spills.size ? `\n### Lire un résultat mis de côté\nAppelle <tool_call name="${SPILL_TOOL_NAME}">{"id":"référence","start":0,"length":4000}</tool_call> pour relire une tranche.` : '';
-    const response = await askModel(buildPrompt(registry, userRole, messages) + spillInstruction);
-    const toolCall = parseToolCall(response);
+    const answer = await askModel(buildPrompt(registry, userRole, messages) + spillInstruction);
+    const response = answer.text;
+    const toolCall = readToolCall(answer);
 
     if (!toolCall) {
       return response;
@@ -87,7 +117,7 @@ async function runAgentLoop({
         const value = await spillStore.get(id);
         result = typeof value === 'string' ? { id, start, totalLength: value.length, text: value.slice(start, start + length) } : { error: 'spill_not_found' };
       }
-      messages.push({ role: 'assistant', content: response }, { role: 'tool', content: `<tool_result name="${SPILL_TOOL_NAME}">${JSON.stringify(result)}</tool_result>` });
+      messages.push({ role: 'assistant', content: response }, { role: 'tool', content: frameToolResult(SPILL_TOOL_NAME, JSON.stringify(result)) });
       continue;
     }
     const tool = registry.getToolByName(toolCall.name);
@@ -128,20 +158,27 @@ async function runAgentLoop({
         if (analyzed !== undefined && riskValue(analyzed) > riskValue(risk)) risk = String(analyzed).toUpperCase();
       }
       requiresConfirmation = shouldConfirm(confirmationPolicy, risk);
+      /* Après la lecture d'un contenu venu de l'extérieur (un outil `external: true`), le modèle a sous les yeux un
+         texte que n'importe qui a pu écrire : tout outil qui n'est pas une lecture attend une personne, quel que soit
+         son risque déclaré. Seul le réglage 'never' — un refus explicite de toute confirmation — garde son sens. */
+      if (!requiresConfirmation && exposed && confirmationPolicy !== 'never' && String(tool.type).toLowerCase() !== 'read') {
+        requiresConfirmation = true;
+        if (typeof onEvent === 'function') onEvent({ type: 'tool_confirmation_forced', name: tool.name, reason: 'external_content' });
+      }
     }
     if (requiresConfirmation) {
       let approved;
       if (typeof confirmTool === 'function') approved = await confirmTool(toolCall, ctx);
       else if (pendingActions && typeof pendingActions.propose === 'function') {
         const proposed = await pendingActions.propose({ action: tool.name, payload: toolCall.params, description: `Appel ${tool.name} (${tool.risk || 'UNKNOWN'})`, proposedBy: ctx.userId, tenant: ctx.tenantId });
-        messages.push({ role: 'assistant', content: response }, { role: 'tool', content: `<tool_result name="${tool.name}">${JSON.stringify({ pending: true, actionId: proposed.action.id })}</tool_result>` });
+        messages.push({ role: 'assistant', content: response }, { role: 'tool', content: frameToolResult(tool.name, JSON.stringify({ pending: true, actionId: proposed.action.id })) });
         continue;
       } else approved = false;
       if (!approved) {
         messages.push({ role: 'assistant', content: response });
         messages.push({
           role: 'tool',
-          content: `<tool_result name="${tool.name}">${JSON.stringify({ denied: true, reason: 'Execution was not approved.' })}</tool_result>`
+          content: frameToolResult(tool.name, JSON.stringify({ denied: true, reason: 'Execution was not approved.' }))
         });
         continue;
       }
@@ -152,6 +189,7 @@ async function runAgentLoop({
        read them in clear, and they must not leave in clear. */
     const params = masker && tool.external === true ? masker.maskDeep(toolCall.params) : toolCall.params;
     let result;
+    if (tool.external === true) exposed = true;
     try {
       result = await runTool(tool, params, ctx, toolTimeoutMs);
     } catch (error) {
@@ -180,19 +218,31 @@ async function runAgentLoop({
     }
     messages.push({
       role: 'tool',
-      content: `<tool_result name="${tool.name}">${modelResult}</tool_result>`
+      content: frameToolResult(tool.name, modelResult)
     });
   }
 
   /* Out of steps or time: one last turn without tools, when the caller says
      how to ask for it — an answer with what was read beats an error. */
   if (typeof finalInstruction === 'string' && finalInstruction.trim()) {
-    const last = await askModel(`${buildPrompt(null, userRole, messages)}\n\n${finalInstruction}`);
+    const last = (await askModel(`${buildPrompt(null, userRole, messages)}\n\n${finalInstruction}`)).text;
     const stray = parseToolCallSafely(last);
     return stray ? last.replace(TOOL_CALL_PATTERN, '').trim() : last;
   }
 
   throw new AppError(`agentLoop reached maxSteps (${maxSteps}) before a final answer`, 500);
+}
+
+/*
+ * Le résultat d'un outil entre dans l'invite entre <tool_result …> et </tool_result>. Ce qu'un outil a lu (une page,
+ * un courriel, un document) ne doit pas pouvoir fermer ce cadre ni écrire une balise d'outil : le « < » qui ouvre
+ * « tool_result » ou « tool_call » (avec ou sans « / », avec ou sans espaces, quelle que soit la casse) devient son
+ * échappement JSON (\u003c). Le modèle lit le même JSON, qui redonne exactement le même texte. Les autres « < »
+ * restent tels quels : le cadre des données non fiables (<<<UNTRUSTED_DATA …>>>) qu'un outil pose lui-même doit
+ * arriver au modèle mot pour mot.
+ */
+function frameToolResult(name, json) {
+  return `<tool_result name="${name}">${String(json).replace(/<(?=[\s/]*tool_)/gi, '\\u003c')}</tool_result>`;
 }
 
 function stableStringify(value) {

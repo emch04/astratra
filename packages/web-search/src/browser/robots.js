@@ -67,14 +67,27 @@ function parseRobots(text) {
   return { groups };
 }
 
-/** Le motif d'une règle en expression régulière (ancrée au début). */
-function patternOf(path) {
-  const anchored = path.endsWith('$');
-  const body = (anchored ? path.slice(0, -1) : path)
-    .split('*')
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-    .join('.*');
-  return new RegExp(`^${body}${anchored ? '$' : ''}`);
+/**
+ * Vrai si le chemin commence par la règle (`*` : n'importe quelle suite de caractères ; `$` final : la fin du chemin).
+ *
+ * Sans expression régulière : chaque morceau entre deux étoiles est cherché au plus tôt après le précédent, ce qui
+ * suffit quand le seul joker est l'étoile. Le temps reste borné par la longueur du chemin fois celle de la règle ; une
+ * règle écrite par le site (« /*a*a*a…z ») ne peut pas figer le service.
+ */
+function ruleMatches(rule, path) {
+  const anchored = rule.endsWith('$');
+  const parts = (anchored ? rule.slice(0, -1) : rule).split('*');
+  if (!path.startsWith(parts[0])) return false;
+  let position = parts[0].length;
+  if (parts.length === 1) return !anchored || position === path.length;
+  for (let i = 1; i < parts.length - 1; i += 1) {
+    const at = path.indexOf(parts[i], position);
+    if (at === -1) return false;
+    position = at + parts[i].length;
+  }
+  const last = parts[parts.length - 1];
+  if (!anchored) return path.indexOf(last, position) !== -1;
+  return path.length - last.length >= position && path.endsWith(last);
 }
 
 /** Les règles qui s'appliquent à un agent (jeton exact, sinon `*`). */
@@ -98,7 +111,7 @@ function robotsAllows(parsed, target, token = AGENT_TOKEN) {
   if (url.pathname === '/robots.txt') return true;
   let best = null;
   for (const rule of rulesFor(parsed, token)) {
-    if (!patternOf(rule.path).test(path)) continue;
+    if (!ruleMatches(rule.path, path)) continue;
     const length = rule.path.replace(/\$$/, '').length;
     if (!best || length > best.length || (length === best.length && rule.allow && !best.allow)) best = { length, allow: rule.allow };
   }
@@ -164,4 +177,4 @@ function createRobotsCache(options = {}) {
   return { check, clear: () => entries.clear(), size: () => entries.size };
 }
 
-module.exports = { parseRobots, robotsAllows, createRobotsCache, ROBOTS_AGENT_TOKEN: AGENT_TOKEN };
+module.exports = { parseRobots, robotsAllows, ruleMatches, createRobotsCache, ROBOTS_AGENT_TOKEN: AGENT_TOKEN };

@@ -55,6 +55,11 @@ function createPendingActions(options = {}) {
     throw new Error('createPendingActions requires at least one tool in options.tools.');
   }
 
+  /* Le nom d'une action vient du modèle, donc de ce qu'il a lu. Un outil est une fonction déclarée dans `tools`,
+     jamais une propriété héritée de tout objet (« constructor », « toString »…) : celle-là ne fait rien, et l'action
+     serait marquée exécutée. */
+  const toolFor = (name) => (typeof name === 'string' && Object.hasOwn(tools, name) && typeof tools[name] === 'function' ? tools[name] : null);
+
   const onPending = options.onPending || null;
   const now = options.now || (() => new Date());
   const logger = options.logger || { info() {}, warn() {}, error() {} };
@@ -66,7 +71,7 @@ function createPendingActions(options = {}) {
    * proposals: the same open action is returned instead of a new one.
    */
   async function propose({ action, payload = {}, description, proposedBy, tenant, dedupeKey } = {}) {
-    if (!action || !tools[action]) {
+    if (!toolFor(action)) {
       throw new AppError(`"${action}" is not a tool this airlock knows.`, 400);
     }
 
@@ -98,18 +103,22 @@ function createPendingActions(options = {}) {
   /**
    * A human says yes — and the action runs, once.
    */
-  async function approve(id, { approvedBy, amend } = {}) {
+  /* Le locataire de la personne qui tranche, quand la route le donne : l'action d'un autre locataire n'existe pas
+     pour elle (même réponse que pour une action inconnue). Sans locataire donné, rien n'est comparé. */
+  const sameTenant = (record, tenant) => tenant === undefined || (record.tenant !== null && record.tenant !== undefined && String(record.tenant) === String(tenant));
+
+  async function approve(id, { approvedBy, amend, tenant } = {}) {
     if (approvedBy === undefined || approvedBy === null) {
       throw new AppError('An approval must record who approved it.', 400);
     }
 
     const pending = await store.find(id);
-    if (!pending) throw new AppError('This action could not be found.', 404);
+    if (!pending || !sameTenant(pending, tenant)) throw new AppError('This action could not be found.', 404);
     if (pending.status !== PROPOSED) {
       throw new AppError(`This action has already been ${pending.status}.`, 409);
     }
 
-    const tool = tools[pending.action];
+    const tool = toolFor(pending.action);
     if (!tool) {
       /* Recorded under one catalogue, approved under another — a deploy
          between the two, or a tampered record. Refuse. */
@@ -146,16 +155,23 @@ function createPendingActions(options = {}) {
   }
 
   /** A human says no. The record stays — a refused proposal is information. */
-  async function reject(id, { rejectedBy, note } = {}) {
+  async function reject(id, { rejectedBy, note, tenant } = {}) {
     if (rejectedBy === undefined || rejectedBy === null) {
       throw new AppError('A rejection must record who rejected it.', 400);
     }
     const pending = await store.find(id);
-    if (!pending) throw new AppError('This action could not be found.', 404);
+    if (!pending || !sameTenant(pending, tenant)) throw new AppError('This action could not be found.', 404);
     if (pending.status !== PROPOSED) {
       throw new AppError(`This action has already been ${pending.status}.`, 409);
     }
-    return store.update(id, { status: REJECTED, rejectedBy, rejectedAt: now(), reviewNote: note || null });
+    /* Le refus réserve l'action d'un seul geste, comme l'approbation. Écrit sans condition après la lecture, il
+       répondait « refusée » pour une action qu'une approbation simultanée venait de réserver et d'exécuter. */
+    const rejected = await store.claim(id, [PROPOSED], { status: REJECTED, rejectedBy, rejectedAt: now(), reviewNote: note || null });
+    if (!rejected) {
+      const current = await store.find(id);
+      throw new AppError(`This action has already been ${current ? current.status : 'handled'}.`, 409);
+    }
+    return rejected;
   }
 
   /** What waits for a human. */

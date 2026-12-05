@@ -26,6 +26,8 @@
  * @param {string} [options.prefix]    e.g. '/api/payments/'
  * @param {string} [options.suffix]    e.g. '/webhook'
  * @param {RegExp} [options.pattern]   anything the above cannot express.
+ * @param {string[]} [options.methods] methods a webhook is called with. Default ['POST']: a request with another
+ *   method is never exempt, whatever its path.
  * @returns {(req: object|string) => boolean}
  */
 function createWebhookExemption(options = {}) {
@@ -33,6 +35,12 @@ function createWebhookExemption(options = {}) {
   const prefix = options.prefix || null;
   const suffix = options.suffix || null;
   const pattern = options.pattern || null;
+
+  /* Un prestataire appelle son webhook en POST. Une requête d'une autre méthode dont le chemin ressemble à celui du
+     webhook (« DELETE /api/finance/factures/webhook », servie par une route « /factures/:id ») n'est pas le webhook :
+     elle garde toutes ses couches. */
+  const methods = new Set((options.methods === undefined ? ['POST'] : options.methods).map((method) => String(method).toUpperCase()));
+  if (!methods.size) throw new Error('createWebhookExemption: options.methods must name at least one method.');
 
   if (!paths.size && !prefix && !suffix && !pattern) {
     throw new Error('createWebhookExemption requires at least one of paths, prefix, suffix or pattern.');
@@ -47,6 +55,9 @@ function createWebhookExemption(options = {}) {
   };
 
   return function isWebhook(input) {
+    /* Un chemin donné en texte, ou un objet sans méthode, se compare par le chemin seul. */
+    const method = input && typeof input === 'object' && typeof input.method === 'string' ? input.method.toUpperCase() : null;
+    if (method && !methods.has(method)) return false;
     const path = pathOf(input);
     if (!path) return false;
     if (paths.has(path)) return true;

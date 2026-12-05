@@ -132,6 +132,8 @@ export function createWebhookExemption(options: {
   prefix?: string;
   suffix?: string;
   pattern?: RegExp;
+  /** Methods a webhook is called with. Default ['POST']: a request with another method is never exempt. */
+  methods?: string[];
 }): (input: RequestLike | string | null) => boolean;
 
 /* ─────────────────── The client side of paying ─────────────────── */

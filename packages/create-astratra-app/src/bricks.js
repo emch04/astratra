@@ -22,7 +22,7 @@ const FULLSTACK_ONLY = new Set(['client', 'prerender']);
 const BRICKS = {
   credentials: {
     package: '@astratra/credentials',
-    version: '^1.2.1',
+    version: '^1.2.2',
     summary: 'clés de service chiffrées en base, modifiables sans redémarrage',
     file: 'api/bricks/credentials.js',
     contents: () => `import { createFieldCipher } from '@astratra/security';
@@ -71,7 +71,7 @@ export const hydrator = createEnvHydrator({ vault });
 
   entitlements: {
     package: '@astratra/entitlements',
-    version: '^1.1.0',
+    version: '^1.1.1',
     summary: 'plans, droits d’accès, isolation par locataire, invitations',
     file: 'api/bricks/entitlements.js',
     contents: () => `import { createFeatureGuard, createPlanCatalog, createTenantScope } from '@astratra/entitlements';
@@ -104,7 +104,7 @@ export const tenants = createTenantScope({
 
   notify: {
     package: '@astratra/notify',
-    version: '^1.3.0',
+    version: '^1.3.1',
     summary: 'e-mail, SMS et notifications poussées, transport injecté',
     file: 'api/bricks/notify.js',
     contents: () => `import { createCaptureChannel, createMailer, renderEmail, renderText } from '@astratra/notify';
@@ -136,7 +136,7 @@ export async function sendWelcome(to, name) {
 
   payments: {
     package: '@astratra/payments',
-    version: '^1.2.0',
+    version: '^1.2.1',
     summary: 'webhooks de paiement : signature, rejeux, exemptions',
     file: 'api/bricks/payments.js',
     contents: () => `import {

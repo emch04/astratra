@@ -52,7 +52,8 @@ const isObject = (value) => Boolean(value) && typeof value === 'object' && !Arra
  * failed run, never as "nothing to remember".
  */
 function parseModelJson(value) {
-  const text = String(value ?? '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+  /* (?<!\s) : la recherche ne repart pas de chaque blanc d'une longue suite de blancs. */
+  const text = String(value ?? '').replace(/^\s*```(?:json)?\s*/i, '').replace(/(?<!\s)\s*```\s*$/, '');
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start === -1 || end < start) throw new SyntaxError('The model answer holds no JSON object.');
@@ -65,10 +66,16 @@ function parseModelJson(value) {
 /* Every whole {...} in the text, even when what holds them was cut short. */
 function wholeObjects(text) {
   const found = [];
-  for (let start = text.indexOf('{'); start !== -1; start = text.indexOf('{', start + 1)) {
+  /* Chaque accolade ouvrante relit la suite jusqu'à celle qui la ferme. Une réponse faite d'accolades jamais
+     fermées coûterait le carré de sa longueur : la lecture a un budget (vingt fois la longueur du texte, bien plus
+     qu'il n'en faut à une vraie réponse, même très imbriquée) et rend ce qu'elle a trouvé quand il est épuisé. */
+  let budget = text.length * 20 + 100000;
+  for (let start = text.indexOf('{'); start !== -1 && budget > 0; start = text.indexOf('{', start + 1)) {
     let depth = 0;
     let inString = false;
     for (let index = start; index < text.length; index += 1) {
+      budget -= 1;
+      if (budget <= 0) break;
       const char = text[index];
       if (inString) {
         if (char === '\\') index += 1;

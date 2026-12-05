@@ -278,10 +278,15 @@ Cinq méthodes, dont une atomique :
 ```
 create(data)                      findByTokenHash(hash)
 claim(id, from[], patch)          — la transition atomique
-update(id, patch)                 retirePending(email)   list(filter)
+update(id, patch)                 retirePending(email, { tenant })   list(filter)
 ```
 
 `createMemoryInvitationStore()` est fourni pour les tests et le développement.
+
+`retirePending` reçoit le locataire de la nouvelle invitation (`{ tenant }`, `null`
+quand il n'y en a pas) : il ne ferme que les invitations de cette adresse **dans ce
+locataire**. Un magasin qui ignore ce second argument ferme l'adresse partout :
+l'admin d'un locataire fermerait alors les invitations d'un autre.
 
 # Un rôle, un seul titulaire
 

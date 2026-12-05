@@ -19,7 +19,7 @@ const {
   asyncHandler,        // (fn) => wrapper middleware Express qui transmet les erreurs à next()
   createLogger,        // (serviceName) => { info, warn, error, debug } — no-op si NODE_ENV=test
   AppError,             // classe AppError extends Error — porte un statusCode
-  errorMiddleware,      // gestionnaire d'erreurs Express — masque message/stack en production, logge les 5xx via req.log ou console
+  errorMiddleware,      // gestionnaire d'erreurs Express — ne rend le message d'une panne (5xx) et la pile d'appels que si NODE_ENV vaut `development` ou `test` (une variable absente, `staging`… se comportent comme la production), logge les 5xx via req.log ou console
   notFoundMiddleware,   // gestionnaire 404 Express via apiResponse
   requestIdMiddleware,  // attache req.requestId (header X-Request-Id, respecte un id entrant)
   validateMiddleware,   // (validations) => lance des chaînes de validation, 400 si échec

@@ -48,7 +48,7 @@ function createBookingService({ store, resources, services = {}, now = () => Dat
   }
 
   function prestation(service) {
-    const objet = typeof service === 'string' ? services[service] && { id: service, ...services[service] } : service;
+    const objet = typeof service === 'string' ? Object.hasOwn(services, service) && services[service] && { id: service, ...services[service] } : service;
     if (!objet) throw new TypeError(`Prestation inconnue : ${service} (passe l’objet, ou déclare-la dans services).`);
     return objet;
   }
@@ -155,7 +155,12 @@ function createBookingService({ store, resources, services = {}, now = () => Dat
     return reserverSur(resourceIds, demande);
   }
 
+  /* Un identifiant de rendez-vous est un texte. Un objet venu d'un corps JSON ({ "$ne": null }) serait lu par
+     MongoDB comme une condition, et désignerait le rendez-vous de quelqu'un d'autre. */
+  const estIdentifiant = (id) => typeof id === 'string' && id.length > 0;
+
   async function existant(id) {
+    if (!estIdentifiant(id)) throw new BookingError('BOOKING_NOT_FOUND', 'Rendez-vous introuvable.');
     const booking = await store.getBooking(id);
     if (!booking) throw new BookingError('BOOKING_NOT_FOUND', `Rendez-vous introuvable : ${id}`);
     return booking;
@@ -207,7 +212,7 @@ function createBookingService({ store, resources, services = {}, now = () => Dat
     });
   }
 
-  return { getSlots, book, cancel, reschedule, getBooking: (id) => store.getBooking(id) };
+  return { getSlots, book, cancel, reschedule, getBooking: async (id) => (estIdentifiant(id) ? store.getBooking(id) : null) };
 }
 
 module.exports = { createBookingService, BookingError };

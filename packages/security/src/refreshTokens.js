@@ -67,9 +67,12 @@ function createMemoryRefreshTokenStore() {
       }
       return null;
     },
+    /** Rend vrai seulement si c'est cet appel qui consomme le jeton (comparer puis écrire, d'un seul geste). */
     async markConsumed(id, at) {
       const record = records.get(id);
-      if (record) record.consumedAt = at;
+      if (!record || record.consumedAt) return false;
+      record.consumedAt = at;
+      return true;
     },
     async revokeFamily(familyId, at) {
       for (const record of records.values()) {
@@ -102,6 +105,10 @@ function createMemoryRefreshTokenStore() {
  * @param {object} options
  * @param {object} options.store  save/findByHash/markConsumed/revokeFamily/
  *   revokeAllForUser/deleteExpired. The memory one above, or your database.
+ *   markConsumed(id, at) doit consommer d'un seul geste et rendre false si le
+ *   jeton l'était déjà (en SQL : UPDATE … SET consumedAt = ? WHERE id = ? AND
+ *   consumedAt IS NULL, puis « une ligne changée ? »). Un magasin qui ne rend
+ *   rien reste accepté : la course est alors fermée dans ce processus seulement.
  * @param {number} [options.ttlMs]  Lifetime of each token. Default 30 days.
  * @param {Function} [options.now]  Clock, for tests.
  * @param {Function} [options.randomToken]  Token factory, for tests.
@@ -154,6 +161,15 @@ function createRefreshTokenService(options = {}) {
     return mint({ userId });
   }
 
+  /*
+   * Le même jeton présenté deux fois EN MÊME TEMPS (le voleur et le client légitime) : les deux requêtes lisaient la
+   * ligne avant que l'une ne la marque consommée, et chacune recevait un jeton neuf, sans que le rejeu soit jamais vu.
+   * Deux verrous : dans ce processus, les rotations d'un même jeton passent l'une après l'autre (la seconde voit le
+   * jeton consommé : c'est un rejeu) ; entre processus, markConsumed compare et écrit d'un seul geste, et un « false »
+   * vaut rejeu.
+   */
+  const rotationsEnCours = new Map();
+
   /**
    * Exchange a token for the next one.
    * @throws {RefreshTokenError} invalid, expired, or replayed.
@@ -162,8 +178,23 @@ function createRefreshTokenService(options = {}) {
     if (typeof token !== 'string' || !token) {
       throw new RefreshTokenError('Unknown refresh token.', 'REFRESH_TOKEN_INVALID');
     }
+    const hash = fingerprint(token);
+    const precedente = rotationsEnCours.get(hash) || Promise.resolve();
+    let liberer;
+    const celleCi = new Promise((resolve) => { liberer = resolve; });
+    const file = precedente.then(() => celleCi);
+    rotationsEnCours.set(hash, file);
+    await precedente;
+    try {
+      return await rotateOnce(hash);
+    } finally {
+      liberer();
+      if (rotationsEnCours.get(hash) === file) rotationsEnCours.delete(hash);
+    }
+  }
 
-    const record = await store.findByHash(fingerprint(token));
+  async function rotateOnce(hash) {
+    const record = await store.findByHash(hash);
     if (!record) throw new RefreshTokenError('Unknown refresh token.', 'REFRESH_TOKEN_INVALID');
 
     if (record.revokedAt) {
@@ -184,7 +215,14 @@ function createRefreshTokenService(options = {}) {
       throw new RefreshTokenError('This session has expired.', 'REFRESH_TOKEN_EXPIRED');
     }
 
-    await store.markConsumed(record.id, now());
+    if ((await store.markConsumed(record.id, now())) === false) {
+      /* Un autre processus l'a consommé entre la lecture et l'écriture : c'est un rejeu, traité comme tel. */
+      await store.revokeFamily(record.familyId, now());
+      throw new RefreshTokenError(
+        'Refresh token replayed — every session from this sign-in has been revoked.',
+        'REFRESH_TOKEN_REUSED'
+      );
+    }
     return mint({ userId: record.userId, familyId: record.familyId });
   }
 

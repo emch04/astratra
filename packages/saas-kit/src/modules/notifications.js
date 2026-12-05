@@ -28,6 +28,14 @@ function createNotificationsRoutes({ notify, authorizeAdmin, devicesStore }) {
    */
   if (devicesStore) {
     router.post('/devices', validateMiddleware(deviceValidation), asyncHandler(async (req, res) => {
+      /* La fiche d'un autre compte ne change de main que sur preuve de possession de l'appareil : le jeton de
+         notification qu'elle porte, que seul ce téléphone connaît (le même appareil où une autre personne se
+         connecte). Sans cela, l'identifiant d'installation d'une victime, qui se devine, suffisait à rattacher son
+         téléphone à l'attaquant. Même réponse que la suppression d'un appareil qui n'est pas à soi. */
+      const existing = await devicesStore.find(String(req.body.installationId));
+      if (existing && existing.userId !== String(req.user.id) && existing.pushToken !== String(req.body.pushToken)) {
+        throw new AppError('Device not found.', 404);
+      }
       /* Keyed on the installation id, so a re-registration UPDATES the row.
          Keyed on the push token — which rotates — one phone would pile up
          dead rows, and every send would get slower and noisier. */

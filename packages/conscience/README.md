@@ -188,6 +188,13 @@ await policy.recordSpend({ id: 'call-42', amount: 120 }); // whole units (cents)
 - **Your words**: `labels: { levels, decisions, codes }` renames what you get
   back (`{ decisions: { pending: 'en_attente' } }`); tools then declare their
   level in your word.
+- **Calls asked together and the budget.** The budget is read before a call and
+  the real spend is recorded after it. To keep ten calls asked in the same turn
+  from all reading the same spend, the estimated cost of a call being judged or
+  run (`estimatedCost`) is held against its budget scope until its verdict is
+  returned (`decide`) or it has run (`execute`). Record the spend inside the
+  function given to `execute`, or right after it. A tool without
+  `estimatedCost` holds nothing.
 - **Calendar budget** (`createCalendarBudget`, also usable alone): consumption
   counted per `'month'` or `'day'` (or your own function) of a time zone
   (`calendarPeriodKey`), cap and amounts are whole units, never floats (use a

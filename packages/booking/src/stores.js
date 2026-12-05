@@ -292,6 +292,8 @@ function createMongoBookingStore({ db, prefix = 'booking_', leaseMs = 10000, wai
       return docs.map(versRdv);
     },
     async getBooking(id) {
+      /* Un texte seulement : un objet serait une condition MongoDB, pas un identifiant. */
+      if (typeof id !== 'string') return null;
       return versRdv(await rdv().findOne({ _id: id }));
     }
   };

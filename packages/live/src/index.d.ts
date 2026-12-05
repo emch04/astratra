@@ -259,6 +259,11 @@ export declare function createCallTools(options: {
   send?(message: CallMessage): void;
   onResult?(name: string, result: unknown): void;
   catalog?: Record<string, string>;
+  /**
+   * Once an `external` tool has read outside content, the model can no longer confirm an action from a spoken yes
+   * (`confirm_action` answers SCREEN_CONFIRMATION_REQUIRED): the screen confirms. `true` keeps spoken confirmation.
+   */
+  spokenConfirmationAfterExternal?: boolean;
 }): {
   declarations: unknown[];
   call(request: {
@@ -555,6 +560,8 @@ export declare function createLiveSession(options: {
   directAudio?: MicrophoneFilters | MicrophoneGate | ((context: CallContext) => Awaitable<MicrophoneFilters | MicrophoneGate | null>) | null;
   /** Whether a client's `interrupt` goes to the provider when the sound goes to it as it is (default true). */
   directInterrupt?: boolean;
+  /** See createCallTools: keeps spoken confirmation after an external tool has read outside content. Default false. */
+  spokenConfirmationAfterExternal?: boolean;
 }): {
   start(): Promise<void>;
   receive(raw: unknown): Promise<void>;
@@ -576,6 +583,12 @@ export declare function attachLive(options: {
     close?(): void;
   };
   authenticate(request: unknown): Awaitable<CallContext | null>;
+  /**
+   * Origins a browser page may open a call from, besides the server's own. A request with another Origin is refused
+   * (4403) before authentication; a request without Origin (a native app, a server) is left to `authenticate`.
+   * `false` turns the check off.
+   */
+  allowedOrigins?: string[] | false;
   authorize?(request: unknown, context: CallContext): Awaitable<boolean | {
     allowed: boolean;
     reason?: string;

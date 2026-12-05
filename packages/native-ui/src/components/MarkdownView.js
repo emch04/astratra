@@ -89,16 +89,28 @@ function openLink(href) {
   Promise.resolve(RN.Linking.openURL(href)).catch(() => {});
 }
 
+/* Ce composant affiche des réponses d'assistant : un texte qu'un contenu piégé peut dicter. Un lien n'est touchable
+   que si son schéma est permis (le web et le courriel par défaut) ; « tel: », « sms: », un schéma d'application ou
+   « file: » restent du texte. Une adresse sans schéma (un chemin de l'application) est laissée à onLinkPress. */
+const DEFAULT_LINK_SCHEMES = Object.freeze(['http', 'https', 'mailto']);
+function linkAllowed(href, schemes) {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(String(href));
+  if (!scheme) return true;
+  const allowed = Array.isArray(schemes) ? schemes : DEFAULT_LINK_SCHEMES;
+  return allowed.some((name) => String(name).toLowerCase() === scheme[1].toLowerCase());
+}
+
 const DEFAULT_VEIL = 'rgba(255,255,255,0.92)';
 /* The default context lets `MarkdownTable` render on its own, outside a
    MarkdownView. */
-const Ctx = React.createContext({ styles: DEFAULT_STYLES, onLinkPress: openLink, tableVeilColor: DEFAULT_VEIL });
+const Ctx = React.createContext({ styles: DEFAULT_STYLES, onLinkPress: openLink, linkSchemes: DEFAULT_LINK_SCHEMES, tableVeilColor: DEFAULT_VEIL });
 
 function MarkdownView({
   content,
   plain = false,
   styles: overrides,
   onLinkPress = openLink,
+  linkSchemes = DEFAULT_LINK_SCHEMES,
   onCopyCode,
   copyLabel,
   copyIcon,
@@ -119,7 +131,7 @@ function MarkdownView({
   if (plain) return h(RN.Text, { testID, style: [styles.body, styles.plain] }, content);
   if (!blocks.length) return null;
 
-  const context = { styles, onLinkPress, onCopyCode, copyLabel, copyIcon, copiedIcon, fontScale, tableVeilColor };
+  const context = { styles, onLinkPress, linkSchemes, onCopyCode, copyLabel, copyIcon, copiedIcon, fontScale, tableVeilColor };
   return h(
     Ctx.Provider,
     { value: context },
@@ -166,7 +178,7 @@ function Block({ block }) {
 }
 
 function Inlines({ inlines }) {
-  const { styles, onLinkPress } = React.useContext(Ctx);
+  const { styles, onLinkPress, linkSchemes } = React.useContext(Ctx);
   return h(
     React.Fragment,
     null,
@@ -174,6 +186,7 @@ function Inlines({ inlines }) {
       if (inline.kind === 'bold') return h(RN.Text, { key: index, style: styles.bold }, inline.text);
       if (inline.kind === 'italic') return h(RN.Text, { key: index, style: styles.italic }, inline.text);
       if (inline.kind === 'code') return h(RN.Text, { key: index, style: styles.inlineCode }, inline.text);
+      if (inline.kind === 'link' && !linkAllowed(inline.href, linkSchemes)) return h(RN.Text, { key: index }, inline.text);
       if (inline.kind === 'link') {
         return h(
           RN.Text,

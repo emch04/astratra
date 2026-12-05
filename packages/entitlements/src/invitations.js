@@ -44,7 +44,7 @@ const hashToken = (token) => crypto.createHash('sha256').update(String(token)).d
  * @param {object} options
  * @param {object} options.store  adapter:
  *   create(data), findByTokenHash(hash), claim(id, from[], patch) — atomic,
- *   update(id, patch), retirePending(email), list(filter).
+ *   update(id, patch), retirePending(email, { tenant }), list(filter).
  * @param {string[]} options.roles  the roles this product may invite into.
  * @param {Function} options.createAccount  async (invitation, form) => account.
  *   Runs INSIDE acceptance: a failure marks the invitation failed, not used.
@@ -99,8 +99,11 @@ function createInvitations(options = {}) {
     /* Retire the previous links for this address BEFORE minting a new one:
        an old invitation resurfacing from an inbox months later must find a
        closed door. */
+    /* Dans le locataire de CETTE invitation seulement : inviter une adresse chez soi ne doit pas fermer le lien
+       qu'un autre locataire vient d'envoyer à la même personne. */
+    const scopedTenant = tenant === undefined ? null : tenant;
     if (normalizedEmail && typeof store.retirePending === 'function') {
-      await store.retirePending(normalizedEmail);
+      await store.retirePending(normalizedEmail, { tenant: scopedTenant });
     }
 
     const token = crypto.randomBytes(32).toString('base64url');
@@ -226,9 +229,12 @@ function createMemoryInvitationStore() {
       Object.assign(row, patch);
       return clone(row);
     },
-    async retirePending(email) {
+    async retirePending(email, scope) {
+      const everywhere = !scope || !('tenant' in scope);
+      const tenant = everywhere ? null : JSON.stringify(scope.tenant === undefined ? null : scope.tenant);
       for (const row of rows.values()) {
-        if (row.email === email && row.status === 'pending') row.status = 'expired';
+        if (row.email !== email || row.status !== 'pending') continue;
+        if (everywhere || JSON.stringify(row.tenant === undefined ? null : row.tenant) === tenant) row.status = 'expired';
       }
     },
     async list(filter = {}) {

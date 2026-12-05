@@ -290,7 +290,7 @@ test('agent: a function option, failures and invalid options', async () => {
   assert.throws(() => createAgent({ feedback: {}, turn() {} }), /feedback/);
   await assert.rejects(createAgent({ turn() {} }).create({ question: 'Q', userId: '' }), /userId/);
   const plain = await createAgent({ system: 'S', turn: ({ system }) => ({ text: system }) }).run({ question: 'Q' });
-  assert.equal(plain.text, 'S\nTask: Q\nCurrent plan: []');
+  assert.equal(plain.text, 'S\nTask: Q');
   // Resumed tasks keep the same digest: the model is not asked twice.
   let digests = 0;
   const resumable = createAgent({ feedback: () => `D${++digests}`, turn: () => ({ text: 'ok' }) });

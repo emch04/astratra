@@ -127,7 +127,7 @@ function protectedRulesTouched(policy, proposal) {
     let hit;
     if (scope.endsWith('*')) hit = [...scopes].some((value) => value.startsWith(scope.slice(0, -1)));
     else hit = scopes.has(scope) || words.has(normalWord(scope));
-    if (!hit && SCOPE_WORDS[scope]) hit = SCOPE_WORDS[scope].some((word) => words.has(word));
+    if (!hit && Object.hasOwn(SCOPE_WORDS, scope)) hit = SCOPE_WORDS[scope].some((word) => words.has(word));
     if (hit) touched.push(rule.id);
   }
   return touched;

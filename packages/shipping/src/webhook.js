@@ -30,7 +30,8 @@ const DEFAULT_PRUNE_EVERY_MS = 24 * 3600_000;
  * @param {object} [options.logger]
  * @param {number|false} [options.pruneOlderThanMs] when the event log has prune(): handled events older
  *   than this are deleted, at most once per `pruneEveryMs`, after a webhook is answered. Default 90 days;
- *   false disables it (prune it yourself).
+ *   false disables it (prune it yourself). An event dated before what the log remembers is acknowledged without
+ *   being handled: once forgotten, a replayed old event could not be told from a new one.
  * @param {number} [options.pruneEveryMs] default 24 h
  * @param {Function} [options.now] for tests
  */
@@ -46,6 +47,8 @@ function createCarrierWebhook(options = {}) {
   const pruneEveryMs = options.pruneEveryMs || DEFAULT_PRUNE_EVERY_MS;
   const now = options.now || Date.now;
   const logger = options.logger || {};
+  /* Ce que le journal retient : la durée de sa purge, quand c'est ce webhook qui la fait. */
+  const forgetsAfterMs = pruneOlderThanMs && eventLog && typeof eventLog.prune === 'function' ? pruneOlderThanMs : null;
   let lastPrune = null;
   let pruning = null;
 
@@ -88,6 +91,13 @@ function createCarrierWebhook(options = {}) {
     },
     events: {
       async parcel_status_changed(event, tools) {
+        /* Le journal oublie ce qui est plus vieux que sa purge, et la signature d'un événement n'a pas de date limite :
+           un événement daté d'avant ce que le journal retient ne peut plus être distingué d'un renvoi. Il est accusé
+           sans être traité (un vieux corps signé, capté une fois, se rejouerait sinon à volonté). */
+        if (forgetsAfterMs && Number.isFinite(event.parcel.timestamp) && now() - event.parcel.timestamp > forgetsAfterMs) {
+          if (logger.warn) logger.warn('[shipping] event older than the event log remembers: acknowledged, not handled');
+          return tools.duplicate('stale');
+        }
         if (typeof options.onEvent === 'function') await options.onEvent(event.parcel, tools);
         const act = byStage[event.parcel.stage];
         if (typeof act === 'function') {

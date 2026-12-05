@@ -464,6 +464,11 @@ Les deux vérifient le cookie déjà mis en file sur la même réponse avant d'e
 émettre un nouveau — les monter tous les deux sur la même requête ne pose
 jamais deux cookies différents.
 
+`rotateCsrfCookie(res, options)` tire un jeton neuf et le pose même si le
+navigateur en présente déjà un. À appeler quand une session s'ouvre (après
+une connexion réussie) : un jeton posé avant la connexion, par un sous-domaine
+voisin ou sur un poste partagé, ne doit pas devenir celui de la session.
+
 ## Révocation de session JWT
 
 ```js
@@ -473,7 +478,7 @@ const revocationStore = createMemoryRevocationStore(); // dev/single-instance ; 
 
 const authMiddleware = createAuthMiddleware({
   secret: process.env.JWT_SECRET,
-  revocationStore // dérive automatiquement verifySession si tu n'en fournis pas un explicite
+  revocationStore // toujours lu ; une verifySession donnée s'ajoute à lui, sans le remplacer (1.18.1)
 });
 
 // au logout, pour invalider CE token précis :

@@ -174,46 +174,91 @@ function parseInline(source) {
     plain = '';
   };
 
+  /*
+   * Where the next occurrence of `pattern` is, from `position` on. The answer is remembered: asked again from a
+   * position between the last question and its answer, it is the same. Without that, a paragraph made of delimiters
+   * that never close ("[[[[…", "**a **a …") was read again from every delimiter, and the time grew as the square
+   * of its length: on a phone, one long reply froze the screen.
+   */
+  const finder = (pattern) => {
+    let asked = -1;
+    let found = -2;
+    return (position) => {
+      if (asked !== -1 && position >= asked && (found === -1 || position <= found)) return found;
+      pattern.lastIndex = position;
+      const match = pattern.exec(text);
+      asked = position;
+      found = match ? match.index : -1;
+      return found;
+    };
+  };
+  const nextNewline = finder(/\n/g);
+  const nextBacktick = finder(/`/g);
+  const nextStar = finder(/\*/g);
+  const nextBracket = finder(/\]/g);
+  const nextUrlEnd = finder(/[)\s]/g);
+  const nextBoldEnd = { '**': finder(/\S\*\*/g), __: finder(/\S__/g) };
+  /* No line break between `from` (included) and `to` (excluded). */
+  const sameLine = (from, to) => { const line = nextNewline(from); return line === -1 || line >= to; };
+  const isSpace = (char) => /\s/.test(char);
+
   let index = 0;
   while (index < text.length) {
-    const rest = text.slice(index);
+    const char = text[index];
 
-    const code = /^`([^`\n]+)`/.exec(rest);
-    if (code) {
-      flush();
-      inlines.push({ kind: 'code', text: code[1] });
-      index += code[0].length;
-      continue;
+    /* `code`: up to the next backtick, on the same line, not empty. */
+    if (char === '`') {
+      const close = nextBacktick(index + 1);
+      if (close > index + 1 && sameLine(index + 1, close)) {
+        flush();
+        inlines.push({ kind: 'code', text: text.slice(index + 1, close) });
+        index = close + 1;
+        continue;
+      }
     }
 
-    const bold = /^(\*\*|__)(?=\S)([\s\S]*?\S)\1/.exec(rest);
-    if (bold) {
-      flush();
-      inlines.push({ kind: 'bold', text: bold[2] });
-      index += bold[0].length;
-      continue;
+    /* **bold** or __bold__: starts and ends on a character that is not a blank; the first such ending wins. */
+    const mark = text.startsWith('**', index) ? '**' : text.startsWith('__', index) ? '__' : null;
+    if (mark && index + 2 < text.length && !isSpace(text[index + 2])) {
+      const last = nextBoldEnd[mark](index + 2);
+      if (last !== -1) {
+        flush();
+        inlines.push({ kind: 'bold', text: text.slice(index + 2, last + 1) });
+        index = last + 3;
+        continue;
+      }
     }
 
     /* Italic is recognised by the star only: a lone underscore appears in
        identifiers (`final_grade`) far more often than as a style intent, and
        taking it for a delimiter ate the word. */
-    const italic = /^\*(?=[^\s*])([^*\n]*[^\s*])\*/.exec(rest);
-    if (italic) {
-      flush();
-      inlines.push({ kind: 'italic', text: italic[1] });
-      index += italic[0].length;
-      continue;
+    if (char === '*') {
+      const close = nextStar(index + 1);
+      if (close > index + 1 && !isSpace(text[index + 1]) && !isSpace(text[close - 1]) && sameLine(index + 1, close)) {
+        flush();
+        inlines.push({ kind: 'italic', text: text.slice(index + 1, close) });
+        index = close + 1;
+        continue;
+      }
     }
 
-    const link = /^\[([^\]\n]*)\]\(([^)\s]+)\)/.exec(rest);
-    if (link) {
-      flush();
-      inlines.push({ kind: 'link', text: link[1] || link[2], href: link[2] });
-      index += link[0].length;
-      continue;
+    /* [text](address): the text on one line, the address without blank, not empty. */
+    if (char === '[') {
+      const bracket = nextBracket(index + 1);
+      if (bracket !== -1 && text[bracket + 1] === '(' && sameLine(index + 1, bracket)) {
+        const end = nextUrlEnd(bracket + 2);
+        if (end > bracket + 2 && text[end] === ')') {
+          const label = text.slice(index + 1, bracket);
+          const href = text.slice(bracket + 2, end);
+          flush();
+          inlines.push({ kind: 'link', text: label || href, href });
+          index = end + 1;
+          continue;
+        }
+      }
     }
 
-    plain += text[index];
+    plain += char;
     index += 1;
   }
 

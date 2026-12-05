@@ -88,20 +88,45 @@ function createUnlockChallenge(options = {}) {
     return { ...(delivery || {}), expiresInMs: codeTtlMs };
   }
 
+  /*
+   * Les essais d'une même personne passent l'un après l'autre. Le compteur est lu puis réécrit : des essais envoyés
+   * ensemble lisaient tous « 0 essai » avant que le premier n'écrive « 1 », et étaient tous comparés au code ; la
+   * limite ne comptait plus. Entre plusieurs processus, c'est le magasin qui compte d'un seul geste (spendAttempt).
+   */
+  const queues = new Map();
+  function oneAtATime(subjectId, task) {
+    const key = String(subjectId);
+    const run = (queues.get(key) || Promise.resolve()).then(task, task);
+    const tail = run.then(() => {}, () => {});
+    queues.set(key, tail);
+    tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
+    return run;
+  }
+
   /** Check the code and open the editing window. */
-  async function verifyCode(subjectId, code) {
+  const verifyCode = (subjectId, code) => oneAtATime(subjectId, () => verifyOnce(subjectId, code));
+
+  async function verifyOnce(subjectId, code) {
     const record = await store.find(subjectId);
     const invalid = () => new AppError('That code is wrong or has expired. Ask for a new one.', 400);
 
     if (!record?.codeHash || asTime(record.codeExpiresAt) < now()) throw invalid();
 
-    if ((record.attempts || 0) >= maxAttempts) {
+    const tooMany = async () => {
       /* The code is dead: erase it so no later attempt can succeed. */
       await store.save(subjectId, { ...record, codeHash: null, codeExpiresAt: null });
-      throw new AppError('Too many attempts. Ask for a new code.', 429);
-    }
+      return new AppError('Too many attempts. Ask for a new code.', 429);
+    };
 
-    if (!sameHash(hash(code), record.codeHash)) {
+    if ((record.attempts || 0) >= maxAttempts) throw await tooMany();
+
+    if (typeof store.spendAttempt === 'function') {
+      /* L'essai est compté AVANT d'être comparé, d'un seul geste dans le magasin : plusieurs processus qui reçoivent
+         des essais en même temps n'en comparent pas, à eux tous, plus que la limite. */
+      const spent = await store.spendAttempt(subjectId);
+      if (!Number.isInteger(spent) || spent > maxAttempts) throw await tooMany();
+      if (!sameHash(hash(code), record.codeHash)) throw invalid();
+    } else if (!sameHash(hash(code), record.codeHash)) {
       await store.save(subjectId, { ...record, attempts: (record.attempts || 0) + 1 });
       throw invalid();
     }

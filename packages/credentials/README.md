@@ -232,6 +232,9 @@ Deux contrats, minuscules :
 ```
 store de clés       : findAll() -> rows, upsert(row)
 store de challenges : find(subjectId) -> record|null, save(subjectId, record)
+                      spendAttempt(subjectId) -> nombre|null (facultatif : compte un essai d'un seul
+                      geste et rend le nouveau compte ; il faut ce geste pour que la limite d'essais
+                      tienne quand plusieurs processus partagent le magasin)
 ```
 
 Une ligne vaut `{ key, value, secret, updatedAt, updatedBy }`. `value` est déjà

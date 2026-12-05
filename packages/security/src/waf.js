@@ -3,14 +3,51 @@ const { bodyLeftUnparsed } = require('./requestBody');
 
 const logger = createLogger('waf');
 
+/*
+ * Un motif « un début, n'importe quoi, une fin » essayé sur un texte fait de débuts sans fin relit toute la suite à
+ * chaque début : son temps croît comme le carré de la longueur, et un corps de moins de 100 Ko occupait le processus
+ * plusieurs secondes, avant toute authentification. Ces motifs gardent leur expression (source, usage ordinaire),
+ * mais leur test() rend la même réponse en un seul passage.
+ */
+class LinearPattern extends RegExp {
+  constructor(source, flags, matcher) {
+    super(source, flags);
+    this.matcher = matcher;
+  }
+
+  test(text) {
+    return typeof this.matcher === 'function' ? this.matcher(String(text)) : super.test(text);
+  }
+}
+
+/* Les lignes d'un texte : « . » ne franchit pas une fin de ligne, les motifs d'origine non plus. */
+const linesOf = (text) => text.split(/[\n\r\u2028\u2029]/);
+
+const SQL_VERB = /\b(?:union|select|insert|update|delete|drop|alter|create)\b/i;
+const SQL_TARGET = /\b(?:from|into|table|database)\b/gi;
+/* Un verbe SQL puis, plus loin sur la même ligne, une cible : le premier verbe laisse la plus longue suite. */
+const sqlStatement = (text) => linesOf(text).some((line) => {
+  const verb = SQL_VERB.exec(line);
+  if (!verb) return false;
+  SQL_TARGET.lastIndex = verb.index + verb[0].length;
+  return SQL_TARGET.test(line);
+});
+
+/* « ${ » puis « } », ou « $( » puis « ) », sur la même ligne. */
+const closedAfter = (line, open, close) => {
+  const at = line.indexOf(open);
+  return at !== -1 && line.indexOf(close, at + open.length) !== -1;
+};
+const templateExpression = (text) => linesOf(text).some((line) => closedAfter(line, '${', '}') || closedAfter(line, '$(', ')'));
+
 const WAF_PATTERNS = [
-  /(\b(union|select|insert|update|delete|drop|alter|create)\b.*\b(from|into|table|database)\b)/gi,
+  new LinearPattern('(\\b(union|select|insert|update|delete|drop|alter|create)\\b.*\\b(from|into|table|database)\\b)', 'gi', sqlStatement),
   /(\b(or|and)\b\s+\d+\s*=\s*\d+)/gi,
   /(--|#|\/\*|\*\/|;--)/g,
   /(\.\.\/(\.\.\/){2,})/g,
   /(\/etc\/passwd|\/proc\/self|\/dev\/null)/gi,
   /(<script[\s>]|javascript:|on(error|load|click|mouseover)\s*=)/gi,
-  /(\$\{.*\}|\$\(.*\))/g,
+  new LinearPattern('(\\$\\{.*\\}|\\$\\(.*\\))', 'g', templateExpression),
   /(\bexec\b|\beval\b|\bFunction\b)\s*\(/gi
 ];
 

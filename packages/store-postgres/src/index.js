@@ -53,6 +53,9 @@ function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
+/* Combien de fois une mise à jour relit le compte quand une autre écriture est passée entre sa lecture et son écriture. */
+const UPDATE_ATTEMPTS = 20;
+
 function createPostgresUsersStore(options = {}) {
   const table = options.usersTable || DEFAULT_USERS_TABLE;
   assertValidIdentifier(table, 'usersTable');
@@ -158,18 +161,25 @@ function createPostgresUsersStore(options = {}) {
       }
 
       try {
-        const existing = await pool.query(`SELECT id, data FROM ${table} WHERE id = $1 LIMIT 1`, [id]);
-        if (existing.rows.length === 0) return null;
+        /* La ligne est relue, fusionnée, puis réécrite SEULEMENT si elle n'a pas changé entre-temps (comparaison de
+           son contenu dans le même UPDATE). Sans cette condition, deux écritures simultanées du même compte lisaient
+           toutes deux l'ancien compte et la seconde effaçait la première : un rôle retiré revenait. Si la ligne a
+           changé, on relit et on recommence. */
+        for (let attempt = 0; attempt < UPDATE_ATTEMPTS; attempt += 1) {
+          const existing = await pool.query(`SELECT id, data FROM ${table} WHERE id = $1 LIMIT 1`, [id]);
+          if (existing.rows.length === 0) return null;
 
-        const mergedData = { ...existing.rows[0].data, ...safePatch };
-        const email = mergedData.email ?? null;
-        const role = mergedData.role ?? null;
+          const mergedData = { ...existing.rows[0].data, ...safePatch };
+          const email = mergedData.email ?? null;
+          const role = mergedData.role ?? null;
 
-        const result = await pool.query(
-          `UPDATE ${table} SET email = $1, role = $2, data = $3 WHERE id = $4 RETURNING id, data`,
-          [email, role, JSON.stringify(mergedData), id]
-        );
-        return mergeUserRow(result.rows[0]);
+          const result = await pool.query(
+            `UPDATE ${table} SET email = $1, role = $2, data = $3 WHERE id = $4 AND data = $5::jsonb RETURNING id, data`,
+            [email, role, JSON.stringify(mergedData), id, JSON.stringify(existing.rows[0].data)]
+          );
+          if (result.rows.length > 0) return mergeUserRow(result.rows[0]);
+        }
+        throw new Error('@astratra/store-postgres: the account kept changing while it was being updated.');
       } catch (error) {
         if (isInvalidTextRepresentation(error)) return null;
         throw error;

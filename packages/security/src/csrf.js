@@ -160,8 +160,31 @@ const createCsrfCookiePrimer = (options = {}) => {
   };
 };
 
+/**
+ * Tire un jeton CSRF neuf et le pose, qu'il y en ait déjà un ou non. À appeler quand une session s'ouvre : un jeton
+ * posé dans le navigateur avant la connexion (par un sous-domaine voisin, sur un poste partagé) ne doit pas devenir
+ * celui de la session. Un cookie du même nom déjà en attente dans cette réponse est remplacé. Rend le jeton.
+ */
+const rotateCsrfCookie = (res, options = {}) => {
+  const cookieName = options.name || DEFAULT_CSRF_COOKIE_NAME;
+  const current = typeof res.getHeader === 'function' ? res.getHeader('Set-Cookie') : undefined;
+  if (current) {
+    const kept = (Array.isArray(current) ? current : [current]).filter((cookie) => {
+      const [pair] = String(cookie).split(';');
+      const index = pair.indexOf('=');
+      return index === -1 || pair.slice(0, index).trim() !== cookieName;
+    });
+    if (kept.length > 0) res.setHeader('Set-Cookie', kept);
+    else if (typeof res.removeHeader === 'function') res.removeHeader('Set-Cookie');
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  setCsrfCookie(res, token, { ...options, name: cookieName });
+  return token;
+};
+
 module.exports = {
   DEFAULT_CSRF_COOKIE_NAME,
+  rotateCsrfCookie,
   createCsrfMiddleware,
   createCsrfCookiePrimer
 };

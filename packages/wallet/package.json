@@ -1,6 +1,6 @@
 {
   "name": "@astratra/wallet",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Apple Wallet and Google Wallet loyalty cards, event tickets and boarding passes: signed passes, live updates, add-to-wallet links.",
   "engines": {
     "node": ">=22"
