@@ -4,6 +4,27 @@ const DEFAULT_CSRF_COOKIE_NAME = 'astratra_csrf';
 const DEFAULT_CSRF_HEADER_NAME = 'x-csrf-token';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+/*
+ * Les jetons sont tirés d'une réserve de 4 Ko d'octets du générateur sûr (comme le fait randomUUID de Node), au
+ * lieu d'un appel à randomBytes par jeton : un seul tirage sert 128 jetons. Chaque octet sert une seule fois et
+ * il est effacé aussitôt lu. La réserve se remplit au premier jeton : chaque processus a la sienne.
+ */
+const TOKEN_BYTES = 32;
+const POOL_BYTES = 4096;
+let pool = null;
+let poolOffset = POOL_BYTES;
+
+const randomToken = () => {
+  if (poolOffset + TOKEN_BYTES > POOL_BYTES) {
+    pool = crypto.randomFillSync(pool || Buffer.alloc(POOL_BYTES));
+    poolOffset = 0;
+  }
+  const token = pool.toString('hex', poolOffset, poolOffset + TOKEN_BYTES);
+  pool.fill(0, poolOffset, poolOffset + TOKEN_BYTES);
+  poolOffset += TOKEN_BYTES;
+  return token;
+};
+
 const sameSiteValue = (sameSite) => {
   const value = sameSite || 'lax';
   const normalized = String(value).toLowerCase();
@@ -111,7 +132,7 @@ const createCsrfMiddleware = (options = {}) => {
 
     let token = cookieValue(req, cookieName) || queuedCookieValue(res, cookieName);
     if (!token) {
-      token = crypto.randomBytes(32).toString('hex');
+      token = randomToken();
       setCsrfCookie(res, token, { ...options, name: cookieName });
     }
 
@@ -153,7 +174,7 @@ const createCsrfCookiePrimer = (options = {}) => {
       return next();
     }
     if (!cookieValue(req, cookieName) && !queuedCookieValue(res, cookieName)) {
-      const token = crypto.randomBytes(32).toString('hex');
+      const token = randomToken();
       setCsrfCookie(res, token, { ...options, name: cookieName });
     }
     return next();
@@ -177,7 +198,7 @@ const rotateCsrfCookie = (res, options = {}) => {
     if (kept.length > 0) res.setHeader('Set-Cookie', kept);
     else if (typeof res.removeHeader === 'function') res.removeHeader('Set-Cookie');
   }
-  const token = crypto.randomBytes(32).toString('hex');
+  const token = randomToken();
   setCsrfCookie(res, token, { ...options, name: cookieName });
   return token;
 };

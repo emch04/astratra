@@ -3,6 +3,17 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-05 — `@astratra/security` 1.18.2 (à publier) : les jetons CSRF tirés par lots
+
+### Versions
+`@astratra/security` 1.18.2 (aucun changement d'interface).
+
+### Performance
+- Le jeton CSRF (amorce des cookies, garde, renouvellement à la connexion) était tiré par un appel à `crypto.randomBytes(32)` pour chaque visiteur sans cookie. Il vient maintenant d'une réserve de 4 Ko remplie par `crypto.randomFillSync`, comme `randomUUID` de Node : un tirage du générateur sûr sert 128 jetons. Chaque octet sert une seule fois et il est effacé aussitôt lu ; chaque processus a sa réserve, remplie au premier jeton. Les jetons restent de 64 caractères hexadécimaux. Mesuré sur un serveur produit par Humalis, avec un client qui ne garde pas les cookies : environ 4 % du temps de chaque requête.
+
+### Essais
+`packages/security/__tests__/csrf.test.js` : 1 000 jetons tous différents et bien formés sur plusieurs réserves ; un tirage pour 128 jetons, aucun appel à `randomBytes` (essai en échec avant la correction) ; le jeton de la garde et celui du renouvellement viennent aussi de la réserve.
+
 ## 2026-12-05 — `@astratra/core` 1.3.2 (à publier) : des règles d'express-validator laissaient passer toutes les requêtes
 
 ### Versions

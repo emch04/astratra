@@ -164,3 +164,45 @@ describe('createCsrfCookiePrimer', () => {
     expect(res.setHeader).not.toHaveBeenCalled();
   });
 });
+
+describe('jetons CSRF tirés par lots', () => {
+  const crypto = require('crypto');
+  const tokenOf = (res) => /astratra_csrf=([^;]+)/.exec(String(res.headers['set-cookie']))[1];
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test('des jetons de 64 caractères hexadécimaux, tous différents, sur plusieurs lots', () => {
+    const primer = createCsrfCookiePrimer();
+    const vus = new Set();
+    for (let i = 0; i < 1000; i++) {
+      const res = createRes();
+      primer({ method: 'GET', cookies: {}, headers: {} }, res, jest.fn());
+      const token = tokenOf(res);
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
+      vus.add(token);
+    }
+    expect(vus.size).toBe(1000);
+  });
+
+  test('un tirage du générateur sûr sert 128 jetons, au lieu d’un tirage par jeton', () => {
+    const unParUn = jest.spyOn(crypto, 'randomBytes');
+    const parLots = jest.spyOn(crypto, 'randomFillSync');
+    const primer = createCsrfCookiePrimer();
+    for (let i = 0; i < 256; i++) primer({ method: 'GET', cookies: {}, headers: {} }, createRes(), jest.fn());
+    expect(unParUn).not.toHaveBeenCalled();
+    expect(parLots.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
+  test('le jeton remis à la connexion et celui de la garde viennent aussi des lots', () => {
+    const unParUn = jest.spyOn(crypto, 'randomBytes');
+    const { rotateCsrfCookie } = require('../src/csrf');
+    const res = createRes();
+    const token = rotateCsrfCookie(res);
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    const garde = createRes();
+    createCsrfMiddleware()({ method: 'GET', cookies: {}, headers: {} }, garde, jest.fn());
+    expect(tokenOf(garde)).toMatch(/^[0-9a-f]{64}$/);
+    expect(tokenOf(garde)).not.toBe(token);
+    expect(unParUn).not.toHaveBeenCalled();
+  });
+});
