@@ -200,7 +200,7 @@ export interface AgentLoopOptions {
   riskAnalyzers?: Array<(toolCall: ToolCall, ctx: Record<string, unknown>, tool: RegisteredTool) => Awaitable<ToolRisk>>;
   /** Adaptateur de createPendingActions ; les actions créées attendent leur approbation. */
   pendingActions?: Pick<PendingActions, 'propose'>;
-  onEvent?: (event: { type: 'tool_loop_warning' | 'tool_loop_stopped'; name: string; repetitions: number; message?: string; reason?: string }) => void;
+  onEvent?: (event: { type: 'tool_loop_warning' | 'tool_loop_stopped'; name: string; repetitions: number; message?: string; reason?: string } | { type: 'tool_confirmation_forced'; name: string; reason: 'external_content' }) => void;
   now?: () => number;
 }
 

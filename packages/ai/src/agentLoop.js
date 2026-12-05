@@ -36,6 +36,12 @@ async function runAgentLoop({
 
   const messages = Array.isArray(history) ? [...history] : [];
   const loopCounts = new Map();
+  /* Vrai dès qu'un outil `external: true` a été appelé dans cette boucle, ou que l'historique rendu par l'application
+     porte déjà le résultat d'un tel outil (voir la confirmation plus bas). */
+  let exposed = messages.some((message) => {
+    const name = message && message.role === 'tool' && typeof message.content === 'string' ? /^<tool_result name="([^"]+)">/.exec(message.content) : null;
+    return Boolean(name) && registry.getToolByName(name[1])?.external === true;
+  });
   const spillStore = spill.store || createMemorySpillStore();
   const spillThreshold = Number.isFinite(spill.threshold) && spill.threshold >= 0 ? spill.threshold : DEFAULT_SPILL_THRESHOLD;
   const thresholds = { ...DEFAULT_LOOP_THRESHOLDS, ...loopGuard };
@@ -152,6 +158,13 @@ async function runAgentLoop({
         if (analyzed !== undefined && riskValue(analyzed) > riskValue(risk)) risk = String(analyzed).toUpperCase();
       }
       requiresConfirmation = shouldConfirm(confirmationPolicy, risk);
+      /* Après la lecture d'un contenu venu de l'extérieur (un outil `external: true`), le modèle a sous les yeux un
+         texte que n'importe qui a pu écrire : tout outil qui n'est pas une lecture attend une personne, quel que soit
+         son risque déclaré. Seul le réglage 'never' — un refus explicite de toute confirmation — garde son sens. */
+      if (!requiresConfirmation && exposed && confirmationPolicy !== 'never' && String(tool.type).toLowerCase() !== 'read') {
+        requiresConfirmation = true;
+        if (typeof onEvent === 'function') onEvent({ type: 'tool_confirmation_forced', name: tool.name, reason: 'external_content' });
+      }
     }
     if (requiresConfirmation) {
       let approved;
@@ -176,6 +189,7 @@ async function runAgentLoop({
        read them in clear, and they must not leave in clear. */
     const params = masker && tool.external === true ? masker.maskDeep(toolCall.params) : toolCall.params;
     let result;
+    if (tool.external === true) exposed = true;
     try {
       result = await runTool(tool, params, ctx, toolTimeoutMs);
     } catch (error) {

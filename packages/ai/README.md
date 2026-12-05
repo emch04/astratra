@@ -450,6 +450,14 @@ plus élevé entre l'outil et les analyseurs l'emporte. Les appels à confirmer
 sont enregistrés par `pendingActions.propose()` et attendent l'approbation
 via le cycle de vie déjà fourni par `createPendingActions`.
 
+Après l'appel d'un outil `external: true` (une recherche web, une page, un
+serveur d'outils tiers), le modèle a sous les yeux un texte que n'importe qui
+a pu écrire : sous une `confirmationPolicy` à seuil, tout outil dont le `type`
+n'est pas `read` demande alors une confirmation, quel que soit son risque
+déclaré (`onEvent` reçoit `tool_confirmation_forced`). Cela vaut aussi quand
+l'historique rendu par l'application porte déjà le résultat d'un tel outil.
+Seul `'never'`, refus explicite de toute confirmation, garde son sens.
+
 **Vision :** les adaptateurs HTTP et `runToolLoop` acceptent les images.
 `createConfiguredRouter` les filtre selon les capacités déclarées. La boucle
 textuelle historique `runAgentLoop` garde son protocole de texte.
