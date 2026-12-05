@@ -374,7 +374,7 @@ export const query: ValidationChainFactory;
 export const header: ValidationChainFactory;
 export const cookie: ValidationChainFactory;
 export const check: ValidationChainFactory;
-/** Les erreurs des chaînes de core. Lève une erreur si des chaînes d'express-validator ont tourné sur la requête. */
+/** Les erreurs des chaînes de core. Comme matchedData, lève une erreur si des chaînes d'express-validator ont tourné sur la requête. */
 export const validationResult: ((req: any) => ValidationResult) & { withDefaults<T>(options?: { formatter?: (error: FieldValidationError) => T }): (req: any) => ValidationResult };
 export function matchedData(req: any, options?: { onlyValidData?: boolean; includeOptionals?: boolean; locations?: ValidationLocation[] }): Record<string, any>;
 export class Result implements ValidationResult {

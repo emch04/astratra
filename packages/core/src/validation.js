@@ -497,11 +497,11 @@ const check = forLocations(['body', 'cookies', 'headers', 'params', 'query']);
 /* Là où express-validator range les contextes des chaînes lancées sur une requête (body…, checkSchema, oneOf). */
 const FOREIGN_CONTEXTS = 'express-validator#contexts';
 
-/* Leurs erreurs ne sont pas lues ici : répondre « aucune erreur » laisserait passer ce qu'elles ont refusé. */
-function assertNoForeignChains(req) {
+/* Ni leurs erreurs ni leurs données ne sont lues ici : répondre « aucune erreur » laisserait passer ce qu'elles ont refusé. */
+function assertNoForeignChains(req, reader) {
   if (req[FOREIGN_CONTEXTS]?.length) {
-    throw new Error('validationResult from @astratra/core: express-validator chains ran on this request and their errors are not read here, '
-      + 'so an invalid request would pass. Import body, param, query, header, cookie, check, validationResult and matchedData '
+    throw new Error(`${reader} from @astratra/core: express-validator chains ran on this request and neither their errors nor their data `
+      + 'are read here, so an invalid request would pass. Import body, param, query, header, cookie, check, validationResult and matchedData '
       + 'from @astratra/core instead, in every file.');
   }
 }
@@ -509,15 +509,16 @@ function assertNoForeignChains(req) {
 function withDefaults(options = {}) {
   const formatter = options.formatter || ((error) => error);
   return (req) => {
-    assertNoForeignChains(req);
+    assertNoForeignChains(req, 'validationResult');
     return new Result(formatter, (req[CONTEXTS] || []).flatMap((context) => context.errors));
   };
 }
 /** Les erreurs de toutes les chaînes de core déjà lancées sur cette requête ; lève si des chaînes d'express-validator y ont tourné. */
 const validationResult = Object.assign(withDefaults(), { withDefaults });
 
-/** Les données validées (ou nettoyées) de la requête, en un objet. */
+/** Les données validées (ou nettoyées) de la requête, en un objet ; lève, comme validationResult, après des chaînes d'express-validator. */
 function matchedData(req, options = {}) {
+  assertNoForeignChains(req, 'matchedData');
   const removeOptionals = options.includeOptionals !== true;
   const onlyValid = options.onlyValidData !== false;
   const locations = options.locations || [];

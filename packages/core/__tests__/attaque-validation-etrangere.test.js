@@ -12,14 +12,15 @@
  * avec express-validator 7.3.2 : les trois laissaient passer la requête.
  *
  * Même trou sans validateMiddleware : une chaîne d'express-validator posée directement en middleware, puis lue par le
- * validationResult de core, qui rendait un résultat vide.
+ * validationResult de core, qui rendait un résultat vide. matchedData de core, de même, rendait un objet sans leurs
+ * champs.
  *
  * L'essai monte une application Express 5 et envoie de vraies requêtes HTTP.
  *
  * Rejouer : pnpm --filter @astratra/core exec jest __tests__/attaque-validation-etrangere.test.js
  */
 const express = require('express');
-const { body, check, validationResult, validateMiddleware, errorMiddleware } = require('../src');
+const { body, check, validationResult, matchedData, validateMiddleware, errorMiddleware } = require('../src');
 
 /** Une règle à la manière d'express-validator : elle refuse tout, mais range ses erreurs à sa propre place. */
 function regleEtrangere() {
@@ -104,12 +105,26 @@ const lire = (resultat) => (req, res, next) => {
   return next();
 };
 
+const aLaMain = async (req, _res, next) => {
+  await regleEtrangere().run(req);
+  next();
+};
+
+const retenir = (req, _res, next) => {
+  matchedData(req);
+  next();
+};
+
 const LECTURES = [
   ['chaîne étrangère en middleware, lue par validationResult', () => [regleEtrangere(), lire(validationResult)]],
   ['la même, lue par validationResult.withDefaults', () => [regleEtrangere(), lire(validationResult.withDefaults({ formatter: (e) => e.msg }))]],
   ['à côté d’une chaîne de core valide', () => [body('email').exists(), regleEtrangere(), lire(validationResult)]],
   ['avant un validateMiddleware de chaînes de core', () => [regleEtrangere(), validateMiddleware([body('email').exists()])]],
   ['avant un validateMiddleware sans règle', () => [regleEtrangere(), validateMiddleware()]],
+  ['lancée à la main (run), lue par validationResult', () => [aLaMain, lire(validationResult)]],
+  ['chaîne étrangère en middleware, lue par matchedData', () => [regleEtrangere(), retenir]],
+  ['lancée à la main (run), lue par matchedData', () => [aLaMain, retenir]],
+  ['à côté d’une chaîne de core, lue par matchedData', () => [body('email').exists(), regleEtrangere(), retenir]],
 ];
 
 describe('chaînes d’express-validator lancées sur la requête, lues par core', () => {
@@ -135,13 +150,21 @@ describe('chaînes d’express-validator lancées sur la requête, lues par core
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/express-validator/) }));
   });
 
-  test('sans chaîne étrangère lancée, validationResult lit comme avant', async () => {
-    const app = await monter((a, gestionnaire) => a.post('/login', body('email').isEmail(), lire(validationResult), gestionnaire));
+  test('sans chaîne étrangère lancée, validationResult et matchedData lisent comme avant', async () => {
+    const retenues = [];
+    const noter = (req, _res, next) => {
+      retenues.push(matchedData(req));
+      next();
+    };
+    const app = await monter((a, gestionnaire) => a.post('/login', body('email').trim().isEmail(), lire(validationResult), noter, gestionnaire));
     expect((await app.envoyer({ email: 'non' })).status).toBe(400);
-    expect((await app.envoyer({ email: 'a@b.fr' })).status).toBe(200);
+    expect((await app.envoyer({ email: ' a@b.fr ', autre: 'ignoré' })).status).toBe(200);
     await app.fermer();
-    expect(validationResult({}).isEmpty()).toBe(true);
-    expect(validationResult({ 'express-validator#contexts': [] }).isEmpty()).toBe(true);
+    expect(retenues).toEqual([{ email: 'a@b.fr' }]);
+    for (const req of [{}, { 'express-validator#contexts': [] }]) {
+      expect(validationResult(req).isEmpty()).toBe(true);
+      expect(matchedData(req)).toEqual({});
+    }
   });
 });
 

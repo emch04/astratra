@@ -252,11 +252,11 @@ requête passait, sans erreur ni avertissement**. Une application dans ce cas a 
    ```
 
 2. Ne rien mélanger, même hors de `validateMiddleware`. Quand des chaînes d'express-validator ont tourné sur la
-   requête (posées en middleware, `checkSchema`, `oneOf`), le `validationResult` de core et `validateMiddleware`
-   lèvent une erreur (500), y compris si l'application lit aussi ces chaînes avec le `validationResult`
-   d'express-validator. Le sens inverse n'est signalé par rien : le `validationResult` d'express-validator ne voit
-   pas les erreurs des chaînes de core et rend un résultat vide. Chercher `express-validator` dans tout le projet,
-   puis le retirer de `package.json`.
+   requête (posées en middleware, lancées par `run`, `checkSchema`, `oneOf`), le `validationResult` de core,
+   `matchedData` et `validateMiddleware` lèvent une erreur (500), y compris si l'application lit aussi ces chaînes
+   avec le `validationResult` d'express-validator. Le sens inverse n'est signalé par rien : le `validationResult`
+   d'express-validator ne voit pas les erreurs des chaînes de core et rend un résultat vide. Chercher
+   `express-validator` dans tout le projet, puis le retirer de `package.json`.
 3. Récrire ce qui n'a pas d'équivalent (`checkSchema`, `oneOf`, `checkExact`, `isURL`, `isISO8601`…) avec des
    chaînes et `custom()`.
 4. Envoyer à chaque route une requête invalide et vérifier qu'elle répond `400`.
