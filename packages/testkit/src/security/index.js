@@ -24,4 +24,5 @@ module.exports = {
   ...require('./mutation'),
   ...require('./supplyChain'),
   ...require('./describe'),
+  ...require('./load'),
 };
