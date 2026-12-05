@@ -104,6 +104,21 @@ test('une candidate qui écrit puis échoue (erreur, sortie impossible à garder
   }
 });
 
+test('une candidate qui écrit puis ne finit jamais (boucle sans fin, promesse jamais tenue) laisse ce qu’elle a tenté', async () => {
+  const c = ctx();
+  const sansFin = [
+    (input, tools) => { tools.write({ cible: 'un' }); for (;;) { /* jamais fini */ } },
+    async (input, tools) => { await tools.write({ cible: 'un' }); for (;;) { /* jamais fini */ } },
+    async (input, tools) => { await tools.write({ cible: 'un' }); return new Promise(() => {}); }
+  ];
+  for (const agent of sansFin) {
+    const result = await executer(c, agent);
+    assert.equal(result.status, 'unknown');
+    assert.equal(result.intentions, 1, 'une écriture tentée avant la boucle n’est pas comptée');
+    assert.deepEqual(result.journal.map((entree) => entree.input), [{ cible: 'un' }]);
+  }
+});
+
 test('une classe dont le bloc statique remplace JSON.stringify à sa définition ne tient pas le bilan', async () => {
   const c = ctx();
   /* La source est donnée en texte : définie ici, la classe piégerait le processus de l'essai lui-même. */

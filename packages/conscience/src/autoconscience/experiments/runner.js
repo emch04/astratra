@@ -54,25 +54,52 @@ const finish = (output, failed) => {
   if (json.length > 1000000) json = record(undefined, true, '');
   serialized = json; completed = true;
 };
-try {
-  promiseThen(promiseResolve(candidate(input, tools)), output => {
-    let text;
-    try { text = stringify(output); } catch (_error) { return finish(undefined, true); }
-    finish(text, false);
-  }, () => finish(undefined, true));
-} catch (_error) { finish(undefined, true); }
-return objectFreeze({ result: () => completed ? serialized : null });
+// The candidate is started by a second script: when it never returns (an endless loop, stopped at the timeout) or
+// never settles, the record of what it attempted until then can still be read.
+let started = false;
+const start = () => {
+  if (started) return;
+  started = true;
+  try {
+    promiseThen(promiseResolve(candidate(input, tools)), output => {
+      let text;
+      try { text = stringify(output); } catch (_error) { return finish(undefined, true); }
+      finish(text, false);
+    }, () => finish(undefined, true));
+  } catch (_error) { finish(undefined, true); }
+};
+const partial = () => {
+  const json = record(undefined, true, journalJson);
+  return json.length > 1000000 ? record(undefined, true, '') : json;
+};
+return objectFreeze({ start, result: () => completed ? serialized : null, partial });
 })();
 `;
+/* What the candidate attempted, when it did not finish: read from the realm, never trusted beyond numbers and JSON. */
+function unfinished(reason) {
+  try {
+    const parsed = JSON.parse(vm.runInContext('evaluation.partial()', context, { timeout: workerData.timeout }));
+    return { status: 'unknown', reason, intentions: parsed.intentions, journal: parsed.journal };
+  } catch (_error) {
+    return { status: 'unknown', reason, intentions: 0 };
+  }
+}
 try {
   vm.runInContext(script, context, { timeout: workerData.timeout, importModuleDynamically: () => { throw importDenied; } });
+} catch (_error) {
+  /* The source did not even define a candidate: nothing ran. */
+  parentPort.postMessage({ status: 'unknown', reason: 'execution_failed', intentions: 0, journal: [] });
+  process.exit(0);
+}
+try {
+  vm.runInContext('evaluation.start()', context, { timeout: workerData.timeout, importModuleDynamically: () => { throw importDenied; } });
   const result = vm.runInContext('evaluation.result()', context, { timeout: workerData.timeout });
-  if (typeof result !== 'string') parentPort.postMessage({ status: 'unknown', reason: 'execution_failed', intentions: 0 });
+  if (typeof result !== 'string') parentPort.postMessage(unfinished('execution_failed'));
   else {
     const parsed = JSON.parse(result);
     if (parsed.failed) parentPort.postMessage({ status: 'unknown', reason: 'execution_failed', intentions: parsed.intentions, journal: parsed.journal });
     else parentPort.postMessage({ status: 'completed', ...parsed });
   }
-} catch (_error) {
-  parentPort.postMessage({ status: 'unknown', reason: 'execution_failed', intentions: 0 });
+} catch (error) {
+  parentPort.postMessage(unfinished(error && error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' ? 'timeout' : 'execution_failed'));
 }
