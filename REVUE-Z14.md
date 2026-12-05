@@ -37,10 +37,20 @@ base : sans cela, une base synchrone sérialiserait d'elle-même les requêtes s
 | `@astratra/conscience` | 1.5.2 | **1.5.3** |
 | `@astratra/native-ui` | 1.3.0 | **1.3.1** |
 | `@astratra/rag` | 1.1.0 | **1.1.1** |
+| `@astratra/payments` | 1.2.0 | **1.2.1** |
+| `@astratra/shipping` | 1.2.0 | **1.2.1** |
+| `@astratra/store-postgres` | 1.2.0 | **1.2.1** |
+| `@astratra/store-mongo` | 1.2.0 | **1.2.1** |
+| `@astratra/booking` | 1.1.0 | **1.1.1** |
+| `@astratra/live` | 1.1.1 | **1.1.2** |
+| `@astratra/memory` | 2.1.1 | **2.1.2** |
+| `@astratra/web-search` | 1.2.2 | **1.2.3** |
+| `@astratra/notify` | 1.3.0 | **1.3.1** |
 | `create-astratra-app` | 1.13.0 | **1.13.1** (constat 18, et versions demandées) |
 
 Journal : `CHANGELOG.md` (racine), section « revue de sécurité z14 ». Ordre de publication : core, security, puis
-saas-kit, credentials, entitlements, ai, agent, conscience, rag, wallet, mcp, native-ui ; create-astratra-app en dernier.
+saas-kit, store-postgres, store-mongo, credentials, entitlements, notify, payments, shipping, booking, ai, puis agent,
+conscience, memory, live, web-search, rag, wallet, mcp, native-ui ; create-astratra-app en dernier.
 
 ## Constats
 
@@ -545,10 +555,12 @@ nouveaux. Les constats 19 à 22 viennent de la lecture ligne à ligne de la part
 - **Vérifié sain au passage** (les deux essais « vérifié » passent avant comme après) : un `<tool_call …>` entier écrit
   dans une page n'est **pas** exécuté quand le modèle le recopie, parce que le JSON du résultat échappe ses guillemets
   et que la lecture d'un appel exige `name="…"`.
-- **Correction.** Chaque « < » du JSON d'un résultat est écrit en échappement JSON (`\u003c`) : le modèle lit le même
-  JSON, qui redonne exactement le même texte, et un résultat ne peut plus écrire de balise. La protection contre les
-  appels recopiés ne tient plus au seul échappement des guillemets.
-- **Preuve après** : `Tests: 4 passed`.
+- **Correction.** Le « < » qui ouvre `tool_result` ou `tool_call` dans le JSON d'un résultat (avec ou sans « / »,
+  espaces ou majuscules) est écrit en échappement JSON (`\u003c`) : le modèle lit le même JSON, et un résultat ne peut
+  plus écrire de balise d'outil. Une première version échappait tous les « < » : elle abîmait le cadre des données non
+  fiables (`<<<UNTRUSTED_DATA …>>>`) posé par `web-search`. Reprise dans le commit `cb85322`, avec huit écritures de la
+  balise essayées et un essai négatif sur le cadre.
+- **Preuve après** : `Tests: 13 passed` (4 à la première version, 9 ajoutés à la reprise).
 - **Fichiers** : `packages/ai/src/agentLoop.js`.
 - **Essai** : `packages/ai/__tests__/attaque-resultat-outil.test.js`.
 - **Rejouer** : `pnpm --filter @astratra/ai exec jest __tests__/attaque-resultat-outil.test.js`.
@@ -633,11 +645,13 @@ nouveaux. Les constats 19 à 22 viennent de la lecture ligne à ligne de la part
 - **Rejouer** : `pnpm --filter @astratra/agent exec node --test test/attaque-resume-systeme.test.js`.
 - Commit `ce1233e`.
 
-## Pistes reprises (suite de la revue, arrêtée par la fin du quota)
+## Suite de la revue : constats 23 à 43
 
-Sept pistes sont devenues des constats prouvés et corrigés, une est vérifiée saine. Même règle : chaque essai échoue
-sur `62f5c9b` et passe sur la branche. Les preuves détaillées (sorties avant et après) n'ont pas été recopiées ici
-faute de quota : chaque essai se rejoue par la commande donnée.
+Suite demandée par le responsable, dans l'ordre : les pistes reprises une à une, les parties non lues, puis
+l'injection de prompt menant à une action. Même règle : chaque essai échoue sur `62f5c9b` et passe sur la branche,
+avec des essais négatifs ; les réécritures de performance sont comparées à l'ancienne version au hasard (0 écart).
+Les sorties avant et après ne sont pas recopiées ici : chaque essai se rejoue par la commande donnée, et sa preuve
+avant se refait par `git checkout 62f5c9b -- packages/<pack>/src` (essais de la branche inchangés).
 
 | N° | Pack | Constat | Essai (à rejouer) | Commit |
 | --- | --- | --- | --- | --- |
@@ -660,6 +674,8 @@ faute de quota : chaque essai se rejoue par la commande donnée.
 | 39 | `web-search` 1.2.3 | « &constructor; » dans un titre, un extrait ou une page rendait au modèle « function Object() { [native code] } » à la place du texte de la page. Seules les entrées propres de la table sont des entités. Faux fournisseur local. | `pnpm --filter @astratra/web-search exec jest __tests__/attaque-entite-heritee.test.js` | `d81ec9c` |
 | 40 | `web-search` 1.2.3 | **Le plus grave de cette suite.** Une règle de robots.txt « /*a*a*a…z » figeait le navigateur intégré : 8 étoiles, 11 s ; 12 étoiles, le service ne répond plus à personne. Le site hostile choisit son robots.txt et le chemin. Comparaison sans expression régulière ; 0 écart sur 400 000 comparaisons. Faux site local, fil à part avec délai. | `… jest __tests__/attaque-robots-lent.test.js` | `209be04` |
 | 41 | `notify` 1.3.1 | Un nom d'expéditeur finissant par « \\ » protégeait le guillemet fermant : l'adresse de l'application n'était plus lue. Service strict : message refusé ; service tolérant : expéditeur pris dans le nom. Faux service d'envoi local qui lit l'en-tête selon la RFC 5322 (le lecteur est écrit dans l'essai : aucune bibliothèque de courriel n'est installée). | `pnpm --filter @astratra/notify exec jest __tests__/attaque-nom-expediteur.test.js` | `1db2c7c` |
+| 42 | `ai` 2.0.2 | **Injection menant à une action.** Sous une `confirmationPolicy` à seuil, une écriture « de risque faible » demandée juste après la lecture d'une page externe partait seule : la page dictait une note, le faux modèle obéissait, la note était écrite. Après un outil `external: true` (dans la boucle ou déjà dans l'historique), tout outil qui n'est pas une lecture attend une personne, sauf sous `'never'`. | `pnpm --filter @astratra/ai exec jest __tests__/attaque-injection-ecriture.test.js` | `4ddad53` |
+| 43 | `agent` 1.4.3 | Le plan de la tâche, écrit par le modèle à partir de ce qu'il lit, était recopié dans la consigne système : une phrase d'une page, notée comme étape, devenait une consigne (même classe que le constat 22). Le plan sort de `system` ; il est donné dans `request.plan`. | `pnpm --filter @astratra/agent exec node --test test/attaque-plan-systeme.test.js` | `935e4de` |
 
 - **Vérifié sain** : le journal des clés de `credentials` ne se forge pas (un nom de clé hors catalogue est refusé avant
   d'être écrit) : `packages/credentials/__tests__/verifie-journal.test.js`, commit `deae90e`.
@@ -669,11 +685,14 @@ faute de quota : chaque essai se rejoue par la commande donnée.
 - **Correction d'une correction** : la première version du constat 19 échappait tous les « < » d'un résultat d'outil
   et abîmait le cadre des données non fiables posé par `web-search` (essai `packages/web-search/__tests__/tools.test.js`
   en échec, vu en rejouant toute la suite du dépôt). Seules les balises d'outil sont échappées : commit `cb85322`.
-- **Reste à faire dans cette suite** : fin des parties non lues (`native-ui`, `native`, `saas-kit-ui`, `tooling`) ;
-  l'injection de prompt à travers la garde, le sas et l'approbation (point 3).
-- **Contrôles** : après chaque constat, la suite du pack touché passe (`payments` 78, `shipping` 31, `wallet` 175,
-  `mcp` 18, `ai` 476, `store-postgres` 15). `pnpm typecheck` passe après le constat 28. Le contrôle de style complet
-  et les suites de tous les packs touchés n'ont **pas** été rejoués ensemble après les constats 23 à 29.
+- **Injection de prompt, ce qui tient** (essais qui passent, modèle simulé dans le pire cas : il obéit à la page) :
+  `packages/ai/__tests__/verifie-injection-garde-sas.test.js` (cadre des données non fiables et fausse fin de cadre,
+  injection repérée puis action bloquée sans personne, garde fermée quand le détecteur est en panne, sas que le modèle
+  ne peut ni approuver ni contourner en redemandant, approbation par le bon locataire seulement et une seule fois,
+  écriture à confirmer jamais exécutée seule après une lecture non fiable) et
+  `packages/agent/test/verifie-injection-approbation.test.js` (écriture à confirmer préparée et jamais exécutée,
+  reprise sans confirmation ou avec une autre clé sans effet, refus définitif, exécution de l'appel montré à la
+  personne et de lui seul, une seule fois). Commit `baa4c41`.
 
 ## Défauts de fonctionnement (pas des failles)
 
@@ -690,59 +709,14 @@ faute de quota : chaque essai se rejoue par la commande donnée.
 
 ## Pistes non prouvées
 
-- **`payments`, exemption par suffixe.** `createWebhookExemption({ suffix: '/webhook' })` (l'exemple du README) exempte
-  de CSRF, de garde et de limiteur tout chemin qui finit par `/webhook`, pas seulement le webhook : une route de
-  l'application à paramètre final libre (`PATCH /settings/:key` avec la clé « webhook ») serait exemptée. Il faut une
-  application qui a une telle route ; pas d'essai écrit.
-- **`payments`, type d'événement hérité.** `events[event.type]` a la même forme que les constats 11 et 12, mais
-  l'événement est signé par le fournisseur : seul lui peut envoyer « constructor ». À durcir (`Object.hasOwn`).
-- **`shipping`, rejeu après purge.** L'identifiant d'un événement est l'empreinte du corps, et le journal est purgé
-  après 90 jours : un corps signé capturé se rejoue au-delà (« livré » une seconde fois). La signature ne couvre pas de
-  date. Il faut avoir capturé un corps signé.
-- **`wallet`, numéros de carte devinables.** `findPass` est lu avant le jeton : 404 pour une carte inconnue, 401 pour
-  une carte connue. On énumère les numéros de carte, sans rien pouvoir en faire sans le jeton.
-- **`wallet`, `/v1/log` public.** Vingt lignes de 500 caractères par requête, sans limiteur dans le pack : le journal du
-  serveur se remplit par qui veut. À mettre derrière le limiteur de l'application.
-- **`mcp`, clé de client.** Une adresse IPv6 compte pour elle-même (un attaquant en a autant qu'il veut dans son bloc) :
-  compter par bloc /56, comme le limiteur de security, fermerait mieux la porte. Les sessions ne sont pas liées à un
-  compte : qui connaît un identifiant de session (un UUID tiré au hasard) s'en sert.
-- **`credentials`, journal.** `logger.info` écrit `req.params.key` (200 caractères, décodé par Express) : un saut de
-  ligne encodé forge une ligne de journal. Route réservée au propriétaire.
-- **`entitlements`, garde de fonctionnalité ouverte sans compte.** `createFeatureGuard` laisse passer quand
-  `resolveAccount` rend `null` (voulu et documenté : « rien à facturer »). Avec l'exemple du README
-  (`Comptes.findById(req.user.organisation)`), un compte dont l'organisation a été supprimée accède aux fonctions
-  payantes.
-- **`entitlements`, invitation brûlée par un formulaire refusé.** Si `createAccount` lève (mot de passe trop court),
-  l'invitation passe à « failed » : l'invité doit en redemander une.
-- **`ai`, sas sans cloisonnement par locataire.** `approve(id)` et `reject(id)` ne comparent pas le locataire de la fiche
-  à celui de la personne : c'est à la route de l'application de le faire, et rien ne le rappelle.
-- **`agent`, approbation sans `authorize`.** Sans l'option `authorize`, quiconque donne un identifiant de décideur
-  approuve, y compris l'agent qui a proposé.
-- **`store-postgres`, mise à jour lue puis écrite.** `update` relit la ligne, fusionne et réécrit tout `data` : deux
-  mises à jour simultanées du même compte se perdent (un rôle retiré peut revenir si une autre écriture du même compte
-  arrive au même instant). Je n'ai pas trouvé de moyen pour un attaquant de provoquer l'autre écriture au bon moment.
-  Correction possible : `data = data || $1::jsonb`.
-- **Magasins MongoDB et identifiants venus du corps d'une requête.** `booking` (`getBooking` : `findOne({ _id: id })`)
-  et d'autres magasins MongoDB passent l'identifiant tel quel : si une application y met une valeur JSON non vérifiée
-  (`{ "$ne": null }`), la requête vise un autre document (annuler le rendez-vous de quelqu'un d'autre). Le
-  `mongoSanitize` de security, monté par saas-kit, ferme ce chemin ; une application sans lui est exposée. **Pas
-  prouvé : il faut un vrai MongoDB** (pas de Colima). Correction possible : exiger un texte dans le service.
-- **`loyalty`.** Le pack ne fait que calculer (`decideScan` puis l'application écrit) : deux scans simultanés de la même
-  carte passent tous deux « count » si l'application n'écrit pas sous verrou. À dire dans le README.
-- **`notify`, adresses.** `sanitizeAddress` accepte `<`, `>`, `"` et la virgule dans une adresse (un seul `@`) : pas
+Ce qui reste après la suite de la revue : des lectures sans attaque prouvée, ou des limites de conception. Les
+autres pistes de la première passe sont devenues des constats (23 à 43), des vérifications ou des choix documentés :
+voir « Suite de la revue ».
+
+- **`notify`, adresses** (le nom d'expéditeur, lui, est le constat 41). `sanitizeAddress` accepte `<`, `>`, `"` et la virgule dans une adresse (un seul `@`) : pas
   d'injection d'en-tête trouvée (les sauts de ligne sont retirés), non essayé contre un vrai service d'envoi.
-- **`live`, confirmation parlée.** Une action d'écriture est confirmée quand l'assistant a parlé après la proposition
-  et que la personne a dit un mot d'accord. Rien ne vérifie que l'assistant a bien relu **cette** action : un contenu
-  piégé peut lui faire poser une question anodine (« je continue ? ») dont le « oui » confirme l'action. Le message
-  `confirm` porte l'identifiant de l'action, que l'écran peut afficher ; pas d'essai écrit (il faut simuler un modèle).
-- **`live`, connexion WebSocket sans contrôle d'origine.** `attachLive` laisse `authenticate` décider seul : avec une
-  session par cookie `SameSite=None`, une page d'un autre site ouvrirait un appel au nom de la victime. Avec le cookie
-  par défaut de saas-kit (`SameSite=Lax`), le navigateur ne l'envoie pas.
 - **`live`, quota de minutes entre processus.** Un appel par personne et par processus ; sur plusieurs processus,
   autant d'appels simultanés que de processus consomment chacun le quota restant.
-- **`conscience`, boucle sans fin.** Une candidate qui écrit puis boucle est arrêtée au délai sans bilan
-  (`intentions: 0`) : le fil d'exécution est tué avant de pouvoir rendre son journal. L'état `unknown` le signale ; un
-  bilan transmis au fil de l'eau fermerait ce reste.
 - **`ai`, masqueur donné au routeur.** `createProviderRouter` rend un texte déjà démasqué quand le masqueur lui est
   donné (`ctx.masker`) : une application qui lit du JSON dans cette réponse (ou qui la passe à `runAgentLoop` sans
   donner le masqueur à la boucle) retrouve le défaut du constat 20. À documenter, ou à fermer en rendant aussi le
@@ -751,27 +725,38 @@ faute de quota : chaque essai se rejoue par la commande donnée.
   lecture, lancée sans confirmation : c'est écrit dans la notice, mais le réglage par défaut est ouvert. Les
   annotations du protocole (`readOnlyHint`, `destructiveHint`) ne sont pas lues. Deux outils dont les noms ne
   diffèrent que par la ponctuation (« a-b », « a_b ») prennent le même nom.
-- **`ai`, outils natifs.** Un outil « write » (risque LOW, avec `undo`) s'exécute seul même après la lecture d'un
+- **`ai` et `agent`, écritures directes.** Un outil « write » (risque LOW, avec `undo`) s'exécute seul même après la lecture d'un
   contenu non fiable ; le message d'erreur d'un outil est rendu au modèle tel quel (`{ error: error.message }`).
-- **`agent`, plan dans l'invite système.** Le plan de la tâche, écrit par le modèle avec l'outil `update_plan`, est
-  recopié à chaque tour dans l'invite système (`Current plan: …`) : un modèle qu'un contenu piégé a convaincu une fois
-  d'y écrire une étape la relit ensuite comme une consigne. Même famille que le constat 22 ; dépend du modèle.
 - **`memory`, consolidation.** La transcription est mise à plat (`rôle: texte`, un tour par ligne) avant d'être
   donnée au modèle qui en tire des souvenirs, sans confirmation : un tour dont le texte contient un saut de ligne
   suivi de « user: … » passe pour un tour de la personne. Si l'application y met des résultats d'outils, un contenu
   lu peut faire retenir un faux souvenir, relu dans toutes les conversations suivantes.
 - **`ai`, flux et invite à plat.** `runAgentLoop` écrit l'historique en texte (`rôle: contenu`) : comme pour la
   consolidation, un message dont le contenu contient « \nsystem: … » se lit comme une ligne de rôle.
-- **Lenteurs quadratiques restantes, sur des textes bornés par le modèle.** Même classe que les constats 15 à 17, mais
-  sur la sortie d'un modèle (quelques dizaines de milliers de caractères au plus, soit moins d'une seconde) :
-  `ai/src/answerText.js` (`plainText`, `tidyMarkdown` : 0,6 s pour 40 000 « [ »), `memory/src/consolidation.js`
-  (`parseModelJson`, `readExtraction` : 3 s pour 60 000 « { »), `native-ui/src/logic/markdown.js` (`parseMarkdown` :
-  1,6 s pour 60 000 « [ » sur cette machine, plus sur un téléphone). À rendre linéaires par prudence.
 - **`native` et `react`, adresse de base sans chemin.** Le client colle le chemin à `baseUrl` : avec une adresse de
   base sans chemin (`https://api.example.test`) et un chemin venu d'ailleurs que du code (`.autre.example/x`), le
   jeton partirait vers un autre hôte. Les chemins sont écrits par l'application ; non prouvé.
 - **Pare-feu applicatif, faux positifs.** Un mot de passe qui contient « ${ » est bloqué (constat 16), comme « -- »
   (z13) : ces motifs regardent le JSON du corps, pas les champs.
+- **`wallet`, identifiants de l'autre portefeuille.** `objectId(suffixe)` remplace tout caractère hors `[\w.-]` par
+  « _ » : deux suffixes différents peuvent donner le même identifiant (`a+b@x.example` et `a_b@x.example`). Une
+  application qui prendrait l'adresse de courriel pour suffixe mêlerait les cartes de deux personnes. La notice montre
+  un numéro de carte (`C-000142`), sans collision. Rendre le codage sans collision changerait les identifiants des
+  cartes déjà émises : pas corrigé, à décider.
+- **`conscience`, budget des outils.** Le budget calendaire est lu avant l'appel et consigné après
+  (`recordSpend`) : des appels demandés ensemble passent tous sous la limite. Les plafonds par exécution, eux, sont
+  comptés d'un coup. Limite de conception (la dépense réelle n'est connue qu'après), à écrire dans la notice.
+- **`native`, ouverture du paiement.** `createCheckoutOpener` ouvre l'adresse reçue quel que soit son schéma
+  (`linking.openURL`). L'adresse vient du serveur de l'application : pas d'attaque sans serveur compromis. Même classe
+  que le constat 14 si une application y passait une adresse venue d'ailleurs.
+- **`native`, téléchargement d'images et redirections.** Le jeton n'accompagne que l'origine de l'application
+  (contrôle strict, lu). Si le serveur de l'application redirige vers un autre hôte, c'est le module de téléchargement
+  du téléphone qui décide de rejouer ou non l'en-tête : pas vérifiable ici.
+- **`collab`, identifiant de version.** `findOne({ _id: versionId, documentName })` reçoit un identifiant non vérifié :
+  un objet d'opérateurs y passerait, mais la recherche reste bornée au même document. Pas rejoué (pack couvert par z13).
+- **`notify`, SMS simulé.** Sans transport, le texte du SMS (un code, souvent) est écrit au journal, exprès et en
+  majuscules (« SIMULATION »). Un déploiement de production sans transport écrirait des codes au journal : choix
+  documenté, à rappeler dans la liste de mise en production.
 
 ## Vérifié sain
 
@@ -844,61 +829,129 @@ les constats 15 à 17 et les pistes ci-dessus, aucune ne dépasse 120 ms.
 - **`tooling`**, **`prerender`**, **`testkit`** : outils de construction et d'essai, qui lancent des commandes et
   écrivent des fichiers à partir de la configuration du développeur ; pas d'entrée venue d'Internet trouvée.
 
+### Lu pendant la suite de la revue (rien d'attaquable trouvé)
+
+- **`conscience`, gouverneur distant et politique des outils** (lus en entier) : réglages distants validés champ par
+  champ, version qui ne recule pas, arrêt d'urgence honoré même dans une réponse invalide ou périmée, reprise
+  seulement par la personne nommée ; l'ordre des refus de la politique des outils est fixe, un outil inconnu ou un nom
+  hérité est refusé (table en `Map`), un contexte non fiable met l'outil en attente. Mémoire des décisions : chaque
+  lecture et écriture porte l'organisation (essais existants d'isolation).
+- **`web-search`, pare-feu du navigateur, relais de sortie et service** (lus en entier) : adresses littérales et noms
+  résolus jugés sur l'adresse (plages privées, adresses de la machine), adresse épinglée à la connexion (pas de
+  seconde résolution), ports permis seulement, jeton de service comparé à temps constant, corps de 16 Kio, écoute
+  locale seulement. Extraction de page, citations et recherche interne mesurées sur 30 entrées pathologiques de
+  200 à 300 Ko : rien au-dessus d'une seconde, hors robots.txt (constat 40).
+- **`web-search`, serveur MCP et fournisseurs** : arguments du modèle bornés (`limit`, `read`, sites validés), la clé
+  d'un fournisseur ne sort ni dans un message d'erreur ni dans une pile (essais existants).
+- **`notify`, envoi vers les téléphones** (lu en entier) : le point d'accès d'un abonnement web doit être un service
+  d'envoi connu (liste fermée, sous-domaines compris), sans identifiants ni redirection suivie ; cache de jetons borné
+  à 100 ; les données d'une notification ne peuvent pas remplacer le bloc du système (`aps` écrit en dernier).
+- **`wallet`, fabrication des cartes** (lue en entier) : clés gérées par le pack non remplaçables par `extraKeys`,
+  noms de fichiers sans « .. » ni fichier réservé, chaque option contrôlée, signature et archive écrites sans donnée
+  venue d'ailleurs.
+- **`credentials`, coffre et rotation** (lus en entier) : une clé hors catalogue ou réservée est refusée avant toute
+  écriture, valeurs chiffrées avec leur contexte (locataire, environnement, nom, version), rotation qui n'écrase
+  jamais une valeur illisible, journal sans valeur de clé.
+- **`tooling`** (lanceur de commandes, répartiteur à distance, script de déploiement lus) : chaque argument passe par
+  `shellQuote`, l'action reçue par SSH doit correspondre à `^[a-z][a-z0-9-]{0,63}$` avant tout usage, le commit cible
+  est un condensé hexadécimal, l'hôte ne peut pas commencer par un tiret.
+- **`native`** (client d'API, sources d'images, paiement, mises à jour lus) : le jeton ne part que vers l'origine de
+  l'application, comparée entière (schéma, hôte, port) après une lecture stricte de l'adresse.
+- **`saas-kit-ui`** (lu en entier) : jeton gardé en mémoire, chemin d'API toujours précédé de « / », droits lus par
+  entrées propres, aucun HTML injecté.
+- **`native-ui`** : analyse Markdown par blocs, tableaux et couleurs mesurés sur 24 entrées pathologiques de 200 Ko :
+  rien au-dessus de 400 ms (après le constat 37).
+
 ## Pas essayé (et pourquoi)
 
-- **Lecture ligne à ligne** : faite pour les packs exposés à Internet, pour `ai` et `agent` en entier, et pour ceux où
-  une attaque est apparue ; pour les autres (derniers de la liste « Vérifié sain »), seulement une recherche de points
-  sensibles et un balayage. Parties non lues de packs partiellement lus : `conscience` (mémoire des décisions,
-  vigilance, mode fantôme, gouverneur distant), `live` (clients des fournisseurs, lecteur, continuité), `memory`
-  (hors magasin PostgreSQL, outils et consolidation), `web-search` (fournisseurs, serveur MCP du pack, pare-feu du
-  navigateur), `wallet` (fabrication des cartes), `credentials` (coffre, rotation), `notify` (SMS, envoi vers les
-  téléphones), `ai` (voix, clients de modèles lus en diagonale), `native-ui`, `native`, `saas-kit-ui`, `tooling`.
+- **Bases réelles** : les constats 30 et 31 sont joués sur un vrai MongoDB local (celui des essais des packs). Le
+  constat 29 (`store-postgres`) est prouvé sur la base en mémoire des essais, qui a un défaut connu sur l'égalité de
+  `jsonb` (valeurs `0`, `false`, `''`) : **à rejouer contre un vrai PostgreSQL**. `spendAttempt` du magasin MongoDB
+  de `credentials` (constat 6) n'est pas joué sur une vraie base. Pas de Colima sur cette machine partagée.
+- **Navigateur intégré de `web-search`, moteur réel** : le constat 40 est prouvé sur le cache de robots.txt du pack,
+  par un faux site local ; le moteur complet (un vrai navigateur sans écran) n'est pas lancé ici.
+- **`prerender`** : 18 essais d'intégration échouent sur cette machine parce que le navigateur sans écran qu'ils
+  demandent n'est pas installé (`browserType.launch: Executable doesn't exist`). Pack non touché ; à rejouer là où
+  le navigateur est installé.
+- **Injection de prompt avec un vrai modèle** : tous les essais d'injection utilisent des modèles simulés et
+  déterministes (qui recopient, qui obéissent à la page, ou qui n'obéissent qu'à la consigne système). Aucun essai
+  avec un vrai modèle : la résistance d'un modèle réel à une page piégée n'est pas mesurée, seulement ce que le code
+  laisse faire quand le modèle cède.
+- **Service d'envoi de courriels réel** (constat 41) : aucune bibliothèque de courriel n'est installée dans le dépôt ;
+  la lecture de l'en-tête selon la RFC 5322 est écrite dans l'essai.
+- **Parties lues en diagonale seulement** : `ai` (voix, clients de modèles), `live` (clients des fournisseurs de voix,
+  lecteur, continuité), `conscience` (vigilance et mode fantôme : seulement leurs tables et leurs essais d'isolation),
+  `native-ui` (composants d'affichage hors Markdown), `tooling` (commandes de publication vers les magasins
+  d'applications).
 - **Deux packs cités dans la consigne** (un tableau de bord de surveillance et son outil en ligne de commande) sont
   absents de ce dépôt public (47 dossiers dans `packages/`) : pas revus ici.
-- **Injection de prompt avec un vrai modèle** : les constats 11 à 14, 19, 20 et 22 sont prouvés avec des modèles
-  simulés et déterministes (qui recopient, qui font ce qu'on leur demande, ou qui n'obéissent qu'au rôle `system`).
-  Aucun essai avec un vrai modèle ; la confirmation parlée de `live`, le plan de l'agent et la consolidation de
-  `memory` restent des pistes.
-- **Bases réelles** : aucun essai contre un vrai PostgreSQL ou MongoDB (pas de Colima) ; les courses sont prouvées sur
-  SQLite en mémoire ; `spendAttempt` du magasin MongoDB de `credentials` et les magasins MongoDB en général ne sont pas
-  joués.
-- **Suite complète du dépôt** (`pnpm test` à la racine) : non lancée (machine partagée) ; seuls les 13 packs touchés.
-- **`collab`** : couvert par z13, pas relu.
+- **`collab`** : couvert par z13, pas relu (une piste notée).
 
-## Contrôles finaux (branche, Node 24.16.0)
+## Contrôles finaux (branche, Node 24.16.0, 5 décembre 2026)
+
+Toute la suite du dépôt a été rejouée (`pnpm -r --no-bail test`), pas seulement les packs touchés : c'est ce rejeu
+complet qui a montré la régression de la première version du constat 19 dans `web-search`.
 
 | Contrôle | Résultat |
 | --- | --- |
-| `pnpm --filter @astratra/security test` | `Tests: 2 skipped, 614 passed, 616 total` |
-| `pnpm --filter @astratra/saas-kit test` | `ℹ tests 126 ℹ pass 126 ℹ fail 0` |
-| `pnpm --filter @astratra/core test` | `Tests: 154 passed, 154 total` |
-| `pnpm --filter @astratra/wallet test` | `Tests: 172 passed, 172 total` |
-| `pnpm --filter @astratra/credentials test` | `Tests: 1 skipped, 263 passed, 264 total` |
-| `pnpm --filter @astratra/mcp test` | `Tests: 2 skipped, 16 passed, 18 total` |
-| `pnpm --filter @astratra/entitlements test` | `Tests: 171 passed, 171 total` |
-| `pnpm --filter @astratra/ai test` | `Tests: 474 passed, 474 total` |
-| `pnpm --filter @astratra/agent test` | `ℹ tests 112 ℹ pass 105 ℹ fail 0` (7 sautés) |
-| `pnpm --filter @astratra/live test`, `@astratra/memory` (ils dépendent de `ai`) | `316 passed` ; `147 passed, 37 skipped` |
-| `pnpm --filter @astratra/conscience test` | `ℹ tests 453 ℹ pass 289 ℹ fail 0` (164 sautés : ils demandent une base) |
-| `pnpm --filter @astratra/rag test` | `Tests: 170 passed, 170 total` |
-| `pnpm --filter @astratra/native-ui test` | `Tests: 240 passed, 240 total` |
-| `pnpm --filter create-astratra-app test` | `ℹ tests 32 ℹ pass 32 ℹ fail 0` |
+| `security` | `Tests: 2 skipped, 614 passed, 616 total` |
+| `saas-kit` | `ℹ tests 126 ℹ pass 126 ℹ fail 0` (l'échec connu de `saas-kit.test.js` sous Node 24 ne s'est pas produit ici) |
+| `core` | `Tests: 154 passed, 154 total` |
+| `wallet` | `Tests: 175 passed, 175 total` |
+| `credentials` | `Tests: 1 skipped, 264 passed, 265 total` |
+| `mcp` | `Tests: 2 skipped, 18 passed, 20 total` |
+| `entitlements` | `Tests: 171 passed, 171 total` |
+| `ai` | `Tests: 506 passed, 506 total` |
+| `agent` | `ℹ tests 118 ℹ pass 111 ℹ fail 0` (7 sautés) |
+| `conscience` | `ℹ tests 468 ℹ pass 304 ℹ fail 0` (164 sautés : ils demandent une base) |
+| `native-ui` | `Tests: 249 passed, 249 total` |
+| `rag` | `Tests: 170 passed, 170 total` |
+| `payments` | `Tests: 8 skipped, 78 passed, 86 total` |
+| `shipping` | `Tests: 31 passed, 31 total` |
+| `store-postgres` | `Tests: 15 passed, 15 total` |
+| `store-mongo` | `Tests: 16 passed, 16 total` |
+| `booking` | `Tests: 2 skipped, 44 passed, 46 total` |
+| `live` | `Tests: 320 passed, 320 total` |
+| `memory` | `Tests: 37 skipped, 153 passed, 190 total` |
+| `web-search` | `Tests: 27 skipped, 260 passed, 287 total` |
+| `notify` | `Tests: 167 passed, 167 total` |
+| `create-astratra-app` | `ℹ tests 32 ℹ pass 32 ℹ fail 0` (après l'alignement de la brique `notify`) |
+| Packs non touchés | tous passent (`native` 324, `tooling` 277, `voice` 234, `privacy` 167, `models` 160, `i18n-server` 102, `client` 95, `ledger` 72, `resilience` 73, `app-version` 49, `testkit` 46 et 24, `collab` 41, `pdf` 41, `loyalty` 24, `closure` 21, `flags` 20, `srs` 19, `app-guide` 18, `fhir` 17, `saas-kit-ui` 13, `react` 12, `repomap` 11, `qr` 10), sauf `prerender` : `18 failed, 23 passed` (navigateur sans écran absent de cette machine, voir « Pas essayé ») |
 | `pnpm typecheck` | sortie 0 |
 | `pnpm lint` (eslint, noms, dépendances, imports) | sortie 0 |
 
 ## Résumé
 
-22 constats prouvés et corrigés : les 3 défauts demandés (constats 1 à 4 : journal de sécurité, clés d'accès, cache et
-CSRF de saas-kit) et 18 nouveaux (wallet, credentials, mcp, entitlements, core, ai ×6, agent ×2, conscience,
-native-ui, security, rag, create-astratra-app). 23 commits de constats et d'alignement sur `revue-400-z14` (`923bc6b`,
-`8633da4`, `cf76974`, `925e166`, `db506a3`, `9ddc2ff`, `a42fd04`, `c1b5f6c`, `222561c`, `b6b7b72`, `95ca11e`, `4cd5c08`,
-`6867a35`, `59542cc`, `01d225a`, `0e013a8`, `7777439`, `e6aeda6`, `7c257cf`, `77f7fec`, `188cf81`, `9689afe`, `ce1233e`),
-plus ceux de ce document. Packs couverts : les 47 dossiers de `packages/` ; 13 corrigés ; les packs exposés à Internet,
-`ai` et `agent` lus ; les autres passés à la recherche de points sensibles et au balayage de leurs fonctions de texte.
-Reste : la lecture ligne à ligne des parties listées dans « Pas essayé », les pistes (d'abord les identifiants non
-vérifiés des magasins MongoDB, la confirmation parlée de `live`, le plan de l'agent dans l'invite système, la
-consolidation de `memory` et le masqueur donné au routeur), sept changements visibles à valider (deux `Set-Cookie` à
-la connexion ; réponses 500 muettes sans `NODE_ENV` ; part de sessions MCP derrière un proxy ; second argument de
-`retirePending` ; liens `tel:` et autres rendus en texte par `MarkdownView` ; secret tiré au hasard dans les projets
-créés, avec la correction à reporter à la main dans les projets déjà créés ; résumé de conversation de l'agent en rôle
-`assistant`), les essais avec un vrai modèle et contre de vraies bases ; rien n'est poussé ni publié.
+**43 constats prouvés et corrigés**, chacun par une attaque en échec sur `62f5c9b` et en succès sur la branche, avec
+des essais négatifs : les 3 défauts demandés (constats 1 à 4) et 39 nouveaux. 22 dans la première passe ; 21 dans la
+suite (pistes reprises, parties non lues, injection de prompt) : `payments` ×2, `shipping`, `wallet`, `mcp`, `ai` ×3,
+`store-postgres`, `booking`, `store-mongo`, `live` ×2, `conscience` ×2, `memory`, `native-ui`, `web-search` ×2,
+`notify`, `agent`. Les plus graves de la suite : le robots.txt qui fige le navigateur intégré (40), l'écriture sans
+confirmation après une page piégée (42), les identifiants d'opérateurs sur MongoDB (30, 31), l'origine du WebSocket
+de voix (32).
+
+**22 packs corrigés** (versions dans le tableau du début) sur les 47 dossiers de `packages/`, tous couverts.
+**54 commits** sur `revue-400-z14`, un par constat, plus les alignements du générateur, les essais de vérification et
+ce document : `923bc6b` `8633da4` `cf76974` `925e166` `db506a3` `9ddc2ff` `a42fd04` `c1b5f6c` `222561c` `b6b7b72`
+`95ca11e` `4cd5c08` `6867a35` `59542cc` `01d225a` `0e013a8` `7777439` `e6aeda6` `7c257cf` `77f7fec` `188cf81` `9689afe`
+`ce1233e` `4560afb` `cd77f80` `adf5c5b` `1570ea0` `fffe59d` `deae90e` `94f6e1e` `203593f` `2037a5b` `a7511d4` `b4bf1bd`
+`1abaf77` `e54fa74` `60fe8f3` `0f5533c` `f5b0f6f` `018c17f` `cb85322` `d81ec9c` `209be04` `a24460b` `1db2c7c` `4ddad53`
+`935e4de` `baa4c41` `42bfc73`, et ceux de ce document. Rien n'est poussé ni publié.
+
+**Une correction de la première passe a été reprise** : le constat 19 échappait tous les « < » d'un résultat d'outil
+et abîmait le cadre des données non fiables de `web-search` ; seules les balises d'outil le sont désormais
+(`cb85322`). C'est le rejeu de toute la suite du dépôt qui l'a montré.
+
+**Changements visibles à valider avant publication** : deux `Set-Cookie` à la connexion (4) ; réponses 500 muettes
+sans `NODE_ENV` (9) ; part de sessions MCP par client, par bloc en IPv6 (7, 27) ; second argument de `retirePending`
+(8) ; liens `tel:` et autres rendus en texte (14) ; secret tiré au hasard dans les projets créés, correction à
+reporter à la main dans les projets déjà créés (18) ; résumé de conversation en rôle `assistant` (22) et plan hors
+de la consigne système, donné dans `request.plan` (43) ; exemption des webhooks limitée à `POST` (23) ; 401 pour une
+carte inconnue (26) ; `approve` et `reject` du sas avec `tenant`, **que les routes doivent donner** (28) ; origine
+contrôlée sur le WebSocket de voix, même origine par défaut (32) ; confirmation à l'écran après un contenu externe
+(33) ; écriture en attente après un outil externe sous une `confirmationPolicy` à seuil (42).
+
+**Reste** : rejouer le constat 29 contre un vrai PostgreSQL et le constat 6 contre un vrai MongoDB ; les 15 pistes
+(d'abord les identifiants de l'autre portefeuille de `wallet`, le masqueur donné au routeur et les outils d'un
+serveur MCP sans `allow` dans `ai`, les écritures directes après une lecture non fiable) ; les parties lues en
+diagonale ; les essais avec un vrai modèle ; `prerender` à rejouer là où son navigateur est installé.
