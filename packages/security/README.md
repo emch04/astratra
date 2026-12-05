@@ -162,10 +162,14 @@ const cipher = createFieldCipher({
 
 L'ancien format à trois parties (versions ≤ 1.15) n'est plus lu sans fin
 (depuis la 1.16.0) : seulement jusqu'à `legacyUntil`, comme la politique
-`transition` des enveloppes, essayé avec chaque clé. Sans date, ou après
-elle, il est refusé : réécris les anciennes valeurs avant (`needsReencrypt`
-les reconnaît toujours). `acceptLegacy: true` exige une date ;
-`acceptLegacy: false` le refuse tout de suite.
+`transition` des enveloppes, essayé avec chaque clé. Sans réglage, la
+transition va jusqu'au 1er juin 2027 (`DEFAULT_LEGACY_UNTIL`, depuis la
+1.18.3) : une mise à jour ne rend jamais illisibles les valeurs déjà écrites.
+Après la date, il est refusé : réécris les anciennes valeurs avant
+(`needsReencrypt` les reconnaît toujours). La première lecture de l'ancien
+format est signalée (`console.warn`, ou `onLegacy({ until })` si tu le
+donnes), jamais la valeur. `acceptLegacy: true` exige une date ;
+`acceptLegacy: false` le refuse tout de suite, une fois la base réécrite.
 
 ## Enveloppe signée, versionnée (agilité cryptographique)
 
