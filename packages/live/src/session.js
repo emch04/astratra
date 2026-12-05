@@ -686,12 +686,30 @@ function attachLive({
   languages = [],
   modes = ['normal', 'confidential'],
   conversationIdPattern = /^[\w:.-]{1,120}$/,
-  encode = encodeMessage
+  encode = encodeMessage,
+  allowedOrigins
 }) {
   if (!httpServer?.on || !websocketServer?.handleUpgrade ||
       typeof authenticate !== 'function' || typeof createSession !== 'function') {
     throw new TypeError('SERVER_DEPENDENCY_REQUIRED');
   }
+  if (allowedOrigins !== undefined && allowedOrigins !== false && (!Array.isArray(allowedOrigins) || allowedOrigins.some((origin) => typeof origin !== 'string' || !origin))) {
+    throw new TypeError('ALLOWED_ORIGINS_INVALID');
+  }
+  /* Un navigateur joint ses cookies à l'ouverture d'un WebSocket, d'où que vienne la page, et rien ne retient une
+     page d'un autre site de l'ouvrir. L'en-tête Origin, écrit par le navigateur, est la seule défense : il doit être
+     celui du serveur lui-même ou figurer dans allowedOrigins. Sans Origin (une application mobile, un serveur),
+     seule l'authentification compte. `allowedOrigins: false` coupe ce contrôle. */
+  const originAllowed = (request) => {
+    const origin = request.headers?.origin;
+    if (origin === undefined || allowedOrigins === false) return true;
+    if (Array.isArray(allowedOrigins) && allowedOrigins.includes(origin)) return true;
+    try {
+      return new URL(origin).host === request.headers.host;
+    } catch (_error) {
+      return false;
+    }
+  };
   const calls = new Map();
   /* What the server says by itself, in the client's own words (or not at all, if the client never knew it). */
   const tell = (client, message) => {
@@ -706,6 +724,13 @@ function attachLive({
       return;
     }
     if (url.pathname !== path) return;
+    if (!originAllowed(request)) {
+      websocketServer.handleUpgrade(request, socket, head, (client) => {
+        if (client.readyState === 1) tell(client, { type: 'error', reason: 'ORIGIN' });
+        client.close(CLOSE.DENIED);
+      });
+      return;
+    }
     let context;
     try {
       context = await authenticate(request);

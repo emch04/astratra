@@ -10,7 +10,7 @@ npm install @astratra/live @astratra/voice @astratra/ai
 
 ## Server
 
-`attachLive` accepts an HTTP server, a WebSocket server in `noServer` mode, an authentication function, an optional `authorize(request, context)` guard for origin and entitlement checks, and a `createSession` factory. The package does not create servers, read environment variables, or load keys.
+`attachLive` accepts an HTTP server, a WebSocket server in `noServer` mode, an authentication function, an optional `authorize(request, context)` guard for origin and entitlement checks, and a `createSession` factory. The package does not create servers, read environment variables, or load keys. A browser sends its cookies when it opens a WebSocket, whatever page asks: a request whose `Origin` is neither the server's own nor listed in `allowedOrigins` is refused (4403) before authentication; a request without `Origin` (a native app) is left to `authenticate`. A web client served from another origin must be listed in `allowedOrigins`.
 
 ```js
 const { attachLive, createLiveSession, createGeminiLiveAdapter } = require('@astratra/live');

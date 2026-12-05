@@ -576,6 +576,12 @@ export declare function attachLive(options: {
     close?(): void;
   };
   authenticate(request: unknown): Awaitable<CallContext | null>;
+  /**
+   * Origins a browser page may open a call from, besides the server's own. A request with another Origin is refused
+   * (4403) before authentication; a request without Origin (a native app, a server) is left to `authenticate`.
+   * `false` turns the check off.
+   */
+  allowedOrigins?: string[] | false;
   authorize?(request: unknown, context: CallContext): Awaitable<boolean | {
     allowed: boolean;
     reason?: string;
