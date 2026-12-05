@@ -3,6 +3,21 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-05 — `@astratra/security` 1.18.3 (à publier) : une mise à jour ne rend plus illisibles les valeurs déjà chiffrées
+
+### Versions
+`@astratra/security` 1.18.3.
+
+### Corrigé
+- **Valeurs chiffrées devenues illisibles après une mise à jour.** Depuis 1.16.0, `createFieldCipher` refusait l'ancien format à trois parties (`iv.étiquette.chiffré`, écrit jusqu'à 1.15) dès qu'on ne lui donnait pas `legacyUntil`. Une application qui passait simplement de 1.13 à 1.18 perdait donc, sans avertissement, toutes les valeurs chiffrées avant : deux applications en production ne lisaient plus leurs clés de paiement, d'e-mail et de cartes (« paiement non configuré » à chaque réservation). Sans réglage, l'ancien format se lit maintenant jusqu'au **1er juin 2027** (`DEFAULT_LEGACY_UNTIL`), puis il est refusé comme avant. La règle de la revue reste : jamais sans fin.
+- **Signalé, jamais silencieux.** La première lecture de l'ancien format par un chiffreur est signalée par `console.warn` (la date de fin et la marche à suivre, jamais la valeur), ou par `onLegacy({ until })` si on le donne.
+
+### Marche à suivre
+Réécrire les anciennes valeurs avant le 1er juin 2027 : pour chacune, `if (cipher.needsReencrypt(v)) v = cipher.reencrypt(v, contexte)`, puis enregistrer. Une fois tout réécrit, `acceptLegacy: false` refuse l'ancien format dès maintenant. Une application qui veut une autre date garde `legacyUntil`.
+
+### Essais
+`packages/security/__tests__/encryptionV2.test.js` : une valeur chiffrée par la 1.13.0 publiée se relit sans réglage jusqu'au 1er juin 2027, puis est refusée ; refusée avec `acceptLegacy: false` ; signalée une seule fois par chiffreur, sans la valeur ; `onLegacy` reçoit la date ; une valeur au nouveau format ne signale rien (essais en échec avant la correction). Suites de security (620), credentials (264), saas-kit (126), wallet (175) vertes ; mutations de security toutes tuées.
+
 ## 2026-12-05 — `@astratra/security` 1.18.2 (à publier) : les jetons CSRF tirés par lots
 
 ### Versions

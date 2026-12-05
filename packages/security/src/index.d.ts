@@ -237,6 +237,11 @@ export interface FieldCipherOptions {
   legacyUntil?: Date | number | string;
   /** true requires legacyUntil; false refuses the legacy format (and cannot go with legacyUntil). */
   acceptLegacy?: boolean;
+  /**
+   * Called once per cipher, on the first read of a legacy value (never with the value). Without it, a console.warn.
+   * Without legacyUntil nor acceptLegacy, the legacy format is read until DEFAULT_LEGACY_UNTIL (2027-06-01).
+   */
+  onLegacy?: (info: { until: Date }) => void;
   /** For tests: the clock (ms). */
   now?: () => number;
   /** Authenticated context for every call (for example "table.field"); a per-call context overrides it. */
@@ -263,6 +268,8 @@ export interface FieldCipher {
  * once and keep it as a secret. To rotate it, put the new key first in
  * `keys` and keep the old one until needsReencrypt() finds nothing.
  */
+/** The end of the default transition: the legacy format is read until then without any setting (2027-06-01, UTC). */
+export const DEFAULT_LEGACY_UNTIL: number;
 export function createFieldCipher(options: FieldCipherOptions): FieldCipher;
 export function generateFieldEncryptionKey(): string;
 /** The v2 id of a key: a labelled SHA-256 fingerprint, truncated to 96 bits. */

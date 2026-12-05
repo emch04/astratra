@@ -80,7 +80,10 @@ const contextOf = (context) => {
  * `needsReencrypt` et `reencrypt` réécrivent peu à peu les anciennes valeurs ; ensuite l'ancienne clé se retire.
  * L'ancien format à trois parties (`iv.étiquette.chiffré`, sans clé nommée ni données associées) n'est lu que pendant
  * une transition qui a une fin, comme la politique `transition` des signatures : jusqu'à `legacyUntil` (une date),
- * essayé avec chaque clé ; sans date, ou après elle, il est refusé (réécrivez-le avant avec `reencrypt`).
+ * essayé avec chaque clé ; après elle, il est refusé (réécrivez-le avant avec `reencrypt`). Sans réglage, la transition
+ * va jusqu'au 1er juin 2027 (DEFAULT_LEGACY_UNTIL) : une simple mise à jour ne rend jamais illisibles les valeurs déjà
+ * écrites. Chaque chiffreur signale la première lecture de l'ancien format (`onLegacy`, sinon console.warn), sans
+ * jamais montrer la valeur. `acceptLegacy: false` le refuse dès maintenant, une fois la base réécrite.
  * `revokedKeyIds` refuse une clé compromise même encore listée.
  *
  * Generate a key once: generateFieldEncryptionKey(), store it as a secret
@@ -90,6 +93,9 @@ const contextOf = (context) => {
  * const stored = cipher.encrypt('4242-4242-4242-4242', 'cards.number');
  * const plain = cipher.decrypt(stored, 'cards.number');
  */
+/** La fin de la transition par défaut : l'ancien format se lit encore jusque-là, sans réglage. */
+const DEFAULT_LEGACY_UNTIL = Date.parse('2027-06-01T00:00:00Z');
+
 const createFieldCipher = (options = {}) => {
   if (options.key !== undefined && options.keys !== undefined) {
     throw new Error('createFieldCipher takes either options.key or options.keys, not both.');
@@ -119,7 +125,23 @@ const createFieldCipher = (options = {}) => {
     legacyUntil = ms;
   } else if (options.acceptLegacy === true) {
     throw new Error('createFieldCipher: acceptLegacy: true needs legacyUntil, the date after which the legacy format is refused.');
+  } else if (options.acceptLegacy !== false) {
+    legacyUntil = DEFAULT_LEGACY_UNTIL;
   }
+  if (options.onLegacy !== undefined && typeof options.onLegacy !== 'function') {
+    throw new Error('createFieldCipher: onLegacy must be a function.');
+  }
+  let legacySignale = false;
+  const signalerLegacy = () => {
+    if (legacySignale) return;
+    legacySignale = true;
+    const until = new Date(legacyUntil);
+    if (options.onLegacy) {
+      options.onLegacy({ until });
+      return;
+    }
+    console.warn(`[@astratra/security] createFieldCipher read a value in the legacy format (iv.tag.ciphertext). It will be refused after ${until.toISOString().slice(0, 10)}: reencrypt the old values before (needsReencrypt finds them).`);
+  };
   const now = options.now || Date.now;
   const fixedContext = contextOf(options.context);
 
@@ -174,11 +196,14 @@ const createFieldCipher = (options = {}) => {
         // L'ancien format ne nomme pas sa clé : chaque clé non révoquée est essayée. Il n'a ni version ni contexte.
         for (const [id, key] of keys) {
           if (revoked.has(id)) continue;
+          let clair;
           try {
-            return decryptWith(key, parsed.iv, parsed.authTag, parsed.ciphertext, null);
+            clair = decryptWith(key, parsed.iv, parsed.authTag, parsed.ciphertext, null);
           } catch {
-            /* la clé suivante */
+            continue; /* la clé suivante */
           }
+          signalerLegacy();
+          return clair;
         }
         throw new Error('createFieldCipher.decrypt: no key decrypts this legacy payload (wrong key, or tampered).');
       }
@@ -205,6 +230,7 @@ const createFieldCipher = (options = {}) => {
 const generateFieldEncryptionKey = () => crypto.randomBytes(KEY_LENGTH).toString('base64');
 
 module.exports = {
+  DEFAULT_LEGACY_UNTIL,
   createFieldCipher,
   generateFieldEncryptionKey,
   fieldKeyIdOf

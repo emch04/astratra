@@ -77,8 +77,11 @@ describe('createFieldCipher v2 : essais d\'attaque', () => {
     // Après la date : refusé, même avec la bonne clé.
     expect(() => createFieldCipher({ key, legacyUntil: '2027-01-01', now: () => Date.parse('2027-01-02') }).decrypt(ancien)).toThrow(/legacyUntil/);
     expect(() => createFieldCipher({ key, legacyUntil: '2001-01-01' }).decrypt(ancien)).toThrow(/legacyUntil/);
-    // Sans date : refusé, avec un message qui dit quoi faire.
-    expect(() => createFieldCipher({ key }).decrypt(ancien)).toThrow(/legacyUntil/);
+    // Sans date : la transition par défaut (jusqu'au 1er juin 2027), puis refusé, avec un message qui dit quoi faire.
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(createFieldCipher({ key }).decrypt(ancien)).toBe('secret');
+    expect(() => createFieldCipher({ key, now: () => Date.parse('2027-06-02') }).decrypt(ancien)).toThrow(/legacyUntil/);
+    console.warn.mockRestore();
     // acceptLegacy: true sans date, une date illisible, ou deux réglages contraires : refusés à la création.
     expect(() => createFieldCipher({ key, acceptLegacy: true })).toThrow(/legacyUntil/);
     expect(() => createFieldCipher({ key, legacyUntil: 'bientôt' })).toThrow(/legacyUntil/);
@@ -240,5 +243,53 @@ describe('createFieldCipher v2 : essais d\'attaque', () => {
       // Seul un encodage base64url équivalent (bits de bourrage) peut redonner le même contenu : jamais un autre.
       expect(resultat).toBe('valeur secrète');
     }
+  });
+});
+
+describe('createFieldCipher : une mise à jour ne rend jamais illisibles les valeurs déjà écrites', () => {
+  /*
+   * Défaut du 5 déc. 2026 : deux applications passées de 1.13.0 à 1.18.1 ne lisaient plus leurs clés chiffrées
+   * (Stripe, e-mails, Wallet) : la 1.16.0 refusait l'ancien format sans date de transition, et aucun essai ne relisait
+   * une valeur écrite par une version précédente. Cette valeur a été chiffrée par @astratra/security 1.13.0, publiée.
+   */
+  const CLE = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+  const ECRITE_PAR_1_13_0 = '25MAe0J8qesaOMCw.VRQEWlo5mYp0aQFB6gSdOA.V4XMitF7TOnCLl0TfLCjiNLeWH_Ssgkn';
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test('sans réglage, une valeur de la 1.13.0 se relit jusqu’au 1er juin 2027, puis est refusée', () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(createFieldCipher({ key: CLE }).decrypt(ECRITE_PAR_1_13_0)).toBe('sk_test_cle-de-la-1.13.0');
+    expect(createFieldCipher({ key: CLE, now: () => Date.parse('2027-05-31T23:00:00Z') }).decrypt(ECRITE_PAR_1_13_0)).toBe('sk_test_cle-de-la-1.13.0');
+    expect(() => createFieldCipher({ key: CLE, now: () => Date.parse('2027-06-01T00:00:01Z') }).decrypt(ECRITE_PAR_1_13_0)).toThrow(/legacy/);
+    // Refusée exprès une fois la base réécrite.
+    expect(() => createFieldCipher({ key: CLE, acceptLegacy: false }).decrypt(ECRITE_PAR_1_13_0)).toThrow(/legacy/);
+  });
+
+  test('chaque lecture de l’ancien format est signalée (une fois par chiffreur), sans jamais montrer la valeur', () => {
+    const avertir = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const cipher = createFieldCipher({ key: CLE });
+    cipher.decrypt(ECRITE_PAR_1_13_0);
+    cipher.decrypt(ECRITE_PAR_1_13_0);
+    expect(avertir).toHaveBeenCalledTimes(1);
+    const message = avertir.mock.calls[0].join(' ');
+    expect(message).toMatch(/legacy/);
+    expect(message).toMatch(/2027-06-01/);
+    expect(message).toMatch(/reencrypt/);
+    expect(message).not.toContain('sk_test');
+    expect(message).not.toContain(ECRITE_PAR_1_13_0);
+    // Un rappel à soi : onLegacy remplace l'avertissement, et reçoit la date de fin.
+    const rappel = jest.fn();
+    createFieldCipher({ key: CLE, onLegacy: rappel }).decrypt(ECRITE_PAR_1_13_0);
+    expect(rappel).toHaveBeenCalledWith({ until: new Date('2027-06-01T00:00:00Z') });
+    expect(avertir).toHaveBeenCalledTimes(1);
+  });
+
+  test('une valeur au nouveau format ne déclenche aucun avertissement', () => {
+    const avertir = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const cipher = createFieldCipher({ key: CLE });
+    expect(cipher.decrypt(cipher.encrypt('neuf'))).toBe('neuf');
+    expect(cipher.decrypt(cipher.reencrypt(ECRITE_PAR_1_13_0))).toBe('sk_test_cle-de-la-1.13.0');
+    expect(avertir).toHaveBeenCalledTimes(1); // la seule lecture de l'ancien format, par reencrypt
   });
 });

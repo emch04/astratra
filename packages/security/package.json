@@ -1,6 +1,6 @@
 {
   "name": "@astratra/security",
-  "version": "1.18.2",
+  "version": "1.18.3",
   "description": "Generic authentication and security middleware for Astratra workspaces.",
   "engines": {
     "node": ">=22"
