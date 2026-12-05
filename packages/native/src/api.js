@@ -111,7 +111,10 @@ function createApiClient(options = {}) {
 
   async function send(path, init, accept) {
     const headers = await headersFor(init || {}, accept);
-    return doFetch(`${baseUrl}${path}`, { ...init, headers });
+    /* Le chemin commence toujours par « / » : collé tel quel à une adresse de base sans chemin, « @hôte/… »,
+       « .hôte/… » ou des chiffres changeraient le serveur visé, et le jeton partirait avec. */
+    const route = String(path ?? '');
+    return doFetch(`${baseUrl}${route.startsWith('/') ? route : `/${route}`}`, { ...init, headers });
   }
 
   /** JSON call: unwraps `data`, throws ApiError on anything but 2xx. */
