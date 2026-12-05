@@ -73,7 +73,8 @@ function createLiveSession({
   annotateToolResult,
   microphone = null,
   directAudio = null,
-  directInterrupt = true
+  directInterrupt = true,
+  spokenConfirmationAfterExternal = false
 }) {
   if (!socket || !context?.userId || !clock) throw new TypeError('SESSION_DEPENDENCY_REQUIRED');
   const encode = wire.encode || encodeMessage;
@@ -529,7 +530,8 @@ function createLiveSession({
       clock,
       send: safeSend,
       onResult: annotate,
-      catalog
+      catalog,
+      spokenConfirmationAfterExternal
     });
     const prompt = typeof instructionsOption === 'function' ? await instructionsOption({
       context,

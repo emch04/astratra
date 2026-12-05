@@ -259,6 +259,11 @@ export declare function createCallTools(options: {
   send?(message: CallMessage): void;
   onResult?(name: string, result: unknown): void;
   catalog?: Record<string, string>;
+  /**
+   * Once an `external` tool has read outside content, the model can no longer confirm an action from a spoken yes
+   * (`confirm_action` answers SCREEN_CONFIRMATION_REQUIRED): the screen confirms. `true` keeps spoken confirmation.
+   */
+  spokenConfirmationAfterExternal?: boolean;
 }): {
   declarations: unknown[];
   call(request: {
@@ -555,6 +560,8 @@ export declare function createLiveSession(options: {
   directAudio?: MicrophoneFilters | MicrophoneGate | ((context: CallContext) => Awaitable<MicrophoneFilters | MicrophoneGate | null>) | null;
   /** Whether a client's `interrupt` goes to the provider when the sound goes to it as it is (default true). */
   directInterrupt?: boolean;
+  /** See createCallTools: keeps spoken confirmation after an external tool has read outside content. Default false. */
+  spokenConfirmationAfterExternal?: boolean;
 }): {
   start(): Promise<void>;
   receive(raw: unknown): Promise<void>;

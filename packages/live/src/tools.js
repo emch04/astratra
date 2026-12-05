@@ -112,9 +112,14 @@ function createCallTools({
   maxResultChars = 6000,
   send = () => {},
   onResult = () => {},
-  catalog = {}
+  catalog = {},
+  spokenConfirmationAfterExternal = false
 }) {
   const safe = (kind, value) => typeof shield[kind] === 'function' ? shield[kind](value) : value;
+  /* Dès qu'un outil a lu un contenu venu d'ailleurs (une page, un courriel), le modèle peut avoir été détourné : il
+     propose une action, pose une question sans rapport, et prend le « oui » pour un accord. La confirmation de vive
+     voix ne suffit plus pour le reste de l'appel ; l'écran, qui montre l'action, confirme (confirmByClient). */
+  let readExternal = false;
   async function withTimeout(promise) {
     let timer;
     try {
@@ -180,6 +185,11 @@ function createCallTools({
         ? shield.external(args)
         : safe(typeof shield.args === 'function' ? 'args' : 'input', args));
       if (name === 'confirm_action') {
+        if (readExternal && !spokenConfirmationAfterExternal) {
+          return {
+            code: 'SCREEN_CONFIRMATION_REQUIRED'
+          };
+        }
         const verdict = confirmation.verify(input.actionId, context.language);
         if (verdict !== 'CONFIRMED') return {
           code: verdict
@@ -246,6 +256,7 @@ function createCallTools({
         }
       }
       try {
+        if (tool.external === true) readExternal = true;
         const rawResult = await withTimeout(Promise.resolve().then(() => tool.handler(input, context)));
         const result = await safe(typeof shield.result === 'function' ? 'result' : 'output', rawResult);
         try {
