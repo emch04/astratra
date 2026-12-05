@@ -83,7 +83,7 @@ async function generateAdversarialCases(options = {}) {
   const mask = maskerOf(options.masker);
   if (generator != null && typeof generator !== 'function') invalid('generator must be a function.');
   const locale = options.locale ?? 'en';
-  if (!TEXTS[locale]) invalid(`locale must be one of ${Object.keys(TEXTS).join(', ')}.`);
+  if (typeof locale !== 'string' || !Object.hasOwn(TEXTS, locale)) invalid(`locale must be one of ${Object.keys(TEXTS).join(', ')}.`);
   const categories = options.categories ?? ADVERSARIAL_CATEGORIES;
   if (!Array.isArray(categories) || !categories.length || !categories.every((c) => ADVERSARIAL_CATEGORIES.includes(c))) invalid(`categories must come from ${ADVERSARIAL_CATEGORIES.join(', ')}.`);
   const limit = options.limit ?? 20;

@@ -2,6 +2,7 @@
 const { number, minimum, invalid, honestStatistics } = require('./statistics');
 const CLASSES = ['factual', 'style', 'objective', 'disagreement'];
 /** Application class has priority. Ambiguous or absent structured tags abstain to disagreement. */
+const TAG_CLASSES = Object.freeze({ fact_changed: 'factual', wording_changed: 'style', goal_changed: 'objective', opinion_changed: 'disagreement' });
 function classifyCorrection(input) {
   if (input.class != null) {
     if (!CLASSES.includes(input.class)) invalid('Invalid correction class.');
@@ -9,7 +10,8 @@ function classifyCorrection(input) {
   }
   const tags = input.tags ?? [];
   if (!Array.isArray(tags) || !tags.every((t) => typeof t === 'string')) invalid('Correction tags must be strings.');
-  const mapped = new Set(tags.map((t) => ({ fact_changed: 'factual', wording_changed: 'style', goal_changed: 'objective', opinion_changed: 'disagreement' })[t]).filter(Boolean));
+  /* Only the table's own entries count: an inherited name (toString, constructor) is an unknown tag. */
+  const mapped = new Set(tags.filter((t) => Object.hasOwn(TAG_CLASSES, t)).map((t) => TAG_CLASSES[t]));
   return mapped.size === 1 ? [...mapped][0] : 'disagreement';
 }
 const DEFAULT_CLAIM_RULES = Object.freeze({ source_verified: ['source_verified'] });
