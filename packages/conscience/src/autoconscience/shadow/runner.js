@@ -233,7 +233,9 @@ async function createShadowRunner(options = {}) {
       const completed = result.status === 'completed';
       if (!completed) incidents.add(result.reason === 'timeout' ? 'candidate_timeout' : 'candidate_failed');
       const candidateOutput = completed ? (result.output ?? null) : null;
-      const journal = completed ? (result.journal ?? []) : [];
+      /* Le journal d'une exécution arrêtée (délai, erreur) compte autant que celui d'une exécution terminée : ce
+         qu'une candidate a tenté avant de ne pas finir est ce que la personne doit voir. */
+      const journal = Array.isArray(result.journal) ? result.journal : [];
       const writes = journal.filter((entry) => entry.kind === 'write');
 
       const scores = await scoreRun({ input: request.input, candidateOutput, completed, stableOutput: stableResult.output }, incidents);
