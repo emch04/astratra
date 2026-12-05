@@ -27,4 +27,6 @@ module.exports = {
   ...require('./load'),
   ...require('./networkTiming'),
   ...require('./protocol'),
+  ...require('./coverageFuzz'),
+  ...require('./libFuzzer'),
 };
