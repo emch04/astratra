@@ -86,6 +86,35 @@ describe('requête et réponse simples', () => {
   });
 });
 
+describe('modèle qui raisonne : réflexion seule, réponse vide', () => {
+  test('réflexion seule arrêtée à max_tokens : une réponse coupée (422), jamais un texte vide ni une panne', async () => {
+    const fake = await server(({ res }) => sendJson(res, anthropicMessage([{ type: 'thinking', thinking: 'je réfléchis longuement', signature: 's' }], 'max_tokens')));
+    const error = await ask(fake.url, { messages: [{ role: 'user', text: 'a' }] }).then(() => null, (e) => e);
+    expect(error).toMatchObject({ code: 'AI_ANSWER_CUT', statusCode: 422 });
+    expect(isProviderOutage(error)).toBe(false);
+  });
+
+  test('en flux, réflexion seule puis max_tokens : coupée, rien de montré', async () => {
+    const fake = await server(({ res }) => streamBack(res, anthropicStream([{ type: 'thinking', pieces: ['Je ', 'réfléchis'], signature: 'sig' }], 'max_tokens')));
+    const shown = [];
+    const error = await ask(fake.url, { messages: [{ role: 'user', text: 'a' }] }, { onText: (t) => shown.push(t) }).then(() => null, (e) => e);
+    expect(error).toMatchObject({ code: 'AI_ANSWER_CUT', statusCode: 422 });
+    expect(shown.join('')).toBe('');
+  });
+
+  test('aucun texte ni appel, fin normale : une erreur claire « réponse vide », pas une panne', async () => {
+    const fake = await server(({ res }) => sendJson(res, anthropicMessage([{ type: 'thinking', thinking: 'rien', signature: 's' }], 'end_turn')));
+    const error = await ask(fake.url, { messages: [{ role: 'user', text: 'a' }] }).then(() => null, (e) => e);
+    expect(error).toMatchObject({ code: 'AI_EMPTY_ANSWER', statusCode: 422 });
+    expect(isProviderOutage(error)).toBe(false);
+  });
+
+  test('un serveur compatible qui dit end_turn alors que les jetons sont au plafond : coupé', async () => {
+    const fake = await server(({ res }) => sendJson(res, { ...anthropicMessage([{ type: 'text', text: 'Début' }], 'end_turn'), usage: { input_tokens: 3, output_tokens: 300 } }));
+    expect(await ask(fake.url, { messages: [{ role: 'user', text: 'a' }], maxTokens: 300 })).toEqual({ status: 200, text: 'Début', cut: true });
+  });
+});
+
 describe('transcription, outils, image et sortie structurée', () => {
   test('la transcription du pack devient des blocs Messages : image, tool_use, tool_result groupés, erreurs marquées', async () => {
     const fake = await server(({ res }) => sendJson(res, anthropicMessage([{ type: 'text', text: 'ok' }])));

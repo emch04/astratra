@@ -11,7 +11,9 @@ const {
   askResponsesModel, createResponsesProvider, createProviderRouter: createRouter, isProviderOutage,
   runAgentLoop, createToolRegistry, runToolLoop, createToolCaller, toolSpecs
 } = require('../src');
-const { httpFixture, streamBack, sendJson, sse, responsesBody, outputMessage, functionCall, responsesStream } = require('./formatServers');
+const { httpFixture, streamBack, sendJson, sse, responsesBody, outputMessage, functionCall, responsesStream, ollamaReasoningStream } = require('./formatServers');
+
+const { createCircuitBreaker } = require('@astratra/resilience');
 
 const KEY = ['test', 'responses', 'cle', 'jamais', 'montree'].join('-');
 
@@ -168,6 +170,68 @@ describe('réponse au fil de l’eau', () => {
   test('response.incomplete en flux : coupé', async () => {
     const fake = await server(({ res }) => streamBack(res, responsesStream([{ type: 'message', pieces: ['Début'] }], { status: 'incomplete', incomplete: { reason: 'max_output_tokens' } })));
     expect(await ask(fake.url, { messages: [{ role: 'user', text: 'a' }] }, { onText: () => {} })).toEqual({ status: 200, text: 'Début', cut: true });
+  });
+});
+
+describe('modèle qui raisonne : réflexion seule, jetons au plafond (Ollama 0.31, relevé réel)', () => {
+  const answer = (url, ctx = {}, options = {}) => createResponsesProvider({ id: 'ollama', url: `${url}/v1/responses`, fetch: globalThis.fetch, external: false, models: [{ id: 'qwen3.5:9b' }], ...options })
+    .call('Réponds seulement par le mot « bonjour ».', ctx, { id: 'qwen3.5:9b', maxTokens: 1200 });
+  const call = (...args) => answer(...args).then(() => null, (error) => error);
+
+  test.each([['en flux', true], ['entier', false]])('%s : la réflexion seule au plafond de jetons est une réponse coupée, jamais un texte vide ni une panne', async (_name, streamed) => {
+    const { stream, body } = ollamaReasoningStream();
+    const fake = await server(({ res }) => (streamed ? streamBack(res, stream, { max: 4096 }) : sendJson(res, body)));
+    const shown = [];
+    const error = await call(fake.url, streamed ? { onText: (text) => shown.push(text) } : {});
+    expect(error).toMatchObject({ code: 'AI_ANSWER_CUT', statusCode: 422 });
+    expect(isProviderOutage(error)).toBe(false);
+    expect(shown.join('')).toBe('');
+  });
+
+  test('en mode détaillé aussi : jamais { text: "" } rendu comme une réponse', async () => {
+    const fake = await server(({ res }) => streamBack(res, ollamaReasoningStream().stream, { max: 4096 }));
+    expect(await call(fake.url, { onText: () => {} }, { detailed: true })).toMatchObject({ code: 'AI_ANSWER_CUT' });
+  });
+
+  test('réflexion seule sous le plafond : une erreur claire « réponse vide », pas une panne', async () => {
+    const fake = await server(({ res }) => streamBack(res, ollamaReasoningStream({ deltas: 40, outputTokens: 40 }).stream));
+    const error = await call(fake.url, { onText: () => {} });
+    expect(error).toMatchObject({ code: 'AI_EMPTY_ANSWER', statusCode: 422 });
+    expect(error.message).toMatch(/empty answer/);
+    expect(isProviderOutage(error)).toBe(false);
+  });
+
+  test('un texte arrivé au plafond de jetons est marqué coupé, même annoncé « completed »', async () => {
+    const fake = await server(({ res, requests }) => (requests.length === 1
+      ? streamBack(res, ollamaReasoningStream({ deltas: 30, text: 'bonj' }).stream)
+      : streamBack(res, ollamaReasoningStream({ deltas: 30, outputTokens: 60, text: 'bonjour' }).stream)));
+    const ask = () => askResponsesModel({ url: `${fake.url}/v1/responses`, model: 'qwen3.5:9b' }, { messages: [{ role: 'user', text: 'a' }], maxTokens: 1200 }, { fetch: globalThis.fetch, onText: () => {} });
+    expect(await ask()).toEqual({ status: 200, text: 'bonj', cut: true });
+    expect(await ask()).toEqual({ status: 200, text: 'bonjour', cut: false });
+  });
+
+  test('une longue réflexion (milliers d’événements, recopiée dans l’événement final) passe dans les limites par défaut, sans être montrée', async () => {
+    /* 2 000 morceaux de 700 caractères : 1,4 Mo de réflexion, recopiés deux fois dans `output_item.done` et dans
+       `response.completed` (2,8 Mo chacun, plus que l'ancienne limite d'un événement, 1 Mio) ; 7 Mo en tout. */
+    const fake = await server(({ res }) => streamBack(res, ollamaReasoningStream({ deltas: 2000, pieceSize: 700, outputTokens: 900, text: 'bonjour' }).stream, { max: 64 * 1024 }));
+    const shown = [];
+    expect(await answer(fake.url, { onText: (text) => shown.push(text) }, { detailed: true })).toEqual({ text: 'bonjour', toolCalls: [], cut: false });
+    expect(shown).toEqual(['bonjour']);
+  });
+
+  test('derrière le routeur : la réponse coupée vide passe au modèle suivant sans ouvrir de disjoncteur', async () => {
+    const fake = await server(({ req, res }) => (req.url.startsWith('/raisonne')
+      ? streamBack(res, ollamaReasoningStream({ deltas: 20 }).stream)
+      : sendJson(res, responsesBody([outputMessage('bonjour')]))));
+    const router = createProviderRouter({ providers: [
+      createResponsesProvider({ id: 'raisonne', url: `${fake.url}/raisonne/v1/responses`, fetch: globalThis.fetch, models: [{ id: 'qwen' }] }),
+      createResponsesProvider({ id: 'direct', url: `${fake.url}/direct/v1/responses`, fetch: globalThis.fetch, models: [{ id: 'autre' }] })
+    ], breakers: (id) => createCircuitBreaker({ name: id, failureThreshold: 1, isFailure: isProviderOutage }) });
+    expect(await router.ask('Bonjour', {}, { onText: () => {} })).toBe('bonjour');
+    const [error] = (await router.route('Bonjour', { select: (model) => model.id === 'qwen' }, { onText: () => {} }).catch((e) => e)).errors;
+    expect(error.code).toBe('AI_ANSWER_CUT');
+    /* Deux échecs, seuil d'un seul : le disjoncteur serait ouvert si c'était compté comme une panne. */
+    expect(router.getStats()['raisonne:qwen'].circuit).toBe('closed');
   });
 });
 

@@ -19,13 +19,17 @@
  *   - en flux, `response.failed` et `error` deviennent l'erreur de l'appel avec un statut (429 pour une limite, une
  *     panne sinon), et un flux fini sans événement final (`response.completed` ou `response.incomplete`) est une
  *     panne (502). Un événement final sans `output` (des serveurs locaux) laisse la réponse assemblée au fil des
- *     événements.
+ *     événements ;
+ *   - la réflexion (éléments `reasoning`, événements `response.reasoning_summary_text.*`) n'est jamais montrée ; une
+ *     fin sans texte ni appel n'est jamais une réponse : `AI_ANSWER_CUT` quand la limite de sortie est atteinte
+ *     (`incomplete`, ou jetons de sortie au plafond : Ollama dit alors `completed`), `AI_EMPTY_ANSWER` sinon ;
+ *     statut 422, pas une panne. Un texte arrivé au plafond de jetons est marqué `cut`.
  */
 
 const { readRetryAfter } = require('./providerLimits');
 const { providerResult, readWrittenAnswer, toolCallOf, withoutThinking } = require('./modelAnswers');
 const { textReporter } = require('./streamedAnswer');
-const { readJsonBody, readEventStream, readError, callSignal, contentTypeOf } = require('./boundedBody');
+const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, contentTypeOf } = require('./boundedBody');
 
 const textOf = (message) => (message.text === undefined ? message.content : message.text);
 const argsOf = (args) => (args && typeof args === 'object' && !Array.isArray(args) ? args : {});
@@ -189,6 +193,7 @@ async function askResponsesModel(target, request, io = {}) {
   if (!settings.url) throw new Error('askResponsesModel requires target.url.');
   const signal = callSignal(io);
   const report = textReporter(io.onText);
+  const body = requestBody(settings, request || {}, Boolean(report));
   const response = await io.fetch(settings.url, {
     method: 'POST',
     headers: {
@@ -196,7 +201,7 @@ async function askResponsesModel(target, request, io = {}) {
       ...(settings.headers || {}),
       ...(settings.key ? { authorization: `Bearer ${settings.key}` } : {})
     },
-    body: JSON.stringify(requestBody(settings, request || {}, Boolean(report))),
+    body: JSON.stringify(body),
     signal
   });
   if (!response.ok) {
@@ -218,7 +223,11 @@ async function askResponsesModel(target, request, io = {}) {
   const written = readWrittenAnswer(text, Boolean(request && request.tools && request.tools.length));
   if (written) return { status: response.status, ...written };
   const reason = answer.incomplete_details && answer.incomplete_details.reason;
-  return { status: response.status, text, cut: answer.status === 'incomplete' && reason === 'max_output_tokens' };
+  /* Coupée : dite `incomplete` par manque de jetons, ou jetons de sortie au plafond (Ollama dit alors `completed`). */
+  const cut = (answer.status === 'incomplete' && reason === 'max_output_tokens') || reachedLimit(answer.usage, body.max_output_tokens);
+  /* Un modèle qui raisonne peut tout passer en réflexion (jamais montrée) : sans texte, ce n'est pas une réponse. */
+  if (!text) throw emptyAnswer(cut);
+  return { status: response.status, text, cut };
 }
 
 /**
@@ -235,7 +244,7 @@ async function askResponsesModel(target, request, io = {}) {
  * @param {boolean} [options.external]    false pour un modèle sur cette machine : le routeur ne masque pas.
  * @param {number} [options.timeoutMs]
  * @param {number} [options.maxResponseBytes] défaut 16 Mio.
- * @param {number} [options.maxEventBytes]    défaut 1 Mio.
+ * @param {number} [options.maxEventBytes]    défaut : celle de la réponse.
  * @param {object} [options.extra]
  * @param {object} [options.headers]
  * @param {Function} [options.lane]

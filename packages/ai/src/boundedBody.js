@@ -13,7 +13,6 @@
  */
 
 const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-const DEFAULT_MAX_EVENT_BYTES = 1024 * 1024;
 
 /** Une erreur de lecture : un code stable, un statut 5xx (une panne du service pour isProviderOutage). */
 function readError(code, message, statusCode = 502) {
@@ -25,11 +24,12 @@ function readError(code, message, statusCode = 502) {
 
 const limitOf = (value, fallback) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback);
 
+/* La limite d'un événement vaut par défaut celle de la réponse : l'événement final d'un flux (Responses, Ollama)
+   recopie toute la sortie, réflexion comprise ; une limite plus petite la refuserait alors que la réponse entière
+   passe. Plus basse si on la donne : une ligne sans fin est alors coupée plus tôt. */
 function limitsOf(io = {}) {
-  return {
-    maxResponseBytes: limitOf(io.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES),
-    maxEventBytes: limitOf(io.maxEventBytes, DEFAULT_MAX_EVENT_BYTES)
-  };
+  const maxResponseBytes = limitOf(io.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES);
+  return { maxResponseBytes, maxEventBytes: Math.min(limitOf(io.maxEventBytes, maxResponseBytes), maxResponseBytes) };
 }
 
 const tooLarge = (what, limit) => readError('AI_RESPONSE_TOO_LARGE', `The AI service sent ${what} larger than ${limit} bytes.`);
@@ -150,6 +150,20 @@ async function readEventStream(response, onEvent, io = {}) {
   dispatch();
 }
 
+/**
+ * Une fin sans texte ni appel d'outil n'est jamais une réponse : coupée à la limite de sortie (`AI_ANSWER_CUT`,
+ * un modèle qui a passé tous ses jetons à réfléchir), ou vide (`AI_EMPTY_ANSWER`). Statut 422 : le routeur passe au
+ * modèle suivant, mais ce n'est pas une panne pour les disjoncteurs (le service a répondu).
+ */
+function emptyAnswer(cut) {
+  return cut
+    ? readError('AI_ANSWER_CUT', 'The model reached its output limit before writing any answer (raise maxTokens, or lower its reasoning effort).', 422)
+    : readError('AI_EMPTY_ANSWER', 'The model gave an empty answer: no text and no tool call.', 422);
+}
+
+/** Le plafond de jetons de sortie atteint, d'après l'usage annoncé (un serveur qui ne dit pas « coupé »). */
+const reachedLimit = (usage, limit) => Boolean(usage && Number.isFinite(usage.output_tokens) && Number.isFinite(limit) && limit > 0 && usage.output_tokens >= limit);
+
 /** Le signal d'un appel : la limite de temps, jointe au départ de la personne. */
 function callSignal(io = {}, defaultTimeoutMs = 45_000) {
   const Signal = globalThis.AbortSignal;
@@ -160,6 +174,6 @@ function callSignal(io = {}, defaultTimeoutMs = 45_000) {
 const contentTypeOf = (response) => (response.headers && typeof response.headers.get === 'function' && response.headers.get('content-type')) || '';
 
 module.exports = {
-  readJsonBody, readEventStream, readError, callSignal, contentTypeOf, limitsOf,
-  DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MAX_EVENT_BYTES
+  readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, contentTypeOf, limitsOf,
+  DEFAULT_MAX_RESPONSE_BYTES
 };

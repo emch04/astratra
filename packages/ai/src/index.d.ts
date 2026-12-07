@@ -744,7 +744,7 @@ export interface FormatRequest extends Omit<ChatRequest, 'googleSearch'> {
 export interface ResponseLimits {
   /** Taille d'une réponse, corps ou flux. Défaut 16 Mio. */
   maxResponseBytes?: number;
-  /** Taille d'un événement du flux (une ligne sans fin comprise). Défaut 1 Mio. */
+  /** Taille d'un événement du flux (une ligne sans fin comprise). Défaut : `maxResponseBytes` (l'événement final recopie toute la sortie) ; plus bas pour couper plus tôt une ligne sans fin. */
   maxEventBytes?: number;
 }
 
@@ -758,7 +758,9 @@ export interface AnthropicToolCall extends ChatToolCall {
  * Une réponse non 2xx se résout en `{ status }`. Lèvent, avec un `statusCode` 5xx (une panne pour
  * isProviderOutage) : réponse trop grande (`AI_RESPONSE_TOO_LARGE`), illisible (`AI_RESPONSE_INVALID`), flux
  * interrompu (`AI_STREAM_INCOMPLETE`), erreur annoncée par le service (`AI_SERVICE_ERROR`, avec le statut
- * équivalent : 529 pour une surcharge Anthropic, 429 pour une limite).
+ * équivalent : 529 pour une surcharge Anthropic, 429 pour une limite). Lèvent avec le statut 422 (pas une panne) :
+ * une fin sans texte ni appel, coupée à la limite de sortie (`AI_ANSWER_CUT`, un modèle qui a tout passé à
+ * réfléchir) ou vide (`AI_EMPTY_ANSWER`) ; un texte n'est jamais rendu vide.
  */
 export function askAnthropicModel(
   /** `version` : `anthropic-version`, défaut '2026-10-21', qui refuse `temperature` (elle ne part alors jamais) ; '2023-06-01' pour la garder. Sans `key`, aucune clé n'est envoyée. */

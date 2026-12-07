@@ -263,8 +263,9 @@ createResponsesProvider({                      // POST /v1/responses, sans état
   `instructions` ; appels en `function_call` rattachés par `call_id`, résultats en `function_call_output` ; outils
   définis à plat ; `temperature` seulement demandée ; un refus (`refusal`) est rendu comme texte. Sans `getKey`,
   aucun en-tête `Authorization` (serveur local).
-- **Bornes** : `maxResponseBytes` (défaut 16 Mio, corps ou flux) et `maxEventBytes` (défaut 1 Mio, un événement du
-  flux, une ligne sans fin comprise) sont comptés pendant la lecture ; la limite de temps (`timeoutMs`) coupe aussi
+- **Bornes** : `maxResponseBytes` (défaut 16 Mio, corps ou flux) et `maxEventBytes` (un événement du flux, une ligne
+  sans fin comprise ; par défaut la même valeur, car l'événement final recopie toute la sortie, réflexion comprise ;
+  plus bas pour couper plus tôt une ligne sans fin) sont comptés pendant la lecture ; la limite de temps (`timeoutMs`) coupe aussi
   la lecture du corps et relâche la connexion. Les lignes SSE illisibles, commentaires et événements inconnus sont
   ignorés.
 - **Erreurs** : un statut non 2xx part au routeur comme pour les autres adaptateurs (`retry-after` lu, jamais la
@@ -272,6 +273,12 @@ createResponsesProvider({                      // POST /v1/responses, sans état
   (`AI_RESPONSE_INVALID`), flux fini sans son événement final (`AI_STREAM_INCOMPLETE`), erreur annoncée dans le flux
   (`AI_SERVICE_ERROR` : 529 pour une surcharge Anthropic, 500 pour `response.failed`) ; une limite annoncée dans le
   flux (`rate_limit_error`, `rate_limit_exceeded`) vaut 429.
+- **Modèle qui raisonne, réponse vide** : la réflexion n'est jamais montrée. Une fin **sans texte ni appel d'outil**
+  n'est jamais rendue comme une réponse (même en `detailed`) : `AI_ANSWER_CUT` quand la limite de sortie est atteinte
+  (`max_tokens`, `incomplete`, ou jetons de sortie au plafond : Ollama annonce alors `completed`), `AI_EMPTY_ANSWER`
+  sinon. Statut **422** : le routeur passe au modèle suivant, ce n'est pas une panne pour le disjoncteur. Un texte
+  arrivé au plafond de jetons est marqué `cut`. Pour un modèle qui raisonne, donnez assez de `maxTokens`, ou baissez
+  sa réflexion par `extra` (`reasoning: { effort: 'low' }` en Responses, accepté par Ollama ; `'none'` la coupe).
 - **Repos ou disjoncteur, la même règle que les autres adaptateurs** : un **429** (limite de débit) met le modèle
   **au repos** par le routeur (`cooldownOn`, `retry-after` compris) et n'ouvre pas le disjoncteur : le service n'est
   pas en panne, il demande d'attendre, et le retirer à toutes les requêtes serait une erreur. Un **529** (surcharge

@@ -20,13 +20,15 @@
  *     d'outils, elle voyage avec le premier appel (`thinkingBlocks`) et repart telle quelle, signature comprise, au
  *     tour suivant : l'API la redemande quand la réflexion est activée ;
  *   - en flux, un événement `error` (surcharge…) devient l'erreur de l'appel avec le statut HTTP équivalent, et un
- *     flux fini sans `message_stop` est une panne (502), pas une réponse.
+ *     flux fini sans `message_stop` est une panne (502), pas une réponse ;
+ *   - une fin sans texte ni appel (une réflexion seule) n'est jamais une réponse : `AI_ANSWER_CUT` quand la limite
+ *     de sortie est atteinte (`max_tokens`, ou jetons au plafond), `AI_EMPTY_ANSWER` sinon ; statut 422, pas une panne.
  */
 
 const { readRetryAfter } = require('./providerLimits');
 const { providerResult, readWrittenAnswer, toolCallOf, withoutThinking } = require('./modelAnswers');
 const { textReporter } = require('./streamedAnswer');
-const { readJsonBody, readEventStream, readError, callSignal, contentTypeOf } = require('./boundedBody');
+const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, contentTypeOf } = require('./boundedBody');
 
 const DEFAULT_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_VERSION = '2026-10-21';
@@ -154,6 +156,7 @@ function serviceError(error, fallbackStatus = 502) {
 async function readMessageStream(response, report, io) {
   const blocks = [];
   let stopReason = null;
+  let usage = null;
   let started = false;
   let stopped = false;
   let shown = '';
@@ -164,6 +167,7 @@ async function readMessageStream(response, report, io) {
     if (type === 'message_stop') { stopped = true; return; }
     if (type === 'message_delta') {
       if (event.delta && event.delta.stop_reason) stopReason = event.delta.stop_reason;
+      if (event.usage && typeof event.usage === 'object') usage = event.usage;
       return;
     }
     const index = Number.isInteger(event.index) && event.index >= 0 && event.index < 4096 ? event.index : null;
@@ -191,6 +195,7 @@ async function readMessageStream(response, report, io) {
   if (!started || !stopped) throw readError('AI_STREAM_INCOMPLETE', 'The AI service stream ended before message_stop.');
   return {
     stop_reason: stopReason,
+    ...(usage ? { usage } : {}),
     content: blocks.filter(Boolean).map(({ partial, ...block }) => (block.type === 'tool_use' ? { ...block, input: partial } : block))
   };
 }
@@ -223,6 +228,7 @@ async function askAnthropicModel(target, request, io = {}) {
   const settings = target || {};
   const signal = callSignal(io);
   const report = textReporter(io.onText);
+  const body = requestBody(settings, request || {}, Boolean(report));
   const headers = {
     'content-type': 'application/json',
     'anthropic-version': settings.version || DEFAULT_VERSION,
@@ -232,7 +238,7 @@ async function askAnthropicModel(target, request, io = {}) {
   const response = await io.fetch(settings.url || DEFAULT_URL, {
     method: 'POST',
     headers,
-    body: JSON.stringify(requestBody(settings, request || {}, Boolean(report))),
+    body: JSON.stringify(body),
     signal
   });
   if (!response.ok) {
@@ -252,7 +258,11 @@ async function askAnthropicModel(target, request, io = {}) {
   const text = withoutThinking(content.filter((block) => block.type === 'text').map((block) => (typeof block.text === 'string' ? block.text : '')).join(''));
   const written = readWrittenAnswer(text, Boolean(request && request.tools && request.tools.length));
   if (written) return { status: response.status, ...written };
-  return { status: response.status, text, cut: answer.stop_reason === 'max_tokens' || answer.stop_reason === 'model_context_window_exceeded' };
+  /* Coupée : arrêtée à sa longueur, ou jetons de sortie au plafond (un serveur compatible qui ne le dit pas). */
+  const cut = answer.stop_reason === 'max_tokens' || answer.stop_reason === 'model_context_window_exceeded' || reachedLimit(answer.usage, body.max_tokens);
+  /* Une réflexion seule (jamais montrée), ou rien : ce n'est pas une réponse. */
+  if (!text) throw emptyAnswer(cut);
+  return { status: response.status, text, cut };
 }
 
 /**
@@ -270,7 +280,7 @@ async function askAnthropicModel(target, request, io = {}) {
  * @param {boolean} [options.external] false pour un modèle sur cette machine : le routeur ne masque pas.
  * @param {number} [options.timeoutMs] `ctx.timeoutMs` le remplace pour un appel.
  * @param {number} [options.maxResponseBytes] taille d'une réponse (corps ou flux). Défaut 16 Mio.
- * @param {number} [options.maxEventBytes] taille d'un événement du flux. Défaut 1 Mio.
+ * @param {number} [options.maxEventBytes] taille d'un événement du flux. Défaut : celle de la réponse.
  * @param {object} [options.extra] joint à chaque requête (un modèle peut avoir le sien).
  * @param {object} [options.headers] en-têtes ajoutés (par exemple `anthropic-beta`).
  * @param {Function} [options.lane]

@@ -127,8 +127,42 @@ function responsesStream(items, { status = 'completed', incomplete = null, final
   return sse(events);
 }
 
+/**
+ * Le flux d'un modèle qui raisonne chez Ollama 0.31 (relevé sur un vrai serveur, qwen3.5) : `event:` nommé, des
+ * centaines de `response.reasoning_summary_text.delta`, un seul élément `reasoning` (résumé et `encrypted_content`
+ * en clair), aucun `output_text`, et `response.completed` en `completed` alors que les jetons de sortie sont au
+ * plafond. `text` ajoute un message après la réflexion ; `outputTokens` règle l'usage annoncé.
+ */
+function ollamaReasoningStream({ deltas = 1047, maxOutputTokens = 1200, outputTokens = maxOutputTokens, text = null, pieceSize = 0 } = {}) {
+  let sequence = 0;
+  const base = { id: 'resp_585272', object: 'response', model: 'qwen3.5:9b', max_output_tokens: maxOutputTokens, store: false, error: null, incomplete_details: null, reasoning: null, text: { format: { type: 'text' } } };
+  const pieces = Array.from({ length: deltas }, (_, i) => (i === 0 ? 'Thinking' : ` mot${i}`).padEnd(pieceSize, '.'));
+  const thinking = pieces.join('');
+  const reasoning = { id: 'rs_521585', type: 'reasoning', encrypted_content: thinking, summary: [{ type: 'summary_text', text: thinking }] };
+  const events = [
+    ['response.created', { response: { ...base, status: 'in_progress', output: [] }, sequence_number: sequence++, type: 'response.created' }],
+    ['response.in_progress', { response: { ...base, status: 'in_progress', output: [] }, sequence_number: sequence++, type: 'response.in_progress' }],
+    ['response.output_item.added', { item: { id: 'rs_521585', type: 'reasoning', summary: [] }, output_index: 0, sequence_number: sequence++, type: 'response.output_item.added' }]
+  ];
+  for (const delta of pieces) events.push(['response.reasoning_summary_text.delta', { delta, item_id: 'rs_521585', output_index: 0, sequence_number: sequence++, summary_index: 0, type: 'response.reasoning_summary_text.delta' }]);
+  events.push(['response.reasoning_summary_text.done', { item_id: 'rs_521585', output_index: 0, sequence_number: sequence++, summary_index: 0, text: thinking, type: 'response.reasoning_summary_text.done' }]);
+  events.push(['response.output_item.done', { item: reasoning, output_index: 0, sequence_number: sequence++, type: 'response.output_item.done' }]);
+  const output = [reasoning];
+  if (text !== null) {
+    const message = outputMessage(text, 'msg_1');
+    events.push(['response.output_item.added', { item: { ...message, status: 'in_progress', content: [] }, output_index: 1, sequence_number: sequence++, type: 'response.output_item.added' }]);
+    events.push(['response.output_text.delta', { delta: text, item_id: 'msg_1', output_index: 1, content_index: 0, sequence_number: sequence++, type: 'response.output_text.delta' }]);
+    events.push(['response.output_item.done', { item: message, output_index: 1, sequence_number: sequence++, type: 'response.output_item.done' }]);
+    output.push(message);
+  }
+  const usage = { input_tokens: 21, input_tokens_details: { cached_tokens: 0 }, output_tokens: outputTokens, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 21 + outputTokens };
+  const final = { ...base, status: 'completed', completed_at: 1796670258, output, usage };
+  events.push(['response.completed', { response: final, sequence_number: sequence, type: 'response.completed' }]);
+  return { stream: sse(events), body: final };
+}
+
 module.exports = {
   httpFixture, seeded, sse, writeInPieces, streamBack, sendJson,
   anthropicMessage, anthropicError, anthropicStream,
-  responsesBody, outputMessage, functionCall, responsesStream
+  responsesBody, outputMessage, functionCall, responsesStream, ollamaReasoningStream
 };
