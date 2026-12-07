@@ -3,6 +3,20 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-07 — `@astratra/ai` 2.1.0 (à publier) : les formats Anthropic Messages et OpenAI Responses
+
+### Versions
+`@astratra/ai` 2.1.0 (ajouts, aucun changement de comportement pour les adaptateurs existants).
+
+### Ajouté
+- **Anthropic Messages** (`POST /v1/messages`) : `askAnthropicModel`, `createAnthropicProvider`, `toAnthropicMessages`. Texte, réponse au fil de l'eau (`message_start`, `content_block_delta`… jusqu'à `message_stop`, `ping` compris), appels d'outils (`tool_use` / `tool_result`, résultats groupés dans le message qui suit les appels, `is_error` pour un résultat `{ error }`), image en base64, sortie structurée (`output_config.format`), outil `strict`, réflexion jamais montrée mais rendue avec le premier appel (`thinkingBlocks`) pour repartir au tour suivant. Clé dans `x-api-key`, `anthropic-version` à `2023-06-01` par défaut ; avec `version: '2026-10-21'`, `temperature` ne part jamais (cette version la refuse). Adresse d'Anthropic par défaut, ou celle d'un serveur compatible.
+- **OpenAI Responses et Open Responses** (`POST /v1/responses`) : `askResponsesModel`, `createResponsesProvider`, `toResponsesInput`. Toujours sans état (toute la conversation dans `input`, jamais `previous_response_id` ni `conversation`, même passés dans `extra`), `store: false` par défaut ; outils définis à plat avec `strict` explicite ; sortie structurée par `text.format` ; `function_call` / `function_call_output` rattachés par `call_id` ; flux assemblé même quand l'événement final ne porte pas la sortie (serveurs locaux). Sans `getKey`, aucune clé n'est envoyée (LM Studio, Ollama).
+- **Requête** : `responseFormat: { schema, name?, description?, strict? }` pour ces deux formats.
+- **Lecture bornée** des deux formats : `maxResponseBytes` (16 Mio par défaut) et `maxEventBytes` (1 Mio) comptés pendant la lecture, une ligne sans fin coupée sans attendre ; la limite de temps coupe aussi la lecture du corps et relâche la connexion. Réponse trop grande, illisible, flux fini sans son événement final ou erreur annoncée dans le flux : une erreur à statut 5xx (une panne pour `isProviderOutage`), avec un code stable ; une surcharge Anthropic vaut 529, une limite annoncée 429 (le repos du routeur, pas le disjoncteur).
+
+### Essais
+`packages/ai/__tests__/anthropicMessages.test.js` et `openaiResponses.test.js`, contre un faux serveur HTTP qui rejoue les corps et les flux de la documentation coupés en morceaux arbitraires (même au milieu d'un caractère) : réponse simple, transcription, image, outils, sortie structurée, réflexion, erreurs 429/529/5xx/4xx (statut, `retry-after`, panne ou non, jamais la clé), routeur avec secours, boucle `runToolLoop` complète et boucle `runAgentLoop`. `attaque-formats-flux.test.js` : SSE malformé, flux interminable, ligne sans fin, événement de milliers de lignes, flux et corps géants, corps qui n'arrive jamais, JSON illisible ou qui n'est pas un objet, outil inconnu et arguments illisibles (rien n'est exécuté), consigne cachée dans un résultat d'outil (encadrée par les garde-fous jusque dans la requête au service, action bloquée ; témoin sans consigne) et page qui tente de fermer son cadre. `formats-vrais-services.test.js` : contre les vrais services, seulement avec `AI_LIVE_TESTS=1` et des variables déjà présentes (sautés sinon). Les 72 premiers essais en échec avant le code ; 13 mutations des protections : 12 attrapées d'emblée, la treizième (le plafond d'un événement fait de nombreuses lignes `data:`) par l'essai ajouté pour elle.
+
 ## 2026-12-05 — `@astratra/security` 1.18.3 (à publier) : une mise à jour ne rend plus illisibles les valeurs déjà chiffrées
 
 ### Versions

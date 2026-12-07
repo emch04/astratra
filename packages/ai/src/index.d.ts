@@ -584,7 +584,7 @@ export interface ChatMessage {
   text?: string;
   content?: string;
   images?: Array<{ mimeType: string; data: string }>;
-  toolCalls?: Array<{ id: string; name: string; args: unknown; signature?: string }>;
+  toolCalls?: Array<{ id: string; name: string; args: unknown; signature?: string; thinkingBlocks?: Array<Record<string, unknown>> }>;
   toolCallId?: string;
   result?: unknown;
 }
@@ -720,6 +720,95 @@ export function createGeminiProvider(options: ChatProviderOptions & {
   extra?: Record<string, unknown>;
   /** Défaut : les modèles Gemma, qui ne prennent pas de consigne système. */
   noSystemInstruction?: (model: string) => boolean;
+}): Provider;
+
+/* ─────────────────── Anthropic Messages et OpenAI Responses ─────────────────── */
+
+/** Une sortie structurée demandée par schéma JSON (Messages : `output_config.format` ; Responses : `text.format`). */
+export interface ResponseFormatRequest {
+  schema: Record<string, unknown>;
+  /** Responses seulement (défaut 'response') : a-z, A-Z, 0-9, _ et -, 64 caractères au plus. */
+  name?: string;
+  /** Responses seulement. */
+  description?: string;
+  /** Responses seulement : défaut true. */
+  strict?: boolean;
+}
+
+/** Une requête pour Messages ou Responses : celle du pack, plus la sortie structurée. Un outil peut porter `strict: true`. */
+export interface FormatRequest extends Omit<ChatRequest, 'googleSearch'> {
+  responseFormat?: ResponseFormatRequest;
+}
+
+/** Les bornes de lecture d'une réponse : au-delà, l'appel lève `AI_RESPONSE_TOO_LARGE` (statut 502, une panne). */
+export interface ResponseLimits {
+  /** Taille d'une réponse, corps ou flux. Défaut 16 Mio. */
+  maxResponseBytes?: number;
+  /** Taille d'un événement du flux (une ligne sans fin comprise). Défaut 1 Mio. */
+  maxEventBytes?: number;
+}
+
+/** Un appel d'outil lu dans une réponse Messages : la réflexion qui le précède voyage avec le premier appel. */
+export interface AnthropicToolCall extends ChatToolCall {
+  /** Blocs `thinking` (signature comprise) ou `redacted_thinking`, à garder avec l'appel : ils repartent au tour suivant. */
+  thinkingBlocks?: Array<Record<string, unknown>>;
+}
+
+/**
+ * Une réponse non 2xx se résout en `{ status }`. Lèvent, avec un `statusCode` 5xx (une panne pour
+ * isProviderOutage) : réponse trop grande (`AI_RESPONSE_TOO_LARGE`), illisible (`AI_RESPONSE_INVALID`), flux
+ * interrompu (`AI_STREAM_INCOMPLETE`), erreur annoncée par le service (`AI_SERVICE_ERROR`, avec le statut
+ * équivalent : 529 pour une surcharge Anthropic, 429 pour une limite).
+ */
+export function askAnthropicModel(
+  /** `version` : `anthropic-version`, défaut '2023-06-01' ; avec '2026-10-21', `temperature` ne part jamais. Sans `key`, aucune clé n'est envoyée. */
+  target: { url?: string; key?: string; model: string; version?: string; extra?: Record<string, unknown>; headers?: Record<string, string> },
+  request: FormatRequest,
+  io: { fetch: FetchLike; signal?: AbortSignal; timeoutMs?: number; onText?: (shown: string) => void } & ResponseLimits
+): Promise<{ status: number; text?: string | null; toolCalls?: AnthropicToolCall[]; cut?: boolean; retryAfterMs?: number }>;
+
+/** La transcription du pack au format Messages : consigne réunie, rôles alternés, résultats d'outils groupés. */
+export function toAnthropicMessages(system: string | undefined, messages: ChatMessage[]): { system: string; messages: Array<Record<string, unknown>> };
+
+export function createAnthropicProvider(options: Omit<ChatProviderOptions, 'getKey' | 'toRequest'> & ResponseLimits & {
+  /** Défaut 'anthropic'. */
+  id?: string;
+  /** Défaut : le point d'accès d'Anthropic ; ou un serveur compatible Messages. */
+  url?: string | ((ctx: Record<string, unknown>) => string | null | undefined);
+  /** Absent : aucune clé n'est envoyée (un serveur local compatible). Rendant une valeur vide : le fournisseur est sauté. */
+  getKey?: (ctx: Record<string, unknown>) => Awaitable<string | null | undefined>;
+  version?: string;
+  external?: boolean;
+  extra?: Record<string, unknown>;
+  headers?: Record<string, string>;
+  toRequest?: (prompt: any, ctx: Record<string, unknown>) => FormatRequest;
+}): Provider;
+
+/**
+ * L'API Responses (OpenAI, et Open Responses : LM Studio, Ollama, vLLM) en mode sans état : toute la conversation
+ * repart dans `input`, jamais de `previous_response_id`. Mêmes erreurs qu'askAnthropicModel.
+ */
+export function askResponsesModel(
+  /** `store` : défaut false ; null ne l'envoie pas. Sans `key`, aucun en-tête Authorization. */
+  target: { url: string; key?: string; model: string; store?: boolean | null; extra?: Record<string, unknown>; headers?: Record<string, string> },
+  request: FormatRequest,
+  io: { fetch: FetchLike; signal?: AbortSignal; timeoutMs?: number; onText?: (shown: string) => void } & ResponseLimits
+): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; retryAfterMs?: number }>;
+
+/** La transcription du pack en éléments d'entrée Responses (messages, function_call, function_call_output). */
+export function toResponsesInput(messages: ChatMessage[]): Array<Record<string, unknown>>;
+
+export function createResponsesProvider(options: Omit<ChatProviderOptions, 'getKey' | 'toRequest'> & ResponseLimits & {
+  id: string;
+  /** L'adresse complète (…/v1/responses). Aucune par défaut. */
+  url: string | ((ctx: Record<string, unknown>) => string | null | undefined);
+  /** Absent : aucune clé n'est envoyée (un serveur local). Rendant une valeur vide : le fournisseur est sauté. */
+  getKey?: (ctx: Record<string, unknown>) => Awaitable<string | null | undefined>;
+  store?: boolean | null;
+  external?: boolean;
+  extra?: Record<string, unknown>;
+  headers?: Record<string, string>;
+  toRequest?: (prompt: any, ctx: Record<string, unknown>) => FormatRequest;
 }): Provider;
 
 /* ─────────────────── Outils natifs et leur boucle ─────────────────── */

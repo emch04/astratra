@@ -367,3 +367,23 @@ async function signatures() {
   void [signature, openaiProvider({ id: 'gateway', url: 'https://gateway.test', getKey: () => 'k', fetch: globalThis.fetch as never, thoughtSignatures: true })];
 }
 void signatures;
+
+/* 2.1.0 : Anthropic Messages et OpenAI Responses (sans état), sortie structurée, bornes de lecture. */
+import { askAnthropicModel, createAnthropicProvider, askResponsesModel, createResponsesProvider, toAnthropicMessages, toResponsesInput } from './src';
+import type { FormatRequest, AnthropicToolCall, ResponseLimits } from './src';
+async function formats() {
+  const fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  const request: FormatRequest = {
+    system: 's', messages: [{ role: 'user', text: 'x', images: [{ mimeType: 'image/png', data: 'AAAA' }] }],
+    tools: [{ name: 'lire', parameters: { type: 'object' }, strict: true }],
+    responseFormat: { name: 'fiche', schema: { type: 'object' }, strict: true }
+  };
+  const limits: ResponseLimits = { maxResponseBytes: 1024, maxEventBytes: 256 };
+  const anthropic = await askAnthropicModel({ model: 'm', key: 'k', version: '2026-10-21' }, request, { fetch, ...limits });
+  const thinking: AnthropicToolCall['thinkingBlocks'] = anthropic.toolCalls?.[0]?.thinkingBlocks;
+  const responses = await askResponsesModel({ url: 'http://127.0.0.1:1234/v1/responses', model: 'm', store: null }, request, { fetch, onText: (shown) => void shown });
+  void [thinking, responses.cut, toAnthropicMessages('s', request.messages).system, toResponsesInput(request.messages).length,
+    createAnthropicProvider({ fetch, models: [{ id: 'm' }], getKey: () => 'k', headers: { 'anthropic-beta': 'x' } }),
+    createResponsesProvider({ id: 'local', url: 'http://127.0.0.1:11434/v1/responses', fetch, external: false, toRequest: () => request })];
+}
+void formats;

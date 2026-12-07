@@ -16,6 +16,8 @@ module.exports = {
   ...require('./openaiCompatible'),
   ...require('./llamaCpp'),
   ...require('./gemini'),
+  ...require('./anthropicMessages'),
+  ...require('./openaiResponses'),
   ...require('./streamedAnswer'),
   ...require('./nativeTools'),
   ...require('./eventStream'),

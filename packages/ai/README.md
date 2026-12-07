@@ -8,8 +8,8 @@ provider, aucun outil métier — tout ça vient du projet consommateur. Le rout
 configuré, les clients de modèles locaux et les services vocaux ci-dessous
 partagent désormais les mécanismes utilisés par deux assistants d'IA en production. Ce
 qu'il fournit, c'est le mécanisme durement acquis : suivi de quota, ordre de
-fallback, cooldown/dégradation, deux adaptateurs HTTP sans dépendance (le
-format OpenAI et Gemini), et deux boucles d'agent (protocole écrit, ou
+fallback, cooldown/dégradation, quatre adaptateurs HTTP sans dépendance (le
+format OpenAI, Gemini, Anthropic Messages et OpenAI Responses), et deux boucles d'agent (protocole écrit, ou
 appels d'outils natifs).
 
 ## Gardes d'agent / Agent guards (`@astratra/ai/guards`)
@@ -225,6 +225,58 @@ d'`askChatModel` ou les options de `createOpenAICompatibleProvider`) ; jamais à
 autre fournisseur, qui pourrait refuser le champ. Un premier appel sans
 signature (venu d'un autre fournisseur) part chez Gemini avec la valeur de
 contournement de Google (`skip_thought_signature_validator`), sauf pour Gemma.
+
+### Anthropic Messages et OpenAI Responses (2.1.0)
+
+Deux adaptateurs de plus, au même niveau : même requête, même réponse, mêmes options (`id`, `url`, `getKey`,
+`models`, `fetch`, `lane`, `detailed`, `toRequest`, `extra`, `external`, `timeoutMs`). Aucun service n'est choisi
+par défaut : celui qui déploie déclare ceux qu'il veut.
+
+```js
+const { createAnthropicProvider, createResponsesProvider } = require('@astratra/ai');
+
+createAnthropicProvider({                      // POST /v1/messages ; adresse d'Anthropic par défaut
+  getKey: (ctx) => ctx.env.ANTHROPIC_API_KEY,
+  models: [{ id: process.env.ANTHROPIC_MODEL, complexity: ['agent'] }],
+  fetch, detailed: true, toRequest: (requete) => requete
+});
+createResponsesProvider({                      // POST /v1/responses, sans état
+  id: 'local', url: 'http://127.0.0.1:11434/v1/responses', external: false,   // Ollama, LM Studio : sans getKey
+  models: [{ id: process.env.LOCAL_MODEL }], fetch, detailed: true, toRequest: (requete) => requete
+});
+```
+
+- **Sortie structurée** : `responseFormat: { schema, name?, description?, strict? }` dans la requête. Messages :
+  `output_config.format` (`json_schema`) ; Responses : `text.format` (nom par défaut `response`, strict par défaut).
+  La réponse est le JSON, en texte : à lire et vérifier par l'appelant. Un outil peut porter `strict: true`
+  (Messages : `strict` ; Responses : `strict` part toujours, faux sauf demande, car l'API d'OpenAI le suppose vrai
+  quand il manque).
+- **Messages** : clé dans `x-api-key`, `anthropic-version` à `2023-06-01` par défaut (`version: '2026-10-21'`
+  possible : `temperature` ne part alors jamais, cette version la refuse) ; `temperature` ne part que demandée ;
+  les messages `system` de la transcription rejoignent la consigne ; les résultats d'outils partent groupés dans le
+  message `user` qui suit les appels, un résultat `{ error }` marqué `is_error`. La réflexion n'est jamais montrée ;
+  quand elle précède des appels, elle voyage dans `toolCalls[0].thinkingBlocks` : **gardez l'appel tel quel** dans
+  l'historique, elle repart avec lui (l'API la redemande quand la réflexion est activée).
+- **Responses** : toujours **sans état** (toute la conversation dans `input`, jamais `previous_response_id` ni
+  `conversation`, même passés dans `extra`), `store: false` par défaut (`store: null` ne l'envoie pas) ; consigne dans
+  `instructions` ; appels en `function_call` rattachés par `call_id`, résultats en `function_call_output` ; outils
+  définis à plat ; `temperature` seulement demandée ; un refus (`refusal`) est rendu comme texte. Sans `getKey`,
+  aucun en-tête `Authorization` (serveur local).
+- **Bornes** : `maxResponseBytes` (défaut 16 Mio, corps ou flux) et `maxEventBytes` (défaut 1 Mio, un événement du
+  flux, une ligne sans fin comprise) sont comptés pendant la lecture ; la limite de temps (`timeoutMs`) coupe aussi
+  la lecture du corps et relâche la connexion. Les lignes SSE illisibles, commentaires et événements inconnus sont
+  ignorés.
+- **Erreurs** : un statut non 2xx part au routeur comme pour les autres adaptateurs (`retry-after` lu, jamais la
+  clé). Lèvent avec un statut 5xx — une **panne** pour `isProviderOutage` : réponse trop grande
+  (`AI_RESPONSE_TOO_LARGE`), illisible (`AI_RESPONSE_INVALID`), flux fini sans son événement final
+  (`AI_STREAM_INCOMPLETE`), erreur annoncée dans le flux (`AI_SERVICE_ERROR` : 529 pour une surcharge Anthropic,
+  500 pour `response.failed`). Une limite annoncée (`rate_limit_error`, `rate_limit_exceeded`) vaut 429 : le repos
+  du routeur, pas le disjoncteur.
+
+Les essais rejouent chaque format contre un faux serveur HTTP (`__tests__/anthropicMessages.test.js`,
+`__tests__/openaiResponses.test.js`, attaques dans `__tests__/attaque-formats-flux.test.js`) ; ceux contre les vrais
+services (`__tests__/formats-vrais-services.test.js`) ne tournent qu'avec `AI_LIVE_TESTS=1` et des variables déjà
+présentes dans l'environnement.
 
 ### La réponse petit à petit (`onText`)
 

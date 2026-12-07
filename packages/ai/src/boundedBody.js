@@ -1,0 +1,165 @@
+/**
+ * Lire la réponse d'un service d'IA sans lui faire confiance : un corps (JSON entier ou flux SSE) borné en
+ * taille et en temps. Module interne, partagé par les adaptateurs Anthropic Messages et OpenAI Responses.
+ *
+ *   - la taille est comptée pendant la lecture : un corps géant, ou une ligne qui ne finit jamais, est coupé
+ *     AVANT d'être gardé en mémoire ;
+ *   - le temps : le signal de l'appel (limite de temps, départ de la personne) coupe aussi la lecture du corps,
+ *     et la connexion est relâchée ;
+ *   - un flux SSE : lignes `event:` et `data:` (plusieurs `data:` se joignent), un bloc vide termine l'événement ;
+ *     commentaires, `id:`, `retry:` et JSON illisible sont ignorés ;
+ *   - chaque erreur porte un statut (502 : le service a mal répondu) que le routeur et les disjoncteurs lisent,
+ *     jamais le contenu reçu ni la clé.
+ */
+
+const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+const DEFAULT_MAX_EVENT_BYTES = 1024 * 1024;
+
+/** Une erreur de lecture : un code stable, un statut 5xx (une panne du service pour isProviderOutage). */
+function readError(code, message, statusCode = 502) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  return error;
+}
+
+const limitOf = (value, fallback) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback);
+
+function limitsOf(io = {}) {
+  return {
+    maxResponseBytes: limitOf(io.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES),
+    maxEventBytes: limitOf(io.maxEventBytes, DEFAULT_MAX_EVENT_BYTES)
+  };
+}
+
+const tooLarge = (what, limit) => readError('AI_RESPONSE_TOO_LARGE', `The AI service sent ${what} larger than ${limit} bytes.`);
+
+/* Un morceau lu, ou l'abandon quand le signal s'interrompt (même si le lecteur l'ignore). */
+function readChunk(reader, signal) {
+  if (!signal) return reader.read();
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    reader.read().then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/* Chaque morceau d'un corps, la taille totale comptée ; le lecteur est relâché quoi qu'il arrive. */
+async function eachChunk(response, { maxResponseBytes, signal }, onChunk) {
+  const body = response && response.body;
+  if (!body || typeof body.getReader !== 'function') {
+    /* Un corps sans flux (un double d'essai, un relais qui a tout gardé) : lu d'un coup, borné de même. */
+    const text = typeof response.text === 'function' ? await response.text() : JSON.stringify(await response.json());
+    const bytes = Buffer.byteLength(text);
+    if (bytes > maxResponseBytes) throw tooLarge('a response', maxResponseBytes);
+    onChunk(new globalThis.TextEncoder().encode(text));
+    return;
+  }
+  const reader = body.getReader();
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await readChunk(reader, signal);
+      if (done) return;
+      total += value.byteLength;
+      if (total > maxResponseBytes) throw tooLarge('a response', maxResponseBytes);
+      onChunk(value);
+    }
+  } finally {
+    /* Relâcher la connexion : un service qui continue d'écrire n'est plus lu. */
+    reader.cancel().catch(() => {});
+  }
+}
+
+/**
+ * Le corps entier, lu comme du JSON.
+ * @throws AI_RESPONSE_TOO_LARGE, AI_RESPONSE_INVALID (502), ou la raison du signal.
+ */
+async function readJsonBody(response, io = {}) {
+  const { maxResponseBytes } = limitsOf(io);
+  const decoder = new globalThis.TextDecoder();
+  let text = '';
+  await eachChunk(response, { maxResponseBytes, signal: io.signal }, (chunk) => { text += decoder.decode(chunk, { stream: true }); });
+  text += decoder.decode();
+  try {
+    return JSON.parse(text);
+  } catch (_error) {
+    throw readError('AI_RESPONSE_INVALID', 'The AI service sent a body that is not JSON.');
+  }
+}
+
+/**
+ * Les événements d'un flux SSE : onEvent(données JSON, nom de l'événement ou ''). Un événement dont les données
+ * ne sont pas du JSON est ignoré ; `onEvent` peut lever pour arrêter la lecture (une erreur annoncée par le flux).
+ * @throws AI_RESPONSE_TOO_LARGE (un événement ou le flux trop grand), ou la raison du signal.
+ */
+async function readEventStream(response, onEvent, io = {}) {
+  const { maxResponseBytes, maxEventBytes } = limitsOf(io);
+  const decoder = new globalThis.TextDecoder();
+  let pending = '';
+  let name = '';
+  let data = [];
+  let dataBytes = 0;
+
+  const dispatch = () => {
+    if (!data.length) { name = ''; return; }
+    const raw = data.join('\n');
+    const eventName = name;
+    name = '';
+    data = [];
+    dataBytes = 0;
+    if (!raw.trim() || raw.trim() === '[DONE]') return;
+    let event;
+    try {
+      event = JSON.parse(raw);
+    } catch (_error) {
+      return;
+    }
+    if (event && typeof event === 'object' && !Array.isArray(event)) onEvent(event, eventName);
+  };
+  const line = (raw) => {
+    const text = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (text === '') return dispatch();
+    if (text.startsWith(':')) return undefined;
+    const colon = text.indexOf(':');
+    const field = colon < 0 ? text : text.slice(0, colon);
+    let value = colon < 0 ? '' : text.slice(colon + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    if (field === 'event') name = value;
+    else if (field === 'data') {
+      dataBytes += value.length + 1;
+      if (dataBytes > maxEventBytes) throw tooLarge('an event', maxEventBytes);
+      data.push(value);
+    }
+    return undefined;
+  };
+
+  await eachChunk(response, { maxResponseBytes, signal: io.signal }, (chunk) => {
+    pending += decoder.decode(chunk, { stream: true });
+    let end;
+    while ((end = pending.indexOf('\n')) >= 0) {
+      line(pending.slice(0, end));
+      pending = pending.slice(end + 1);
+    }
+    /* Une ligne qui ne finit jamais : coupée à la taille d'un événement, sans attendre la limite de temps. */
+    if (pending.length > maxEventBytes) throw tooLarge('an event', maxEventBytes);
+  });
+  pending += decoder.decode();
+  if (pending) line(pending);
+  dispatch();
+}
+
+/** Le signal d'un appel : la limite de temps, jointe au départ de la personne. */
+function callSignal(io = {}, defaultTimeoutMs = 45_000) {
+  const Signal = globalThis.AbortSignal;
+  const timeout = Signal.timeout(limitOf(io.timeoutMs, defaultTimeoutMs));
+  return io.signal ? Signal.any([io.signal, timeout]) : timeout;
+}
+
+const contentTypeOf = (response) => (response.headers && typeof response.headers.get === 'function' && response.headers.get('content-type')) || '';
+
+module.exports = {
+  readJsonBody, readEventStream, readError, callSignal, contentTypeOf, limitsOf,
+  DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MAX_EVENT_BYTES
+};
