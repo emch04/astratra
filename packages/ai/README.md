@@ -251,8 +251,9 @@ createResponsesProvider({                      // POST /v1/responses, sans état
   La réponse est le JSON, en texte : à lire et vérifier par l'appelant. Un outil peut porter `strict: true`
   (Messages : `strict` ; Responses : `strict` part toujours, faux sauf demande, car l'API d'OpenAI le suppose vrai
   quand il manque).
-- **Messages** : clé dans `x-api-key`, `anthropic-version` à `2023-06-01` par défaut (`version: '2026-10-21'`
-  possible : `temperature` ne part alors jamais, cette version la refuse) ; `temperature` ne part que demandée ;
+- **Messages** : clé dans `x-api-key`, `anthropic-version` à `2026-10-21` par défaut, la plus récente ; cette
+  version refuse `temperature`, qui ne part alors jamais. L'option `version` en choisit une autre (`'2023-06-01'`
+  pour garder une température choisie, qui ne part que demandée) ;
   les messages `system` de la transcription rejoignent la consigne ; les résultats d'outils partent groupés dans le
   message `user` qui suit les appels, un résultat `{ error }` marqué `is_error`. La réflexion n'est jamais montrée ;
   quand elle précède des appels, elle voyage dans `toolCalls[0].thinkingBlocks` : **gardez l'appel tel quel** dans
@@ -267,11 +268,17 @@ createResponsesProvider({                      // POST /v1/responses, sans état
   la lecture du corps et relâche la connexion. Les lignes SSE illisibles, commentaires et événements inconnus sont
   ignorés.
 - **Erreurs** : un statut non 2xx part au routeur comme pour les autres adaptateurs (`retry-after` lu, jamais la
-  clé). Lèvent avec un statut 5xx — une **panne** pour `isProviderOutage` : réponse trop grande
-  (`AI_RESPONSE_TOO_LARGE`), illisible (`AI_RESPONSE_INVALID`), flux fini sans son événement final
-  (`AI_STREAM_INCOMPLETE`), erreur annoncée dans le flux (`AI_SERVICE_ERROR` : 529 pour une surcharge Anthropic,
-  500 pour `response.failed`). Une limite annoncée (`rate_limit_error`, `rate_limit_exceeded`) vaut 429 : le repos
-  du routeur, pas le disjoncteur.
+  clé). Lèvent avec un statut 5xx : réponse trop grande (`AI_RESPONSE_TOO_LARGE`), illisible
+  (`AI_RESPONSE_INVALID`), flux fini sans son événement final (`AI_STREAM_INCOMPLETE`), erreur annoncée dans le flux
+  (`AI_SERVICE_ERROR` : 529 pour une surcharge Anthropic, 500 pour `response.failed`) ; une limite annoncée dans le
+  flux (`rate_limit_error`, `rate_limit_exceeded`) vaut 429.
+- **Repos ou disjoncteur, la même règle que les autres adaptateurs** : un **429** (limite de débit) met le modèle
+  **au repos** par le routeur (`cooldownOn`, `retry-after` compris) et n'ouvre pas le disjoncteur : le service n'est
+  pas en panne, il demande d'attendre, et le retirer à toutes les requêtes serait une erreur. Un **529** (surcharge
+  d'Anthropic), un **5xx**, un délai dépassé, une coupure réseau et les erreurs de lecture ci-dessus sont des
+  **pannes** pour `isProviderOutage` : ils comptent pour le disjoncteur du fournisseur. Un 400, 401, 403 ou 404 tient
+  à la requête ou à la clé : il ne met pas au repos et n'ouvre pas le disjoncteur (il compte seulement parmi les
+  échecs du modèle).
 
 Les essais rejouent chaque format contre un faux serveur HTTP (`__tests__/anthropicMessages.test.js`,
 `__tests__/openaiResponses.test.js`, attaques dans `__tests__/attaque-formats-flux.test.js`) ; ceux contre les vrais

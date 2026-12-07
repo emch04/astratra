@@ -12,7 +12,9 @@
  *     marqué `is_error` ;
  *   - `max_tokens` est obligatoire ; `temperature` ne part que demandée, et jamais avec la version d'API
  *     2026-10-21, qui la refuse (400) ;
- *   - la clé part dans `x-api-key` (accepté par toutes les versions), la version dans `anthropic-version` ;
+ *   - la clé part dans `x-api-key` (accepté par toutes les versions), la version dans `anthropic-version` :
+ *     2026-10-21 par défaut, la plus récente ; l'option `version` en choisit une autre (2023-06-01 pour garder
+ *     une température choisie) ;
  *   - la sortie structurée passe par `output_config.format` (`json_schema`), un outil strict par `strict: true` ;
  *   - la réflexion (blocs `thinking`, et `redacted_thinking`) n'est jamais montrée ; quand elle précède des appels
  *     d'outils, elle voyage avec le premier appel (`thinkingBlocks`) et repart telle quelle, signature comprise, au
@@ -27,7 +29,7 @@ const { textReporter } = require('./streamedAnswer');
 const { readJsonBody, readEventStream, readError, callSignal, contentTypeOf } = require('./boundedBody');
 
 const DEFAULT_URL = 'https://api.anthropic.com/v1/messages';
-const DEFAULT_VERSION = '2023-06-01';
+const DEFAULT_VERSION = '2026-10-21';
 /* Les versions qui refusent `temperature`, `top_p` et `top_k` (400 même à leur valeur par défaut). */
 const NO_SAMPLING = new Set(['2026-10-21']);
 
@@ -262,7 +264,7 @@ async function askAnthropicModel(target, request, io = {}) {
  *   compatible Messages).
  * @param {Function} [options.getKey] (ctx) => clé, relue à chaque appel ; sans clé, le fournisseur est sauté.
  *   Absent : aucune clé n'est envoyée (un serveur local compatible).
- * @param {string} [options.version] `anthropic-version`. Défaut '2023-06-01'.
+ * @param {string} [options.version] `anthropic-version`. Défaut '2026-10-21' (qui refuse `temperature`).
  * @param {object[]} options.models
  * @param {Function} options.fetch `ctx.fetch` le remplace pour un appel.
  * @param {boolean} [options.external] false pour un modèle sur cette machine : le routeur ne masque pas.

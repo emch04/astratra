@@ -45,20 +45,31 @@ describe('requête et réponse simples', () => {
     const [request] = fake.requests;
     expect(request.path).toBe('/v1/messages');
     expect(request.headers['x-api-key']).toBe(KEY);
-    expect(request.headers['anthropic-version']).toBe('2023-06-01');
+    expect(request.headers['anthropic-version']).toBe('2026-10-21');
     expect(request.headers['content-type']).toBe('application/json');
     expect(request.headers.authorization).toBeUndefined();
     expect(request.body).toEqual({ model: 'claude-test', max_tokens: 1200, system: 'Tu es utile.', messages: [{ role: 'user', content: 'Salut' }] });
     expect(request.raw.toString()).not.toContain(KEY);
   });
 
-  test('la température ne part que demandée, et jamais avec la version 2026-10-21 (qui la refuse)', async () => {
+  test('version 2026-10-21 par défaut, sans température (elle la refuse) ; une autre version par l’option, température comprise', async () => {
     const fake = await server(({ res }) => sendJson(res, anthropicMessage([{ type: 'text', text: 'ok' }])));
     await ask(fake.url, { messages: [{ role: 'user', text: 'a' }], temperature: 0.2 });
-    await ask(fake.url, { messages: [{ role: 'user', text: 'a' }], temperature: 0.2 }, {}, { version: '2026-10-21' });
-    expect(fake.requests[0].body.temperature).toBe(0.2);
-    expect(fake.requests[1].headers['anthropic-version']).toBe('2026-10-21');
-    expect(fake.requests[1].body).not.toHaveProperty('temperature');
+    await ask(fake.url, { messages: [{ role: 'user', text: 'a' }], temperature: 0.2 }, {}, { version: '2023-06-01' });
+    await ask(fake.url, { messages: [{ role: 'user', text: 'a' }] }, {}, { version: '2023-06-01' });
+    expect(fake.requests[0].headers['anthropic-version']).toBe('2026-10-21');
+    expect(fake.requests[0].body).not.toHaveProperty('temperature');
+    expect(fake.requests[1].headers['anthropic-version']).toBe('2023-06-01');
+    expect(fake.requests[1].body.temperature).toBe(0.2);
+    expect(fake.requests[2].body).not.toHaveProperty('temperature');
+  });
+
+  test('le fournisseur envoie 2026-10-21 par défaut, ou la version de son option `version`', async () => {
+    const fake = await server(({ res }) => sendJson(res, anthropicMessage([{ type: 'text', text: 'ok' }])));
+    const url = `${fake.url}/v1/messages`;
+    await createAnthropicProvider({ url, getKey: () => KEY, fetch: globalThis.fetch }).call('a', {}, { id: 'm' });
+    await createAnthropicProvider({ url, getKey: () => KEY, fetch: globalThis.fetch, version: '2023-06-01' }).call('a', {}, { id: 'm' });
+    expect(fake.requests.map((request) => request.headers['anthropic-version'])).toEqual(['2026-10-21', '2023-06-01']);
   });
 
   test('une réponse arrêtée à sa longueur le dit ; la réflexion n’est jamais montrée', async () => {

@@ -761,7 +761,7 @@ export interface AnthropicToolCall extends ChatToolCall {
  * équivalent : 529 pour une surcharge Anthropic, 429 pour une limite).
  */
 export function askAnthropicModel(
-  /** `version` : `anthropic-version`, défaut '2023-06-01' ; avec '2026-10-21', `temperature` ne part jamais. Sans `key`, aucune clé n'est envoyée. */
+  /** `version` : `anthropic-version`, défaut '2026-10-21', qui refuse `temperature` (elle ne part alors jamais) ; '2023-06-01' pour la garder. Sans `key`, aucune clé n'est envoyée. */
   target: { url?: string; key?: string; model: string; version?: string; extra?: Record<string, unknown>; headers?: Record<string, string> },
   request: FormatRequest,
   io: { fetch: FetchLike; signal?: AbortSignal; timeoutMs?: number; onText?: (shown: string) => void } & ResponseLimits
@@ -777,6 +777,7 @@ export function createAnthropicProvider(options: Omit<ChatProviderOptions, 'getK
   url?: string | ((ctx: Record<string, unknown>) => string | null | undefined);
   /** Absent : aucune clé n'est envoyée (un serveur local compatible). Rendant une valeur vide : le fournisseur est sauté. */
   getKey?: (ctx: Record<string, unknown>) => Awaitable<string | null | undefined>;
+  /** `anthropic-version`. Défaut '2026-10-21'. */
   version?: string;
   external?: boolean;
   extra?: Record<string, unknown>;
