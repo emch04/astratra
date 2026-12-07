@@ -52,6 +52,9 @@ function createProviderRouter(config = {}) {
     /* 'try' : quand tous les candidats se reposent, on les essaie quand même —
        un repos est une supposition, pas un refus. */
     whenAllCooling: config.whenAllCooling === 'try' ? 'try' : 'skip',
+    /* false : dès qu'un texte est parti par `onText`, le routeur ne passe plus au modèle suivant (deux réponses se
+       mêleraient chez la personne) ; l'échec remonte, marqué `afterText`. Par défaut, comme avant : le secours reprend. */
+    fallbackAfterText: config.fallbackAfterText !== false,
     now: typeof config.now === 'function' ? config.now : Date.now
   };
   /* One circuit per PROVIDER, never one for all: a provider that is down must
@@ -84,6 +87,19 @@ function createProviderRouter(config = {}) {
     const providerCtx = masker ? withoutMasker(ctx) : ctx;
     const accepts = typeof request.accepts === 'function' ? request.accepts : null;
     const partial = typeof request.partial === 'function' ? request.partial : null;
+    const fallbackAfterText = typeof request.fallbackAfterText === 'boolean' ? request.fallbackAfterText : options.fallbackAfterText;
+    /* Un texte non vide est-il parti vers la personne ? Suivi seulement quand le secours doit s'arrêter là. */
+    let textSent = false;
+    const watchedCtx = !fallbackAfterText && typeof providerCtx.onText === 'function'
+      ? { ...providerCtx, onText: (text) => { if (text) textSent = true; return providerCtx.onText(text); } }
+      : providerCtx;
+    const stopAfterText = (cause, errorsSoFar) => {
+      const error = new AppError(`The AI model failed after its first text was sent; no fallback.${cause ? ` ${cause}` : ''}`, (errorsSoFar[errorsSoFar.length - 1] && errorsSoFar[errorsSoFar.length - 1].statusCode) || 502);
+      error.code = 'AI_FAILED_AFTER_TEXT';
+      error.afterText = true;
+      error.errors = errorsSoFar;
+      return error;
+    };
 
     /* Un fournisseur sans clé (ou éteint) est sauté sans bruit : ni quota, ni échec. */
     const reachable = [];
@@ -115,7 +131,7 @@ function createProviderRouter(config = {}) {
          (`external: false`) gets the text as it is. */
       const outbound = masker && provider.external !== false;
       /* Un texte masqué ne se montre pas en cours de route : `onText` ne part qu'aux fournisseurs non masqués. */
-      const callCtx = outbound && providerCtx.onText ? { ...providerCtx, onText: undefined } : providerCtx;
+      const callCtx = outbound && providerCtx.onText ? { ...providerCtx, onText: undefined } : watchedCtx;
       const send = async () => provider.call(outbound ? await masker.maskAsync(prompt) : prompt, callCtx, model);
 
       let raw;
@@ -135,6 +151,7 @@ function createProviderRouter(config = {}) {
         }
         markFailure(state, key, error, options);
         redis.mirrorFailure(key, state.models[key]);
+        if (textSent) throw stopAfterText(`${key}: ${error && error.message}`, errors);
         continue;
       }
       clearFailures(state, key);
@@ -143,6 +160,8 @@ function createProviderRouter(config = {}) {
       /* Une réponse coupée à sa longueur n'est pas donnée tant qu'un autre
          modèle peut la finir : gardée en dernier recours. */
       if (partial && partial(value) && (!accepts || accepts(value))) {
+        /* Déjà montrée en partie : on la garde telle quelle, sans faire finir par un autre modèle. */
+        if (textSent) return { value, provider: provider.id, model: model.id, key, partial: true };
         kept = kept || { value, provider: provider.id, model: model.id, key, partial: true };
         last = `${key} stopped short`;
         continue;
@@ -151,6 +170,7 @@ function createProviderRouter(config = {}) {
         /* Une réponse que l'appelant refuse (outil inconnu, texte vide) passe
            au modèle suivant ; ce n'est pas une panne du modèle. */
         last = `${key} gave a response that was not accepted`;
+        if (textSent) throw stopAfterText(last, errors);
         continue;
       }
       return { value, provider: provider.id, model: model.id, key, partial: false };

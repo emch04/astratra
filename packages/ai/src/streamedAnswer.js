@@ -14,11 +14,13 @@ const { withoutThinking } = require('./modelAnswers');
 
 const WRITTEN_CALL = /<tool_call>|<function=/;
 
-async function readServerEvents(response, onEvent) {
+async function readServerEvents(response, onEvent, options = {}) {
   const body = response && response.body;
+  const firstByte = typeof options.onFirstByte === 'function' ? options.onFirstByte : null;
   if (!body || typeof body.getReader !== 'function') {
     /* Un corps sans flux (un double de test, un relais qui a tout gardé) : lu d'un coup. */
     const text = typeof response.text === 'function' ? await response.text() : '';
+    if (firstByte) firstByte();
     for (const line of text.split(/\r?\n/)) readLine(line, onEvent);
     return;
   }
@@ -28,6 +30,7 @@ async function readServerEvents(response, onEvent) {
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
+    if (firstByte) firstByte();
     pending += decoder.decode(value, { stream: true });
     let end;
     while ((end = pending.indexOf('\n')) >= 0) {
@@ -53,23 +56,27 @@ function readLine(raw, onEvent) {
   onEvent(event);
 }
 
-function visibleSoFar(raw) {
+function visibleSoFar(raw, options = {}) {
   const text = String(raw || '');
   if (WRITTEN_CALL.test(text)) return '';
-  let shown = withoutThinking(text);
+  const keep = Boolean(options.keepTrailingSpace);
+  let shown = withoutThinking(text, { keepTrailingSpace: keep });
   /* Une balise pas encore fermée en fin de texte (« <thi », « <tool_c ») : attendue avant d'être montrée. */
   const open = shown.lastIndexOf('<');
-  if (open >= 0 && !shown.includes('>', open)) shown = shown.slice(0, open).trimEnd();
+  if (open >= 0 && !shown.includes('>', open)) shown = keep ? shown.slice(0, open) : shown.slice(0, open).trimEnd();
   if (/^[[{]/.test(shown)) return '';
   return shown;
 }
 
-/** Un `onText` qui ne prévient que quand le texte montré change, et qui ne lève jamais chez l'appelant. */
-function textReporter(onText) {
+/**
+ * Un `onText` qui ne prévient que quand le texte montré change, et qui ne lève jamais chez l'appelant.
+ * `keepTrailingSpace` : les blancs de fin restent (on sait si le dernier mot est fini).
+ */
+function textReporter(onText, options = {}) {
   if (typeof onText !== 'function') return null;
   let last = '';
   return (raw) => {
-    const shown = visibleSoFar(raw);
+    const shown = visibleSoFar(raw, options);
     if (shown === last) return;
     last = shown;
     try {

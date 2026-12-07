@@ -26,7 +26,7 @@ export interface GuardPolicy {
 /** One per decision, for logging. Numbers, codes and category names: never the text. */
 export interface GuardEvent {
   type: 'guard';
-  guard: 'input' | 'toolResult' | 'output' | 'beforeAction';
+  guard: 'input' | 'toolResult' | 'output' | 'outputStream' | 'beforeAction';
   runId: string;
   mode: RunMode;
   at: string;
@@ -132,6 +132,12 @@ export interface Guards {
   toolResult(result: unknown, run: GuardRun, context?: ToolResultContext): Promise<ToolResultOutcome>;
   output(text: string, run: GuardRun, context?: { sources?: string[] }): Promise<OutputResult>;
   beforeAction(action: { name?: string; [key: string]: unknown }, run: GuardRun, context?: { humanConfirmed?: boolean }): Promise<{ decision: GuardDecision; reason?: string; needsConfirmation: boolean }>;
+  /**
+   * A reply checked while it streams: text released word by word, secrets held until settled then removed, except
+   * those the person gave (`run.allowed`). Emits one `outputStream` event at `end()`, never the text. Moderation and
+   * grounding still need `output()` on the finished reply.
+   */
+  streamOutput(run: GuardRun, options?: Omit<StreamingLeakFilterOptions, 'allowed'>): StreamingLeakFilter;
   /** The state of a run as JSON, to resume it after a restart. */
   exportRun(run: GuardRun): GuardRunSnapshot;
   /** A run identical to the exported one (same tokens, same confirmation flag). */
@@ -140,6 +146,25 @@ export interface Guards {
   subscribe(listener: (event: GuardEvent) => void): () => void;
   policy: Required<GuardPolicy>;
 }
+
+export interface StreamingLeakFilterOptions {
+  /** Receives each safe chunk, in order (append them); a throw is ignored. */
+  onText?: (chunk: string) => void;
+  /** Detectors. Default: apiKey, jwt, privateKey. */
+  types?: PersonalDataType[];
+  /** A secret allowed back (one the person gave). */
+  allowed?: (secret: { type: PersonalDataType; value: string; key: string }) => boolean;
+  /** Default `[<type> removed]`. */
+  replacement?: string | ((secret: { type: PersonalDataType }) => string);
+}
+export interface StreamingLeakFilter {
+  /** The WHOLE visible text so far (what `onText` gives); a text that does not extend what was released is ignored. */
+  push(text: string): void;
+  /** Releases the rest; a final text (no stream) completes what was released when it extends it. */
+  end(finalText?: string): { text: string; removed: number };
+}
+/** The streaming leak filter on its own (no guards, no run). */
+export function createStreamingLeakFilter(options?: StreamingLeakFilterOptions): StreamingLeakFilter;
 
 export function createGuards(options?: CreateGuardsOptions): Guards;
 /** Every check on, failClosed for actions, 0.3 injection threshold before an action, leaks and unsafe replies blocked. */

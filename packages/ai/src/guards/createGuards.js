@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { createReversibleMasker } = require('../masking');
 const { frameUntrusted, windowsOf } = require('./frame');
 const { findPersonalData } = require('./leaks');
+const { createStreamingLeakFilter } = require('./stream');
 
 /**
  * Guards for an AI agent, independent of the AI provider.
@@ -432,6 +433,39 @@ function createGuards(options = {}) {
     };
   }
 
+  /* ---- streamOutput ---------------------------------------------------------- */
+
+  /**
+   * La réponse en flux : le texte part par mots vérifiés pendant qu'il s'écrit (createStreamingLeakFilter), les
+   * secrets retenus jusqu'à être tranchés puis retirés, sauf ceux que la personne a donnés (`run.allowed`) ou que
+   * `output.allowLeak` permet. Détecteurs : `options.types`, sinon les secrets (apiKey, jwt, privateKey).
+   * Un évènement `outputStream` à la fin (`flag` quand un secret a été retiré), sans le texte. La modération et
+   * l'ancrage, qui lisent la réponse entière, restent à `output()` une fois la réponse finie.
+   */
+  function streamOutput(run, streamOptions = {}) {
+    const allow = typeof outputOptions.allowLeak === 'function' ? outputOptions.allowLeak : () => false;
+    const filter = createStreamingLeakFilter({
+      ...streamOptions,
+      allowed: (secret) => run.allowed.has(secret.key) || Boolean(allow(secret, run))
+    });
+    let reported = null;
+    return {
+      push: (text) => filter.push(text),
+      end(finalText) {
+        const result = filter.end(finalText);
+        if (!reported) {
+          reported = decide('outputStream', run, {
+            decision: result.removed ? 'flag' : 'allow',
+            reasons: result.removed ? ['personal_data_leak'] : [],
+            degraded: [],
+            metrics: { chars: result.text.length, removed: result.removed }
+          });
+        }
+        return result;
+      }
+    };
+  }
+
   /* ---- beforeAction ---------------------------------------------------------- */
 
   function beforeAction(action, run, context = {}) {
@@ -453,6 +487,7 @@ function createGuards(options = {}) {
     output,
     // async-shaped like the others, so the four compose the same way
     beforeAction: async (action, run, context) => beforeAction(action, run, context),
+    streamOutput,
     exportRun,
     restoreRun,
     /** Listen to every event, as `onEvent` does; returns the function that stops listening. */

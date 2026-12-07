@@ -387,3 +387,24 @@ async function formats() {
     createResponsesProvider({ id: 'local', url: 'http://127.0.0.1:11434/v1/responses', fetch, external: false, toRequest: () => request })];
 }
 void formats;
+
+/* 2.1.0 : service sans clé, réglages laissés au service, délai de première réponse, refus, secours après texte,
+   blancs de fin, garde-fous en flux. */
+import { createOpenAICompatibleProvider as chatProvider, askChatModel as chatAsk, createProviderRouter as routerOf, visibleSoFar as visible } from './src';
+import type { DetailedAnswer as Detailed } from './src';
+import { createStreamingLeakFilter, createGuards as guardsOf } from './src/guards';
+import type { StreamingLeakFilter } from './src/guards';
+async function serie2(fetch: FetchLikeForTypes) {
+  const local = chatProvider({ id: 'local', url: 'http://127.0.0.1:8080/v1/chat/completions', fetch, temperature: null, maxTokens: null, firstByteTimeoutMs: 30_000 });
+  const optional = chatProvider({ id: 'opt', url: 'http://127.0.0.1:8080/v1/chat/completions', getKey: () => '', optionalKey: true, fetch });
+  const answer = await chatAsk({ url: 'u', model: 'm' }, { messages: [], temperature: null, maxTokens: null }, { fetch, firstByteTimeoutMs: 1000, keepTrailingSpace: true });
+  const refused: true | undefined = answer.refused;
+  const router = routerOf({ providers: [local, optional], fallbackAfterText: false });
+  const detailed: Detailed = { text: 'x', toolCalls: [], cut: false, refused: true };
+  const filter: StreamingLeakFilter = createStreamingLeakFilter({ onText: (chunk) => void chunk, replacement: '[secret retiré]', types: ['apiKey'] });
+  filter.push('Bonjour ');
+  const done: { text: string; removed: number } = filter.end();
+  void [refused, router, detailed, done, visible('x ', { keepTrailingSpace: true }), guardsOf];
+}
+type FetchLikeForTypes = Parameters<typeof chatAsk>[2]['fetch'];
+void serie2;

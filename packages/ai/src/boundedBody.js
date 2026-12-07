@@ -46,11 +46,12 @@ function readChunk(reader, signal) {
 }
 
 /* Chaque morceau d'un corps, la taille totale comptée ; le lecteur est relâché quoi qu'il arrive. */
-async function eachChunk(response, { maxResponseBytes, signal }, onChunk) {
+async function eachChunk(response, { maxResponseBytes, signal, onFirstByte }, onChunk) {
   const body = response && response.body;
   if (!body || typeof body.getReader !== 'function') {
     /* Un corps sans flux (un double d'essai, un relais qui a tout gardé) : lu d'un coup, borné de même. */
     const text = typeof response.text === 'function' ? await response.text() : JSON.stringify(await response.json());
+    if (onFirstByte) onFirstByte();
     const bytes = Buffer.byteLength(text);
     if (bytes > maxResponseBytes) throw tooLarge('a response', maxResponseBytes);
     onChunk(new globalThis.TextEncoder().encode(text));
@@ -62,6 +63,7 @@ async function eachChunk(response, { maxResponseBytes, signal }, onChunk) {
     for (;;) {
       const { value, done } = await readChunk(reader, signal);
       if (done) return;
+      if (total === 0 && onFirstByte) onFirstByte();
       total += value.byteLength;
       if (total > maxResponseBytes) throw tooLarge('a response', maxResponseBytes);
       onChunk(value);
@@ -80,7 +82,7 @@ async function readJsonBody(response, io = {}) {
   const { maxResponseBytes } = limitsOf(io);
   const decoder = new globalThis.TextDecoder();
   let text = '';
-  await eachChunk(response, { maxResponseBytes, signal: io.signal }, (chunk) => { text += decoder.decode(chunk, { stream: true }); });
+  await eachChunk(response, { maxResponseBytes, signal: io.signal, onFirstByte: io.onFirstByte }, (chunk) => { text += decoder.decode(chunk, { stream: true }); });
   text += decoder.decode();
   try {
     return JSON.parse(text);
@@ -135,7 +137,7 @@ async function readEventStream(response, onEvent, io = {}) {
     return undefined;
   };
 
-  await eachChunk(response, { maxResponseBytes, signal: io.signal }, (chunk) => {
+  await eachChunk(response, { maxResponseBytes, signal: io.signal, onFirstByte: io.onFirstByte }, (chunk) => {
     pending += decoder.decode(chunk, { stream: true });
     let end;
     while ((end = pending.indexOf('\n')) >= 0) {
@@ -164,16 +166,44 @@ function emptyAnswer(cut) {
 /** Le plafond de jetons de sortie atteint, d'après l'usage annoncé (un serveur qui ne dit pas « coupé »). */
 const reachedLimit = (usage, limit) => Boolean(usage && Number.isFinite(usage.output_tokens) && Number.isFinite(limit) && limit > 0 && usage.output_tokens >= limit);
 
-/** Le signal d'un appel : la limite de temps, jointe au départ de la personne. */
-function callSignal(io = {}, defaultTimeoutMs = 45_000) {
+/**
+ * Le délai de première réponse (`firstByteTimeoutMs`), distinct du délai total : le service doit avoir commencé à
+ * répondre (en flux, un premier octet du corps ; sinon, ses en-têtes), ensuite la réponse prend le temps qu'il faut,
+ * jusqu'au délai total. Dépassé : `AI_FIRST_BYTE_TIMEOUT`, statut 504 (une panne pour les disjoncteurs).
+ * @returns {{ signal: AbortSignal|null, done: () => void }}
+ */
+function firstByteWatch(io = {}) {
+  const ms = io.firstByteTimeoutMs;
+  if (!Number.isFinite(ms) || ms <= 0) return { signal: null, done() {} };
+  const controller = new globalThis.AbortController();
+  const timer = setTimeout(() => controller.abort(readError('AI_FIRST_BYTE_TIMEOUT', `The AI service did not start answering within ${ms} ms.`, 504)), ms);
+  return { signal: controller.signal, done() { clearTimeout(timer); } };
+}
+
+/** Le signal d'un appel : la limite de temps, jointe au départ de la personne (et au délai de première réponse). */
+function callSignal(io = {}, defaultTimeoutMs = 45_000, extra = null) {
   const Signal = globalThis.AbortSignal;
   const timeout = Signal.timeout(limitOf(io.timeoutMs, defaultTimeoutMs));
-  return io.signal ? Signal.any([io.signal, timeout]) : timeout;
+  const signals = [io.signal, timeout, extra].filter(Boolean);
+  return signals.length === 1 ? timeout : Signal.any(signals);
+}
+
+/**
+ * Le fetch d'un appel sous délai de première réponse : quand le délai coupe, l'erreur levée est la sienne (et pas
+ * l'« AbortError » générique qu'un fetch peut rendre).
+ */
+async function guardedFetch(watch, run) {
+  try {
+    return await run();
+  } catch (error) {
+    if (watch.signal && watch.signal.aborted) throw watch.signal.reason;
+    throw error;
+  }
 }
 
 const contentTypeOf = (response) => (response.headers && typeof response.headers.get === 'function' && response.headers.get('content-type')) || '';
 
 module.exports = {
-  readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, contentTypeOf, limitsOf,
+  readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, firstByteWatch, guardedFetch, contentTypeOf, limitsOf,
   DEFAULT_MAX_RESPONSE_BYTES
 };

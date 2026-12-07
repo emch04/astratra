@@ -201,7 +201,9 @@ describe('createOpenAICompatibleProvider', () => {
 
   test('wiring mistakes are refused up front', () => {
     expect(() => createOpenAICompatibleProvider({ url: 'u', getKey: () => 'k', fetch: () => {} })).toThrow(/id/);
-    expect(() => createOpenAICompatibleProvider({ id: 'p', url: 'u', fetch: () => {} })).toThrow(/getKey/);
+    /* 2.1.0 : sans getKey, un service sans clé (local) ; un getKey qui n'est pas une fonction reste une erreur. */
+    expect(() => createOpenAICompatibleProvider({ id: 'p', url: 'u', fetch: () => {} })).not.toThrow();
+    expect(() => createOpenAICompatibleProvider({ id: 'p', url: 'u', getKey: 'k', fetch: () => {} })).toThrow(/getKey/);
     expect(() => createOpenAICompatibleProvider({ id: 'p', url: 'u', getKey: () => 'k' })).toThrow(/fetch/);
   });
 });

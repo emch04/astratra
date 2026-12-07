@@ -29,7 +29,8 @@
 const { readRetryAfter } = require('./providerLimits');
 const { providerResult, readWrittenAnswer, toolCallOf, withoutThinking } = require('./modelAnswers');
 const { textReporter } = require('./streamedAnswer');
-const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, contentTypeOf } = require('./boundedBody');
+const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, firstByteWatch, guardedFetch, contentTypeOf } = require('./boundedBody');
+const { requestDefaults, callTimings } = require('./modelAnswers');
 
 const textOf = (message) => (message.text === undefined ? message.content : message.text);
 const argsOf = (args) => (args && typeof args === 'object' && !Array.isArray(args) ? args : {});
@@ -89,10 +90,11 @@ function requestBody(target, request, stream) {
     model: target.model,
     ...(request.system ? { instructions: request.system } : {}),
     input: toResponsesInput(request.messages),
-    max_output_tokens: request.maxTokens || 1200
+    /* null : laissée au service. */
+    ...(request.maxTokens === null ? {} : { max_output_tokens: request.maxTokens || 1200 })
   };
   if (target.store !== null) body.store = target.store === undefined ? false : target.store;
-  if (request.temperature !== undefined) body.temperature = request.temperature;
+  if (request.temperature !== undefined && request.temperature !== null) body.temperature = request.temperature;
   if (request.tools && request.tools.length) body.tools = request.tools.map(toolOf);
   if (request.responseFormat && request.responseFormat.schema) body.text = { format: formatOf(request.responseFormat) };
   /* `extra` règle le service (effort de réflexion…) ; il ne remplace ni la transcription ni le flux, et ne
@@ -146,6 +148,7 @@ async function readResponseStream(response, report, io) {
     const item = itemAt(event);
     if (!item || typeof event !== 'object') return;
     if ((type === 'response.output_text.delta' || type === 'response.refusal.delta') && typeof event.delta === 'string') {
+      if (type === 'response.refusal.delta') item.refusal = true;
       item.text += event.delta;
       shown += event.delta;
       report(shown);
@@ -157,9 +160,9 @@ async function readResponseStream(response, report, io) {
   }, io);
   if (!final) throw readError('AI_STREAM_INCOMPLETE', 'The AI service stream ended without a final response event.');
   if (Array.isArray(final.output) && final.output.length) return final;
-  const output = items.filter(Boolean).map(({ text, done: _done, ...item }) => {
+  const output = items.filter(Boolean).map(({ text, done: _done, refusal, ...item }) => {
     if (item.type !== 'message') return item;
-    const parts = Array.isArray(item.content) && item.content.length ? item.content : [{ type: 'output_text', text }];
+    const parts = Array.isArray(item.content) && item.content.length ? item.content : [refusal ? { type: 'refusal', refusal: text } : { type: 'output_text', text }];
     return { ...item, content: parts };
   });
   return { ...final, output };
@@ -189,12 +192,20 @@ function textOfOutput(output) {
  */
 async function askResponsesModel(target, request, io = {}) {
   if (typeof io.fetch !== 'function') throw new Error('askResponsesModel requires io.fetch.');
-  const settings = target || {};
-  if (!settings.url) throw new Error('askResponsesModel requires target.url.');
-  const signal = callSignal(io);
-  const report = textReporter(io.onText);
+  if (!target || !target.url) throw new Error('askResponsesModel requires target.url.');
+  const watch = firstByteWatch(io);
+  try {
+    return await askOnce(target, request, io, watch);
+  } finally {
+    watch.done();
+  }
+}
+
+async function askOnce(settings, request, io, watch) {
+  const signal = callSignal(io, 45_000, watch.signal);
+  const report = textReporter(io.onText, { keepTrailingSpace: io.keepTrailingSpace });
   const body = requestBody(settings, request || {}, Boolean(report));
-  const response = await io.fetch(settings.url, {
+  const response = await guardedFetch(watch, () => io.fetch(settings.url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -203,16 +214,16 @@ async function askResponsesModel(target, request, io = {}) {
     },
     body: JSON.stringify(body),
     signal
-  });
+  }));
   if (!response.ok) {
     if (response.body && typeof response.body.cancel === 'function') response.body.cancel().catch(() => {});
     const retryAfterMs = readRetryAfter(response);
     return { status: response.status, ...(retryAfterMs === null ? {} : { retryAfterMs }) };
   }
-  const limits = { signal, maxResponseBytes: io.maxResponseBytes, maxEventBytes: io.maxEventBytes };
-  const answer = report && contentTypeOf(response).includes('text/event-stream')
-    ? await readResponseStream(response, report, limits)
-    : await readJsonBody(response, limits);
+  const streamed = Boolean(report) && contentTypeOf(response).includes('text/event-stream');
+  if (!streamed) watch.done();
+  const limits = { signal, maxResponseBytes: io.maxResponseBytes, maxEventBytes: io.maxEventBytes, onFirstByte: watch.done };
+  const answer = await guardedFetch(watch, () => (streamed ? readResponseStream(response, report, limits) : readJsonBody(response, limits)));
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw readError('AI_RESPONSE_INVALID', 'The AI service sent a body that is not a response.');
   if (answer.status === 'failed') throw serviceError(answer.error, 500);
   const output = Array.isArray(answer.output) ? answer.output : [];
@@ -225,10 +236,19 @@ async function askResponsesModel(target, request, io = {}) {
   const reason = answer.incomplete_details && answer.incomplete_details.reason;
   /* Coupée : dite `incomplete` par manque de jetons, ou jetons de sortie au plafond (Ollama dit alors `completed`). */
   const cut = (answer.status === 'incomplete' && reason === 'max_output_tokens') || reachedLimit(answer.usage, body.max_output_tokens);
+  /* Un refus : une partie `refusal`, ou une réponse arrêtée par le filtre du service. */
+  const refused = reason === 'content_filter' || output.some((item) => item && item.type === 'message' && Array.isArray(item.content) && item.content.some((part) => part && part.type === 'refusal'));
+  if (!text && refused) throw refusedError();
   /* Un modèle qui raisonne peut tout passer en réflexion (jamais montrée) : sans texte, ce n'est pas une réponse. */
   if (!text) throw emptyAnswer(cut);
-  return { status: response.status, text, cut };
+  return { status: response.status, text, cut, ...(refused ? { refused: true } : {}) };
 }
+
+/* Un refus du service sans texte : `AI_REFUSED`, statut 451 (pas une panne), `refused: true`. */
+function refusedError() {
+  return Object.assign(readError('AI_REFUSED', 'The AI service refused to answer.', 451), { refused: true });
+}
+
 
 /**
  * Un fournisseur Responses pour createProviderRouter : mêmes options que createOpenAICompatibleProvider.
@@ -260,7 +280,8 @@ function createResponsesProvider(options = {}) {
   if (options.getKey !== undefined && typeof options.getKey !== 'function') throw new Error('createResponsesProvider: options.getKey must be a function.');
   const toRequest = options.toRequest || ((prompt) => ({ messages: [{ role: 'user', text: String(prompt) }] }));
   const urlOf = (ctx) => (typeof options.url === 'function' ? options.url(ctx) : options.url);
-  const keyed = typeof options.getKey === 'function';
+  const keyed = typeof options.getKey === 'function' && options.optionalKey !== true;
+  const keyOf = async (ctx) => (typeof options.getKey === 'function' ? options.getKey(ctx) : undefined);
 
   return {
     id: options.id,
@@ -268,10 +289,10 @@ function createResponsesProvider(options = {}) {
     ...(options.external === false ? { external: false } : {}),
     ...(typeof options.lane === 'function' ? { lane: options.lane } : {}),
     async available(ctx = {}) {
-      return Boolean(urlOf(ctx)) && (!keyed || Boolean(await options.getKey(ctx)));
+      return Boolean(urlOf(ctx)) && (!keyed || Boolean(await keyOf(ctx)));
     },
     async call(prompt, ctx = {}, model = {}) {
-      const key = keyed ? await options.getKey(ctx) : undefined;
+      const key = await keyOf(ctx);
       const url = urlOf(ctx);
       if ((keyed && !key) || !url) {
         const missing = new Error(`Provider "${options.id}" has no key.`);
@@ -280,12 +301,12 @@ function createResponsesProvider(options = {}) {
       }
       const answer = await askResponsesModel(
         { url, key, model: model.id, store: options.store, headers: options.headers, extra: { ...(options.extra || {}), ...(model.extra || {}) } },
-        { maxTokens: model.maxTokens, ...toRequest(prompt, ctx) },
+        { ...requestDefaults(options, model), ...toRequest(prompt, ctx) },
         {
           fetch: typeof ctx.fetch === 'function' ? ctx.fetch : options.fetch,
-          signal: ctx.signal,
-          timeoutMs: ctx.timeoutMs || options.timeoutMs,
+          ...callTimings(ctx, options),
           onText: ctx.onText,
+          keepTrailingSpace: ctx.keepTrailingSpace,
           maxResponseBytes: options.maxResponseBytes,
           maxEventBytes: options.maxEventBytes
         }

@@ -42,6 +42,8 @@ export interface ProviderRequest {
   accepts?: (value: any) => boolean;
   /** Vrai : réponse coupée, gardée en dernier recours seulement. */
   partial?: (value: any) => boolean;
+  /** Pour cette demande : false, pas de modèle suivant après un texte parti par `onText` (voir ProviderRouterConfig). */
+  fallbackAfterText?: boolean;
   [key: string]: unknown;
 }
 
@@ -60,6 +62,12 @@ export interface ProviderRouterConfig {
   cooldownOn?: (error: any) => boolean;
   /** 'try' : quand tous les candidats se reposent, on les essaie quand même. Défaut 'skip'. */
   whenAllCooling?: 'skip' | 'try';
+  /**
+   * false : dès qu'un texte non vide est parti par `onText`, plus de modèle suivant (deux réponses se mêleraient) ;
+   * l'échec remonte en `AI_FAILED_AFTER_TEXT` (`afterText: true`, `errors`), une réponse coupée est rendue telle
+   * quelle. Défaut true (comme avant).
+   */
+  fallbackAfterText?: boolean;
   /** L'horloge des repos et des quotas. Défaut Date.now. */
   now?: () => number;
 }
@@ -607,10 +615,21 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 
 export function askChatModel(
   /** `thoughtSignatures` : renvoyer les signatures de pensée de Gemini 3 (par défaut : seulement vers *.googleapis.com ; true pour une passerelle qui les relaie). */
-  target: { url: string; key: string; model: string; extra?: Record<string, unknown>; thoughtSignatures?: boolean },
-  request: { system?: string; messages: ChatMessage[]; tools?: Array<Record<string, unknown>>; maxTokens?: number; temperature?: number },
-  io: { fetch: FetchLike; signal?: AbortSignal; timeoutMs?: number; onText?: (shown: string) => void }
-): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; retryAfterMs?: number }>;
+  /** Sans `key` (ou vide), aucun en-tête Authorization. */
+  target: { url: string; key?: string | null; model: string; extra?: Record<string, unknown>; thoughtSignatures?: boolean },
+  /** `temperature` (défaut 0.4) et `maxTokens` (défaut 1200) à null : rien n'est envoyé, le service décide. */
+  request: { system?: string; messages: ChatMessage[]; tools?: Array<Record<string, unknown>>; maxTokens?: number | null; temperature?: number | null },
+  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean }
+): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number }>;
+
+/** Les délais d'un appel, sur tous les formats. */
+export interface CallTimings {
+  signal?: AbortSignal;
+  /** Délai total, lecture du corps comprise. */
+  timeoutMs?: number;
+  /** Le service doit avoir commencé à répondre (en flux, un premier octet du corps ; sinon, ses en-têtes) : `AI_FIRST_BYTE_TIMEOUT`, statut 504. */
+  firstByteTimeoutMs?: number;
+}
 
 /* ─────────────────── Réponse en flux ─────────────────── */
 
@@ -620,18 +639,18 @@ export function askChatModel(
  * modèle écrit un appel d'outil dans son texte. Au modèle suivant du routeur, il repart de zéro. La valeur
  * rendue est la même que sans flux. Jamais passé à un fournisseur masqué (le texte serait masqué).
  */
-export function visibleSoFar(raw: string): string;
+export function visibleSoFar(raw: string, options?: { keepTrailingSpace?: boolean }): string;
 /** Les événements `data:` d'un corps text/event-stream, un objet JSON chacun. */
-export function readServerEvents(response: { body?: unknown; text?: () => Promise<string> }, onEvent: (event: any) => void): Promise<void>;
+export function readServerEvents(response: { body?: unknown; text?: () => Promise<string> }, onEvent: (event: any) => void, options?: { onFirstByte?: () => void }): Promise<void>;
 /** Un onText qui ne prévient que quand le texte montré change, et ne lève jamais. */
-export function textReporter(onText?: (shown: string) => void): ((raw: string) => void) | null;
+export function textReporter(onText?: (shown: string) => void, options?: { keepTrailingSpace?: boolean }): ((raw: string) => void) | null;
 
 export function readToolArguments(raw: unknown): { args: Record<string, unknown> | null; invalid: boolean; reason?: 'not_json' | 'not_object'; detail?: string };
 
 /** Les appels d'outil écrits dans un texte (<function=…>, <tool_call>{…}</tool_call>), relus. */
 export function readWrittenToolCalls(text: string): Array<{ id: string; name: string; args: Record<string, unknown> }>;
 /** Le raisonnement entre balises think retiré, même ouvert sans fin ou fermé sans ouverture. */
-export function withoutThinking(content: unknown): string;
+export function withoutThinking(content: unknown, options?: { keepTrailingSpace?: boolean }): string;
 
 /**
  * La recherche Google intégrée de Gemini (outil `google_search`). Ignorée par
@@ -675,23 +694,39 @@ export interface DetailedAnswer {
   text: string | null;
   toolCalls: ChatToolCall[];
   cut: boolean;
+  /**
+   * Le service a refusé (format OpenAI `content_filter`, Anthropic `refusal`, Responses `refusal` ou
+   * `content_filter`, Gemini SAFETY, PROHIBITED_CONTENT…). Sans texte et sans `detailed`, l'appel lève
+   * `AI_REFUSED` (`refused: true`) : statut 451 pour Messages et Responses, 502 pour le format OpenAI et Gemini.
+   */
+  refused?: true;
   /** Présent quand la requête demandait `googleSearch` à un fournisseur Gemini. */
   grounding?: GeminiGrounding & { functionsDropped: boolean };
 }
 
 export interface ChatProviderOptions {
   getKey: (ctx: Record<string, unknown>) => Awaitable<string | null | undefined>;
+  /** true : une clé lue vide prend quand même le fournisseur, sans en-tête de clé (un service local). */
+  optionalKey?: boolean;
   models?: ProviderModel[];
   /** `ctx.fetch` le remplace pour un appel. */
   fetch: FetchLike;
   timeoutMs?: number;
+  /** Délai de première réponse ; `ctx.firstByteTimeoutMs` le remplace pour un appel. */
+  firstByteTimeoutMs?: number;
+  /** Pour tous les modèles (défaut 0.4) ; null : laissée au service. */
+  temperature?: number | null;
+  /** Pour les modèles sans la leur (défaut 1200) ; null : laissée au service (sauf Messages, où elle est obligatoire). */
+  maxTokens?: number | null;
   lane?: (ctx: Record<string, unknown>) => string | null | undefined;
   /** Vrai : l'appel rend { text, toolCalls, cut } au lieu du texte seul. */
   detailed?: boolean;
   toRequest?: (prompt: any, ctx: Record<string, unknown>) => ChatRequest;
 }
 
-export function createOpenAICompatibleProvider(options: ChatProviderOptions & {
+export function createOpenAICompatibleProvider(options: Omit<ChatProviderOptions, 'getKey'> & {
+  /** Absent : aucune clé, aucun en-tête Authorization (llama.cpp, Ollama). Rendant une valeur vide : le fournisseur est sauté, sauf `optionalKey`. */
+  getKey?: (ctx: Record<string, unknown>) => Awaitable<string | null | undefined>;
   id: string;
   url: string | ((ctx: Record<string, unknown>) => string | null | undefined);
   external?: boolean;
@@ -705,8 +740,8 @@ export function createOpenAICompatibleProvider(options: ChatProviderOptions & {
 export function askGeminiModel(
   model: string,
   request: ChatRequest,
-  io: { key: string; fetch: FetchLike; signal?: AbortSignal; timeoutMs?: number; endpoint?: string; noSystemInstruction?: (model: string) => boolean; extra?: Record<string, unknown>; onText?: (shown: string) => void }
-): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; retryAfterMs?: number; grounding?: GeminiGrounding & { functionsDropped: boolean } }>;
+  io: CallTimings & { key: string; fetch: FetchLike; endpoint?: string; noSystemInstruction?: (model: string) => boolean; extra?: Record<string, unknown>; onText?: (shown: string) => void; keepTrailingSpace?: boolean }
+): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number; grounding?: GeminiGrounding & { functionsDropped: boolean } }>;
 
 /** Les sources d'une réponse generateContent (ou d'un de ses candidats), nettoyées et bornées. Ne lève jamais. */
 export function readGeminiGrounding(answer: unknown): GeminiGrounding;
@@ -766,8 +801,8 @@ export function askAnthropicModel(
   /** `version` : `anthropic-version`, défaut '2026-10-21', qui refuse `temperature` (elle ne part alors jamais) ; '2023-06-01' pour la garder. Sans `key`, aucune clé n'est envoyée. */
   target: { url?: string; key?: string; model: string; version?: string; extra?: Record<string, unknown>; headers?: Record<string, string> },
   request: FormatRequest,
-  io: { fetch: FetchLike; signal?: AbortSignal; timeoutMs?: number; onText?: (shown: string) => void } & ResponseLimits
-): Promise<{ status: number; text?: string | null; toolCalls?: AnthropicToolCall[]; cut?: boolean; retryAfterMs?: number }>;
+  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean } & ResponseLimits
+): Promise<{ status: number; text?: string | null; toolCalls?: AnthropicToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number }>;
 
 /** La transcription du pack au format Messages : consigne réunie, rôles alternés, résultats d'outils groupés. */
 export function toAnthropicMessages(system: string | undefined, messages: ChatMessage[]): { system: string; messages: Array<Record<string, unknown>> };
@@ -795,8 +830,8 @@ export function askResponsesModel(
   /** `store` : défaut false ; null ne l'envoie pas. Sans `key`, aucun en-tête Authorization. */
   target: { url: string; key?: string; model: string; store?: boolean | null; extra?: Record<string, unknown>; headers?: Record<string, string> },
   request: FormatRequest,
-  io: { fetch: FetchLike; signal?: AbortSignal; timeoutMs?: number; onText?: (shown: string) => void } & ResponseLimits
-): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; retryAfterMs?: number }>;
+  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean } & ResponseLimits
+): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number }>;
 
 /** La transcription du pack en éléments d'entrée Responses (messages, function_call, function_call_output). */
 export function toResponsesInput(messages: ChatMessage[]): Array<Record<string, unknown>>;

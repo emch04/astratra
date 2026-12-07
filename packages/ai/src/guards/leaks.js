@@ -34,6 +34,7 @@ const DATE_LIKE = /^\d{4}-\d{2}-\d{2}/;
 
 /* Keys whose shape is published by their provider. A prefix and a long random tail: no
    ordinary word looks like this. */
+/* Un service ajouté ici ajoute aussi son début aux HEADS de guards/stream.js (la retenue en flux). */
 const API_KEY = new RegExp([
   'sk-ant-[A-Za-z0-9_-]{20,}',            // Anthropic
   'sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}', // OpenAI

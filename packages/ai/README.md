@@ -43,6 +43,7 @@ const reply = await guards.output(modelAnswer, run);          // démasqué, pui
 | `toolResult(result, run, { tool, external })` | pour un résultat **externe** (ou marqué `{ untrusted: true, content }`) : détection d'injection (texte long lu par fenêtres, jamais passé sans contrôle), contenu encadré par des marqueurs à nonce comme *données non fiables*. Injection suspectée : `run.requiresConfirmation = true` pour tout le reste de l'exécution. |
 | `output(text, run)` | démasque ; **ancrage** (chaque phrase contre les sources lues, NLI, via `verifySources` de rag) avec `groundingScore` et la liste `unsupported` ; **fuite** de données personnelles que la personne n'a pas données (`onLeak`: `block`, `redact`, `flag`) ; **modération**. |
 | `beforeAction(action, run, { humanConfirmed })` | refuse toute action tant qu'une injection est suspectée et qu'aucun humain n'a confirmé (`humanConfirmed: true` vient de votre interface, jamais du modèle). |
+| `streamOutput(run, { onText, types?, replacement? })` (2.1.0) | la réponse **en flux** : `push(texte entier jusqu'ici)` relâche le texte par mots vérifiés pendant qu'il s'écrit (`onText(morceau)`, morceaux à mettre bout à bout) ; un mot qui peut encore devenir un secret (« s… » avant « sk-… », « e… » avant un jeton « eyJ… », un bloc de clé privée ouvert) attend d'être tranché ; un secret non donné par la personne est remplacé. `end(texteFinal?)` envoie le reste. Un évènement `outputStream` (sans le texte). La modération et l'ancrage, qui lisent la réponse entière, restent à `output()` une fois finie. Seul : `createStreamingLeakFilter({ onText, allowed, types, replacement })`. |
 
 **Panne** : `policy.failure = { action: 'failClosed', read: 'failClosed' }` par
 défaut (bloquer et signaler). `failOpen` laisse passer en signalant
@@ -291,6 +292,41 @@ Les essais rejouent chaque format contre un faux serveur HTTP (`__tests__/anthro
 `__tests__/openaiResponses.test.js`, attaques dans `__tests__/attaque-formats-flux.test.js`) ; ceux contre les vrais
 services (`__tests__/formats-vrais-services.test.js`) ne tournent qu'avec `AI_LIVE_TESTS=1` et des variables déjà
 présentes dans l'environnement.
+
+### Une route d'IA en production : réglages communs aux quatre adaptateurs (2.1.0)
+
+Relevés en servant une route d'IA réelle (réponse au fil de l'eau vers une page, service local ou dans le nuage,
+secours). Tout est facultatif ; le comportement par défaut ne change que pour le service sans clé.
+
+```js
+createOpenAICompatibleProvider({
+  id: 'local', url: 'http://127.0.0.1:8080/v1/chat/completions', fetch, external: false,
+  // pas de getKey : aucune clé, aucun en-tête Authorization (llama.cpp, Ollama)
+  temperature: null, maxTokens: null,           // laissées au service
+  firstByteTimeoutMs: 60_000, timeoutMs: 600_000 // commencer en 1 min, finir en 10
+});
+createProviderRouter({ providers, fallbackAfterText: false });   // pas de secours après le premier mot montré
+await router.ask(question, {}, { onText: (texte) => flux.push(texte), keepTrailingSpace: true });
+```
+
+- **Service sans clé** : sans `getKey`, le fournisseur est pris et n'envoie aucun en-tête de clé ; avec
+  `optionalKey: true`, une clé lue vide (un réglage laissé vide) le prend aussi. `askChatModel` n'envoie plus
+  `Authorization: Bearer ` avec une clé vide. Une clé vide sans `optionalKey` saute toujours le fournisseur.
+- **Température et longueur** : `temperature` et `maxTokens` du fournisseur (un modèle garde son `maxTokens`) ;
+  `null` n'envoie rien, le service décide (sauf `max_tokens` chez Messages, obligatoire).
+- **Délai de première réponse** : `firstByteTimeoutMs` (fournisseur, ou `ctx.firstByteTimeoutMs` pour un appel) :
+  le service doit avoir commencé à répondre (en flux, un premier octet du corps ; sinon, ses en-têtes), puis la
+  réponse a jusqu'au délai total. Dépassé : `AI_FIRST_BYTE_TIMEOUT`, statut 504 (une panne).
+- **Refus du service** : `refused: true` dans la réponse détaillée (et dans le retour des `ask…Model`), pour
+  `content_filter` (format OpenAI, Responses), `refusal` (Messages, Responses) et les fins bloquées de Gemini
+  (`SAFETY`, `PROHIBITED_CONTENT`…). Un refus sans texte lève `AI_REFUSED` (`refused: true`) : statut 451 chez
+  Messages et Responses ; 502, comme avant, au format OpenAI et chez Gemini.
+- **Pas de secours après le premier mot** : `fallbackAfterText: false` (routeur, ou une demande) : dès qu'un texte
+  non vide est parti par `onText`, un échec remonte en `AI_FAILED_AFTER_TEXT` (`afterText: true`, `errors`) au lieu
+  de passer au modèle suivant, et une réponse coupée est rendue telle quelle.
+- **Blancs de fin** : `ctx.keepTrailingSpace: true` (ou `visibleSoFar(t, { keepTrailingSpace: true })`) garde les
+  blancs de fin du texte montré : « Bonjour » puis « Bonjour␣ » dit que le mot est fini, ce dont a besoin
+  `guards.streamOutput`.
 
 ### La réponse petit à petit (`onText`)
 

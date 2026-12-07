@@ -11,13 +11,14 @@
  * fin ; une balise fermante sans ouvrante (un gabarit qui l'a ouverte lui-même)
  * emporte tout ce qui la précède.
  */
-function withoutThinking(content) {
+function withoutThinking(content, options = {}) {
   let text = String(content === null || content === undefined ? '' : content).replace(/<think>[\s\S]*?<\/think>/gi, '');
   const closing = text.toLowerCase().lastIndexOf('</think>');
   if (closing >= 0) text = text.slice(closing + '</think>'.length);
   const opening = text.toLowerCase().indexOf('<think>');
   if (opening >= 0) text = text.slice(0, opening);
-  return text.trim();
+  /* `keepTrailingSpace` : pendant un flux, le blanc de fin dit que le dernier mot est fini. */
+  return options.keepTrailingSpace ? text.replace(/^\s+/, '') : text.trim();
 }
 
 /* Un appel d'outil écrit dans le texte au lieu d'être demandé (façons de Qwen et de Hermes). */
@@ -114,16 +115,36 @@ function providerResult(id, answer, detailed) {
       text: answer.text === undefined ? null : answer.text,
       toolCalls: answer.toolCalls || [],
       cut: Boolean(answer.cut),
+      /* Le refus du service (content_filter, refusal, SAFETY…) : un champ commun à tous les formats. */
+      ...(answer.refused ? { refused: true } : {}),
       ...(answer.grounding ? { grounding: answer.grounding } : {})
     };
   }
   if (answer.toolCalls && answer.toolCalls.length) return { toolCalls: answer.toolCalls };
   if (!answer.text) {
-    const empty = new Error(`Provider "${id}" gave no text.`);
+    const empty = new Error(answer.refused ? `Provider "${id}" refused to answer.` : `Provider "${id}" gave no text.`);
+    /* Le statut ne change pas (502) ; un refus se reconnaît à son code et à `refused`. */
     empty.statusCode = 502;
+    if (answer.refused) Object.assign(empty, { code: 'AI_REFUSED', refused: true });
     throw empty;
   }
   return answer.text;
 }
 
-module.exports = { withoutThinking, readWrittenToolCalls, readWrittenAnswer, readToolArguments, toolCallOf, providerResult };
+/** Les réglages d'une requête venus du fournisseur et du modèle : la longueur du modèle d'abord, sinon celle du fournisseur. */
+function requestDefaults(options, model = {}) {
+  return {
+    maxTokens: model.maxTokens !== undefined ? model.maxTokens : options.maxTokens,
+    ...(options.temperature !== undefined ? { temperature: options.temperature } : {})
+  };
+}
+/** Les délais d'un appel : ceux du contexte d'abord. */
+function callTimings(ctx, options) {
+  return {
+    signal: ctx.signal,
+    timeoutMs: ctx.timeoutMs || options.timeoutMs,
+    firstByteTimeoutMs: ctx.firstByteTimeoutMs || options.firstByteTimeoutMs
+  };
+}
+
+module.exports = { requestDefaults, callTimings, withoutThinking, readWrittenToolCalls, readWrittenAnswer, readToolArguments, toolCallOf, providerResult };

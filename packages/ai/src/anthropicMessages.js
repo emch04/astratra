@@ -28,7 +28,8 @@
 const { readRetryAfter } = require('./providerLimits');
 const { providerResult, readWrittenAnswer, toolCallOf, withoutThinking } = require('./modelAnswers');
 const { textReporter } = require('./streamedAnswer');
-const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, contentTypeOf } = require('./boundedBody');
+const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, firstByteWatch, guardedFetch, contentTypeOf } = require('./boundedBody');
+const { requestDefaults, callTimings } = require('./modelAnswers');
 
 const DEFAULT_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_VERSION = '2026-10-21';
@@ -126,11 +127,12 @@ function requestBody(target, request, stream) {
   const version = target.version || DEFAULT_VERSION;
   const body = {
     model: target.model,
+    /* Obligatoire chez Messages : `null` (laisser au service) vaut la valeur par défaut. */
     max_tokens: request.maxTokens || 1200,
     ...(system ? { system } : {}),
     messages
   };
-  if (request.temperature !== undefined && !NO_SAMPLING.has(version)) body.temperature = request.temperature;
+  if (request.temperature !== undefined && request.temperature !== null && !NO_SAMPLING.has(version)) body.temperature = request.temperature;
   if (request.tools && request.tools.length) body.tools = request.tools.map(toolOf);
   if (request.responseFormat && request.responseFormat.schema) {
     body.output_config = { format: { type: 'json_schema', schema: request.responseFormat.schema } };
@@ -225,9 +227,17 @@ function toolCallsOf(content) {
  */
 async function askAnthropicModel(target, request, io = {}) {
   if (typeof io.fetch !== 'function') throw new Error('askAnthropicModel requires io.fetch.');
-  const settings = target || {};
-  const signal = callSignal(io);
-  const report = textReporter(io.onText);
+  const watch = firstByteWatch(io);
+  try {
+    return await askOnce(target || {}, request, io, watch);
+  } finally {
+    watch.done();
+  }
+}
+
+async function askOnce(settings, request, io, watch) {
+  const signal = callSignal(io, 45_000, watch.signal);
+  const report = textReporter(io.onText, { keepTrailingSpace: io.keepTrailingSpace });
   const body = requestBody(settings, request || {}, Boolean(report));
   const headers = {
     'content-type': 'application/json',
@@ -235,21 +245,22 @@ async function askAnthropicModel(target, request, io = {}) {
     ...(settings.headers || {}),
     ...(settings.key ? { 'x-api-key': settings.key } : {})
   };
-  const response = await io.fetch(settings.url || DEFAULT_URL, {
+  const response = await guardedFetch(watch, () => io.fetch(settings.url || DEFAULT_URL, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
     signal
-  });
+  }));
   if (!response.ok) {
     if (response.body && typeof response.body.cancel === 'function') response.body.cancel().catch(() => {});
     const retryAfterMs = readRetryAfter(response);
     return { status: response.status, ...(retryAfterMs === null ? {} : { retryAfterMs }) };
   }
-  const limits = { signal, maxResponseBytes: io.maxResponseBytes, maxEventBytes: io.maxEventBytes };
-  const answer = report && contentTypeOf(response).includes('text/event-stream')
-    ? await readMessageStream(response, report, limits)
-    : await readJsonBody(response, limits);
+  const streamed = Boolean(report) && contentTypeOf(response).includes('text/event-stream');
+  /* Entière, la réponse a commencé avec ses en-têtes ; en flux, avec son premier octet. */
+  if (!streamed) watch.done();
+  const limits = { signal, maxResponseBytes: io.maxResponseBytes, maxEventBytes: io.maxEventBytes, onFirstByte: watch.done };
+  const answer = await guardedFetch(watch, () => (streamed ? readMessageStream(response, report, limits) : readJsonBody(response, limits)));
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw readError('AI_RESPONSE_INVALID', 'The AI service sent a body that is not a message.');
   if (answer.type === 'error') throw serviceError(answer.error);
   const content = answer && Array.isArray(answer.content) ? answer.content.filter((block) => block && typeof block === 'object') : [];
@@ -260,10 +271,18 @@ async function askAnthropicModel(target, request, io = {}) {
   if (written) return { status: response.status, ...written };
   /* Coupée : arrêtée à sa longueur, ou jetons de sortie au plafond (un serveur compatible qui ne le dit pas). */
   const cut = answer.stop_reason === 'max_tokens' || answer.stop_reason === 'model_context_window_exceeded' || reachedLimit(answer.usage, body.max_tokens);
+  const refused = answer.stop_reason === 'refusal';
+  if (!text && refused) throw refusedError();
   /* Une réflexion seule (jamais montrée), ou rien : ce n'est pas une réponse. */
   if (!text) throw emptyAnswer(cut);
-  return { status: response.status, text, cut };
+  return { status: response.status, text, cut, ...(refused ? { refused: true } : {}) };
 }
+
+/* Un refus du service sans texte : `AI_REFUSED`, statut 451 (pas une panne), `refused: true`. */
+function refusedError() {
+  return Object.assign(readError('AI_REFUSED', 'The AI service refused to answer.', 451), { refused: true });
+}
+
 
 /**
  * Un fournisseur Messages pour createProviderRouter : mêmes options que createOpenAICompatibleProvider.
@@ -296,7 +315,8 @@ function createAnthropicProvider(options = {}) {
   const id = options.id || 'anthropic';
   const toRequest = options.toRequest || ((prompt) => ({ messages: [{ role: 'user', text: String(prompt) }] }));
   const urlOf = (ctx) => (typeof options.url === 'function' ? options.url(ctx) : (options.url || DEFAULT_URL));
-  const keyed = typeof options.getKey === 'function';
+  const keyed = typeof options.getKey === 'function' && options.optionalKey !== true;
+  const keyOf = async (ctx) => (typeof options.getKey === 'function' ? options.getKey(ctx) : undefined);
 
   return {
     id,
@@ -304,10 +324,10 @@ function createAnthropicProvider(options = {}) {
     ...(options.external === false ? { external: false } : {}),
     ...(typeof options.lane === 'function' ? { lane: options.lane } : {}),
     async available(ctx = {}) {
-      return Boolean(urlOf(ctx)) && (!keyed || Boolean(await options.getKey(ctx)));
+      return Boolean(urlOf(ctx)) && (!keyed || Boolean(await keyOf(ctx)));
     },
     async call(prompt, ctx = {}, model = {}) {
-      const key = keyed ? await options.getKey(ctx) : undefined;
+      const key = await keyOf(ctx);
       const url = urlOf(ctx);
       if ((keyed && !key) || !url) {
         const missing = new Error(`Provider "${id}" has no key.`);
@@ -316,12 +336,12 @@ function createAnthropicProvider(options = {}) {
       }
       const answer = await askAnthropicModel(
         { url, key, model: model.id, version: options.version, headers: options.headers, extra: { ...(options.extra || {}), ...(model.extra || {}) } },
-        { maxTokens: model.maxTokens, ...toRequest(prompt, ctx) },
+        { ...requestDefaults(options, model), ...toRequest(prompt, ctx) },
         {
           fetch: typeof ctx.fetch === 'function' ? ctx.fetch : options.fetch,
-          signal: ctx.signal,
-          timeoutMs: ctx.timeoutMs || options.timeoutMs,
+          ...callTimings(ctx, options),
           onText: ctx.onText,
+          keepTrailingSpace: ctx.keepTrailingSpace,
           maxResponseBytes: options.maxResponseBytes,
           maxEventBytes: options.maxEventBytes
         }

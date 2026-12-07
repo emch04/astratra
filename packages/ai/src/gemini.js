@@ -20,8 +20,12 @@ const { readRetryAfter } = require('./providerLimits');
  *     des titres et des adresses http(s) nettoyés sont rendus.
  */
 
-const { providerResult, readWrittenAnswer, withoutThinking } = require('./modelAnswers');
+const { providerResult, readWrittenAnswer, withoutThinking, requestDefaults, callTimings } = require('./modelAnswers');
 const { readServerEvents, textReporter } = require('./streamedAnswer');
+const { firstByteWatch, guardedFetch } = require('./boundedBody');
+
+/* Les fins de Gemini qui sont un refus du service (contenu bloqué), et non une réponse. */
+const REFUSAL_FINISH = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY']);
 
 const DEFAULT_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const DEFAULT_TIMEOUT_MS = 45_000;
@@ -151,9 +155,10 @@ const geminiDeclaration = (tool) => (tool && tool.parameters ? { ...tool, parame
 /** Le corps de la requête pour un modèle. */
 function requestBody(model, request, noSystemInstruction, search = null, dropFunctions = false) {
   const contents = contentsOf(request.messages, model);
+  /* null : laissé au service. */
   const generationConfig = {
-    temperature: request.temperature === undefined ? 0.4 : request.temperature,
-    maxOutputTokens: request.maxTokens || 1200
+    ...(request.temperature === null ? {} : { temperature: request.temperature === undefined ? 0.4 : request.temperature }),
+    ...(request.maxTokens === null ? {} : { maxOutputTokens: request.maxTokens || 1200 })
   };
   const toolList = [];
   if (request.tools && request.tools.length && !dropFunctions) toolList.push({ functionDeclarations: request.tools.map(geminiDeclaration) });
@@ -189,16 +194,25 @@ async function askGeminiModel(model, request, io = {}) {
   const search = searchOptions(request.googleSearch);
   const hasFunctions = Boolean(request.tools && request.tools.length);
   const timeout = globalThis.AbortSignal.timeout(io.timeoutMs || DEFAULT_TIMEOUT_MS);
-  const signal = io.signal ? globalThis.AbortSignal.any([io.signal, timeout]) : timeout;
+  const watch = firstByteWatch(io);
+  const sources = [io.signal, timeout, watch.signal].filter(Boolean);
+  const signal = sources.length > 1 ? globalThis.AbortSignal.any(sources) : timeout;
   /* `onText` : la réponse en flux (streamGenerateContent), le texte montrable entier à chaque avancée. */
-  const report = textReporter(io.onText);
+  const report = textReporter(io.onText, { keepTrailingSpace: io.keepTrailingSpace });
+  try {
+    return await askOnce();
+  } finally {
+    watch.done();
+  }
+
+  async function askOnce() {
   const method = report ? 'streamGenerateContent?alt=sse' : 'generateContent';
-  const send = (dropFunctions) => io.fetch(`${io.endpoint || DEFAULT_ENDPOINT}/${model}:${method}`, {
+  const send = (dropFunctions) => guardedFetch(watch, () => io.fetch(`${io.endpoint || DEFAULT_ENDPOINT}/${model}:${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': io.key },
     body: JSON.stringify({ ...requestBody(model, request, io.noSystemInstruction || noSystemInstructionByDefault, search, dropFunctions), ...(io.extra || {}) }),
     signal
-  });
+  }));
   let functionsDropped = Boolean(search && hasFunctions && search.functions === 'alone');
   let response = await send(functionsDropped);
   /* Le mélange recherche + fonctions refusé par l'API : la recherche seule, pour ce tour. */
@@ -211,8 +225,12 @@ async function askGeminiModel(model, request, io = {}) {
     return { status: response.status, ...(retryAfterMs === null ? {} : { retryAfterMs }) };
   }
   const contentType = (response.headers && typeof response.headers.get === 'function' && response.headers.get('content-type')) || '';
-  const answer = report && contentType.includes('text/event-stream') ? await readGeminiStream(response, report) : await response.json();
+  const streamed = report && contentType.includes('text/event-stream');
+  if (!streamed) watch.done();
+  const answer = await guardedFetch(watch, () => (streamed ? readGeminiStream(response, report, watch.done) : response.json()));
   const candidate = (answer && answer.candidates && answer.candidates[0]) || {};
+  /* Un refus : une fin de contenu bloqué, ou une question bloquée avant toute réponse. */
+  const refused = REFUSAL_FINISH.has(candidate.finishReason) || Boolean(answer && answer.promptFeedback && answer.promptFeedback.blockReason) ? { refused: true } : {};
   const grounding = search ? { grounding: { ...readGeminiGrounding(candidate), functionsDropped } } : {};
   const parts = (candidate.content && candidate.content.parts) || [];
   const toolCalls = functionsDropped ? [] : parts.filter((part) => part.functionCall).map((part, index) => ({
@@ -225,11 +243,12 @@ async function askGeminiModel(model, request, io = {}) {
   const text = withoutThinking(parts.filter((part) => !part.thought && !part.functionCall).map((part) => part.text || '').join(''));
   const written = readWrittenAnswer(text, hasFunctions && !functionsDropped);
   if (written) return { status: response.status, ...written, ...grounding };
-  return { status: response.status, text, cut: candidate.finishReason === 'MAX_TOKENS', ...grounding };
+  return { status: response.status, text, cut: candidate.finishReason === 'MAX_TOKENS', ...refused, ...grounding };
+  }
 }
 
 /* Une réponse en flux, rassemblée en un seul candidat : ses parties (texte, réflexion, appels), sa fin, ses sources. */
-async function readGeminiStream(response, report) {
+async function readGeminiStream(response, report, onFirstByte) {
   const parts = [];
   let finishReason;
   let groundingMetadata;
@@ -246,7 +265,7 @@ async function readGeminiStream(response, report) {
         report(shown);
       }
     }
-  });
+  }, { onFirstByte });
   return { candidates: [{ content: { parts }, ...(finishReason ? { finishReason } : {}), ...(groundingMetadata ? { groundingMetadata } : {}) }] };
 }
 
@@ -288,14 +307,14 @@ function createGeminiProvider(options = {}) {
         missing.statusCode = 401;
         throw missing;
       }
-      const answer = await askGeminiModel(model.id, { maxTokens: model.maxTokens, ...toRequest(prompt, ctx) }, {
+      const answer = await askGeminiModel(model.id, { ...requestDefaults(options, model), ...toRequest(prompt, ctx) }, {
         key,
         fetch: typeof ctx.fetch === 'function' ? ctx.fetch : options.fetch,
-        signal: ctx.signal,
-        timeoutMs: ctx.timeoutMs || options.timeoutMs,
+        ...callTimings(ctx, options),
         endpoint: options.endpoint,
         noSystemInstruction: options.noSystemInstruction,
         onText: ctx.onText,
+        keepTrailingSpace: ctx.keepTrailingSpace,
         extra: { ...(options.extra || {}), ...(model.extra || {}) }
       });
       return providerResult(id, answer, options.detailed);

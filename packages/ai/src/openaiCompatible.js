@@ -14,8 +14,9 @@ const { readRetryAfter } = require('./providerLimits');
  *     and never the key.
  */
 
-const { providerResult, readToolArguments, readWrittenAnswer, readWrittenToolCalls, toolCallOf, withoutThinking } = require('./modelAnswers');
+const { providerResult, readToolArguments, readWrittenAnswer, readWrittenToolCalls, toolCallOf, withoutThinking, requestDefaults, callTimings } = require('./modelAnswers');
 const { readServerEvents, textReporter } = require('./streamedAnswer');
+const { firstByteWatch, guardedFetch } = require('./boundedBody');
 
 /* Les signatures de pensée de Gemini 3 voyagent dans `extra_content.google.thought_signature`, une extension de Google :
    envoyées à Google, ou à une cible qui les demande (`thoughtSignatures: true`, une passerelle qui les relaie), jamais ailleurs. */
@@ -68,9 +69,12 @@ function toTranscript(messages, signatures = false) {
  * Ask one model.
  * @param {{ url: string, key: string, model: string, extra?: object }} target
  * @param {{ system?: string, messages: object[], tools?: object[], maxTokens?: number, temperature?: number }} request
- * @param {{ fetch: Function, signal?: AbortSignal, timeoutMs?: number, onText?: Function }} io
+ * @param {{ fetch: Function, signal?: AbortSignal, timeoutMs?: number, firstByteTimeoutMs?: number, onText?: Function, keepTrailingSpace?: boolean }} io
  *   `onText` : la réponse est demandée en flux (`stream`) et `onText(texte)` reçoit le texte montrable
- *   entier à chaque avancée ; la valeur rendue est la même que sans flux.
+ *   entier à chaque avancée ; la valeur rendue est la même que sans flux. `keepTrailingSpace` : les blancs de
+ *   fin restent dans le texte montré. `firstByteTimeoutMs` : délai de première réponse (AI_FIRST_BYTE_TIMEOUT).
+ *   Sans clé, aucun en-tête Authorization ; `temperature` ou `maxTokens` à null : laissés au service.
+ *   Un refus du service (`finish_reason: content_filter`) rend `refused: true`.
  * @returns {Promise<{ status: number, text?: string|null, toolCalls?: object[], cut?: boolean }>}
  *   A non-2xx answer resolves `{ status }` — nothing is thrown for it.
  */
@@ -80,34 +84,50 @@ async function askChatModel(target, request, io = {}) {
   const timeoutMs = io.timeoutMs || 45_000;
   const Signal = globalThis.AbortSignal;
   const timeout = Signal.timeout(timeoutMs);
-  const signal = io.signal && typeof Signal.any === 'function' ? Signal.any([io.signal, timeout]) : (io.signal || timeout);
-  const report = textReporter(io.onText);
+  const watch = firstByteWatch(io);
+  const sources = [io.signal, timeout, watch.signal].filter(Boolean);
+  const signal = sources.length > 1 ? Signal.any(sources) : timeout;
+  const report = textReporter(io.onText, { keepTrailingSpace: io.keepTrailingSpace });
   const messages = [
     ...(request.system ? [{ role: 'system', content: request.system }] : []),
     ...toTranscript(request.messages, sendsSignatures(target || {}))
   ];
-  const response = await io.fetch(url, {
+  try {
+    return await askOnce();
+  } finally {
+    watch.done();
+  }
+
+  async function askOnce() {
+  /* Une clé vide n'envoie plus « Bearer » : un service local sans clé (llama.cpp, Ollama) n'en veut pas. */
+  const response = await guardedFetch(watch, () => io.fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
     body: JSON.stringify({
       model,
       messages,
-      temperature: request.temperature === undefined ? 0.4 : request.temperature,
-      max_tokens: request.maxTokens || 1200,
+      /* null : laissé au service. */
+      ...(request.temperature === null ? {} : { temperature: request.temperature === undefined ? 0.4 : request.temperature }),
+      ...(request.maxTokens === null ? {} : { max_tokens: request.maxTokens || 1200 }),
       ...(request.tools && request.tools.length ? { tools: request.tools.map((tool) => ({ type: 'function', function: tool })) } : {}),
       ...extra,
       ...(report ? { stream: true } : {})
     }),
     signal
-  });
+  }));
   if (!response.ok) {
+    watch.done();
     const retryAfterMs = readRetryAfter(response);
     return { status: response.status, ...(retryAfterMs === null ? {} : { retryAfterMs }) };
   }
   const contentType = (response.headers && typeof response.headers.get === 'function' && response.headers.get('content-type')) || '';
-  const answer = report && contentType.includes('text/event-stream') ? await readChatStream(response, report) : await response.json();
+  const streamed = report && contentType.includes('text/event-stream');
+  /* Entière, la réponse a commencé avec ses en-têtes ; en flux, avec son premier octet. */
+  if (!streamed) watch.done();
+  const answer = await guardedFetch(watch, () => (streamed ? readChatStream(response, report, watch.done) : response.json()));
   const choice = (answer && answer.choices && answer.choices[0]) || {};
   const message = choice.message || {};
+  const refused = choice.finish_reason === 'content_filter' ? { refused: true } : {};
   if (Array.isArray(message.tool_calls) && message.tool_calls.length) {
     return {
       status: response.status,
@@ -118,11 +138,12 @@ async function askChatModel(target, request, io = {}) {
   const text = withoutThinking(message.content);
   const written = readWrittenAnswer(text, Boolean(request.tools && request.tools.length));
   if (written) return { status: response.status, ...written };
-  return { status: response.status, text, cut: choice.finish_reason === 'length' };
+  return { status: response.status, text, cut: choice.finish_reason === 'length', ...refused };
+  }
 }
 
 /* Une réponse en flux, rassemblée dans la forme d'une réponse entière (message, appels d'outils, fin). */
-async function readChatStream(response, report) {
+async function readChatStream(response, report, onFirstByte) {
   let content = '';
   let finish = null;
   const calls = [];
@@ -143,7 +164,7 @@ async function readChatStream(response, report) {
       if (part.function && typeof part.function.arguments === 'string') call.function.arguments += part.function.arguments;
       if (signatureOf(part)) call.extra_content = part.extra_content;
     }
-  });
+  }, { onFirstByte });
   const toolCalls = calls.filter(Boolean).map((call, index) => ({ ...call, id: call.id || `call_${index}` }));
   return { choices: [{ message: { content, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) }, finish_reason: finish }] };
 }
@@ -154,8 +175,13 @@ async function readChatStream(response, report) {
  * @param {object} options
  * @param {string} options.id
  * @param {string|Function} options.url  or (ctx) => url, read at every call (an account id kept with the keys).
- * @param {Function} options.getKey  (ctx) => key, read at every call: a key changed
- *   from the settings screen takes effect without a restart.
+ * @param {Function} [options.getKey]  (ctx) => key, read at every call: a key changed
+ *   from the settings screen takes effect without a restart. Absent: no key, no Authorization header (a local
+ *   model: llama.cpp, Ollama). A key read empty skips the provider, unless `optionalKey: true`.
+ * @param {boolean} [options.optionalKey] true: an empty key still takes the provider, without Authorization.
+ * @param {number|null} [options.temperature] for every model (default 0.4) ; null leaves it to the service.
+ * @param {number|null} [options.maxTokens] for models without their own (default 1200) ; null leaves it to the service.
+ * @param {number} [options.firstByteTimeoutMs] the service must start answering in time ; `ctx.firstByteTimeoutMs` wins.
  * @param {object[]} options.models  router model entries ({ id, rpm, rpd, tpd, complexity, extra? }).
  *   A model's `extra` joins the provider's for that model only.
  * @param {Function} options.fetch   `ctx.fetch`, when given, replaces it for one call.
@@ -174,24 +200,26 @@ function createOpenAICompatibleProvider(options = {}) {
   if (!(typeof options.url === 'function' || (typeof options.url === 'string' && options.url))) {
     throw new Error('createOpenAICompatibleProvider requires options.url.');
   }
-  if (typeof options.getKey !== 'function') throw new Error('createOpenAICompatibleProvider requires options.getKey.');
+  if (options.getKey !== undefined && typeof options.getKey !== 'function') throw new Error('createOpenAICompatibleProvider: options.getKey must be a function.');
   if (typeof options.fetch !== 'function') throw new Error('createOpenAICompatibleProvider requires options.fetch.');
   const toRequest = options.toRequest || ((prompt) => ({ messages: [{ role: 'user', text: String(prompt) }] }));
   const urlOf = (ctx) => (typeof options.url === 'function' ? options.url(ctx) : options.url);
+  const keyRequired = typeof options.getKey === 'function' && options.optionalKey !== true;
+  const keyOf = async (ctx) => (typeof options.getKey === 'function' ? options.getKey(ctx) : undefined);
 
   return {
     id: options.id,
     models: options.models || [],
     ...(options.external === false ? { external: false } : {}),
     ...(typeof options.lane === 'function' ? { lane: options.lane } : {}),
-    /* Sans clé (ou sans adresse), le routeur saute ce fournisseur sans rien lui demander. */
+    /* Sans clé exigée (ou sans adresse), le routeur saute ce fournisseur sans rien lui demander. */
     async available(ctx = {}) {
-      return Boolean(urlOf(ctx)) && Boolean(await options.getKey(ctx));
+      return Boolean(urlOf(ctx)) && (!keyRequired || Boolean(await keyOf(ctx)));
     },
     async call(prompt, ctx = {}, model = {}) {
-      const key = await options.getKey(ctx);
+      const key = await keyOf(ctx);
       const url = urlOf(ctx);
-      if (!key || !url) {
+      if ((keyRequired && !key) || !url) {
         const missing = new Error(`Provider "${options.id}" has no key.`);
         missing.statusCode = 401;
         throw missing;
@@ -199,8 +227,8 @@ function createOpenAICompatibleProvider(options = {}) {
       const answer = await askChatModel(
         { url, key, model: model.id, extra: { ...(options.extra || {}), ...(model.extra || {}) },
           ...(typeof options.thoughtSignatures === 'boolean' ? { thoughtSignatures: options.thoughtSignatures } : {}) },
-        { maxTokens: model.maxTokens, ...toRequest(prompt, ctx) },
-        { fetch: typeof ctx.fetch === 'function' ? ctx.fetch : options.fetch, signal: ctx.signal, timeoutMs: ctx.timeoutMs || options.timeoutMs, onText: ctx.onText }
+        { ...requestDefaults(options, model), ...toRequest(prompt, ctx) },
+        { fetch: typeof ctx.fetch === 'function' ? ctx.fetch : options.fetch, ...callTimings(ctx, options), onText: ctx.onText, keepTrailingSpace: ctx.keepTrailingSpace }
       );
       return providerResult(options.id, answer, options.detailed);
     }
