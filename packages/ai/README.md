@@ -328,6 +328,36 @@ await router.ask(question, {}, { onText: (texte) => flux.push(texte), keepTraili
   blancs de fin du texte montré : « Bonjour » puis « Bonjour␣ » dit que le mot est fini, ce dont a besoin
   `guards.streamOutput`.
 
+### Le compte exact des jetons (2.2.0)
+
+Un fournisseur `detailed: true` rend aussi `usage: { inputTokens, outputTokens }`, le compte que le service annonce,
+en flux comme sans flux, sur les quatre formats ; le routeur le transmet tel quel (celui du modèle qui a répondu).
+`usageOf` de `@astratra/agent` le prend au lieu de son estimation (caractères / 4) : un plafond en euros ou en jetons
+devient exact au jeton près.
+
+| Format | Entrée | Sortie |
+| --- | --- | --- |
+| OpenAI (llama.cpp, Ollama, vLLM…) | `prompt_tokens` | `completion_tokens` |
+| Responses | `input_tokens` | `output_tokens` |
+| Messages | `input_tokens` + `cache_creation_input_tokens` + `cache_read_input_tokens` | `output_tokens` |
+| Gemini | `promptTokenCount` + `toolUsePromptTokenCount` | `candidatesTokenCount` + `thoughtsTokenCount` |
+
+- **Absent** quand le service ne le donne pas, ou le donne mal formé : un compte négatif, en texte, fractionnaire, au
+  delà des entiers sûrs (2^53), ou une somme qui déborde. Jamais un compte inventé.
+- **En flux au format OpenAI**, le service ne compte que si on le demande : `streamUsage: true` (fournisseur) ajoute
+  `stream_options: { include_usage: true }` aux seules requêtes en flux (OpenAI le refuse sans flux). Sans cette
+  option, rien de nouveau ne part ; un usage envoyé quand même dans le flux est lu. Messages, Responses et Gemini le
+  donnent toujours.
+- `askChatModel`, `askAnthropicModel`, `askResponsesModel` et `askGeminiModel` le rendent avec `io.usage: true` ;
+  sans, leur retour ne change pas. Un fournisseur sans `detailed` rend toujours le texte seul.
+- `createConfiguredRouter` : le compte est dans `value.usage` ; le champ `usage` du dessus reste le type d'usage
+  choisi (`chat`, `tools`…), comme avant.
+
+```js
+const local = createOpenAICompatibleProvider({ id: 'local', url, fetch, external: false, detailed: true, streamUsage: true });
+const { usage } = await router.ask(requete, {}, { onText });      // { inputTokens: 1830, outputTokens: 212 }
+```
+
 ### La réponse petit à petit (`onText`)
 
 Passé dans le contexte de `route()` (`router.route(requete, options, { onText })`) ou dans `io` d'`askChatModel` /

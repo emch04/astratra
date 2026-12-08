@@ -31,6 +31,7 @@ const { providerResult, readWrittenAnswer, toolCallOf, withoutThinking } = requi
 const { textReporter } = require('./streamedAnswer');
 const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, firstByteWatch, guardedFetch, contentTypeOf } = require('./boundedBody');
 const { requestDefaults, callTimings } = require('./modelAnswers');
+const { responsesUsage, withUsage } = require('./tokenUsage');
 
 const textOf = (message) => (message.text === undefined ? message.content : message.text);
 const argsOf = (args) => (args && typeof args === 'object' && !Array.isArray(args) ? args : {});
@@ -227,12 +228,14 @@ async function askOnce(settings, request, io, watch) {
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw readError('AI_RESPONSE_INVALID', 'The AI service sent a body that is not a response.');
   if (answer.status === 'failed') throw serviceError(answer.error, 500);
   const output = Array.isArray(answer.output) ? answer.output : [];
+  /* `io.usage` : le compte exact des jetons, quand le service le donne (le fournisseur `detailed` le demande). */
+  const usage = withUsage(io.usage === true, responsesUsage(answer.usage));
   const toolCalls = output.filter((item) => item && item.type === 'function_call')
     .map((item) => toolCallOf(item.call_id || item.id, item.name, item.arguments));
-  if (toolCalls.length) return { status: response.status, text: null, toolCalls };
+  if (toolCalls.length) return { status: response.status, text: null, toolCalls, ...usage };
   const text = withoutThinking(textOfOutput(output));
   const written = readWrittenAnswer(text, Boolean(request && request.tools && request.tools.length));
-  if (written) return { status: response.status, ...written };
+  if (written) return { status: response.status, ...written, ...usage };
   const reason = answer.incomplete_details && answer.incomplete_details.reason;
   /* Coupée : dite `incomplete` par manque de jetons, ou jetons de sortie au plafond (Ollama dit alors `completed`). */
   const cut = (answer.status === 'incomplete' && reason === 'max_output_tokens') || reachedLimit(answer.usage, body.max_output_tokens);
@@ -241,7 +244,7 @@ async function askOnce(settings, request, io, watch) {
   if (!text && refused) throw refusedError();
   /* Un modèle qui raisonne peut tout passer en réflexion (jamais montrée) : sans texte, ce n'est pas une réponse. */
   if (!text) throw emptyAnswer(cut);
-  return { status: response.status, text, cut, ...(refused ? { refused: true } : {}) };
+  return { status: response.status, text, cut, ...(refused ? { refused: true } : {}), ...usage };
 }
 
 /* Un refus du service sans texte : `AI_REFUSED`, statut 451 (pas une panne), `refused: true`. */
@@ -308,7 +311,8 @@ function createResponsesProvider(options = {}) {
           onText: ctx.onText,
           keepTrailingSpace: ctx.keepTrailingSpace,
           maxResponseBytes: options.maxResponseBytes,
-          maxEventBytes: options.maxEventBytes
+          maxEventBytes: options.maxEventBytes,
+          usage: options.detailed === true
         }
       );
       return providerResult(options.id, answer, options.detailed);

@@ -17,6 +17,7 @@ const { readRetryAfter } = require('./providerLimits');
 const { providerResult, readToolArguments, readWrittenAnswer, readWrittenToolCalls, toolCallOf, withoutThinking, requestDefaults, callTimings } = require('./modelAnswers');
 const { readServerEvents, textReporter } = require('./streamedAnswer');
 const { firstByteWatch, guardedFetch } = require('./boundedBody');
+const { openAIUsage, withUsage } = require('./tokenUsage');
 
 /* Les signatures de pensée de Gemini 3 voyagent dans `extra_content.google.thought_signature`, une extension de Google :
    envoyées à Google, ou à une cible qui les demande (`thoughtSignatures: true`, une passerelle qui les relaie), jamais ailleurs. */
@@ -111,7 +112,9 @@ async function askChatModel(target, request, io = {}) {
       ...(request.maxTokens === null ? {} : { max_tokens: request.maxTokens || 1200 }),
       ...(request.tools && request.tools.length ? { tools: request.tools.map((tool) => ({ type: 'function', function: tool })) } : {}),
       ...extra,
-      ...(report ? { stream: true } : {})
+      ...(report ? { stream: true } : {}),
+      /* `streamUsage` : le compte des jetons demandé aussi en flux (dernier morceau) ; jamais sans flux, OpenAI le refuse. */
+      ...(report && (target || {}).streamUsage === true ? { stream_options: { include_usage: true } } : {})
     }),
     signal
   }));
@@ -128,17 +131,20 @@ async function askChatModel(target, request, io = {}) {
   const choice = (answer && answer.choices && answer.choices[0]) || {};
   const message = choice.message || {};
   const refused = choice.finish_reason === 'content_filter' ? { refused: true } : {};
+  /* `io.usage` : le compte exact des jetons, quand le service le donne (le fournisseur `detailed` le demande). */
+  const usage = withUsage(io.usage === true, openAIUsage(answer && answer.usage));
   if (Array.isArray(message.tool_calls) && message.tool_calls.length) {
     return {
       status: response.status,
       text: null,
-      toolCalls: message.tool_calls.map((call) => toolCallOf(call.id, call.function && call.function.name, call.function && call.function.arguments, signatureOf(call)))
+      toolCalls: message.tool_calls.map((call) => toolCallOf(call.id, call.function && call.function.name, call.function && call.function.arguments, signatureOf(call))),
+      ...usage
     };
   }
   const text = withoutThinking(message.content);
   const written = readWrittenAnswer(text, Boolean(request.tools && request.tools.length));
-  if (written) return { status: response.status, ...written };
-  return { status: response.status, text, cut: choice.finish_reason === 'length', ...refused };
+  if (written) return { status: response.status, ...written, ...usage };
+  return { status: response.status, text, cut: choice.finish_reason === 'length', ...refused, ...usage };
   }
 }
 
@@ -147,7 +153,10 @@ async function readChatStream(response, report, onFirstByte) {
   let content = '';
   let finish = null;
   const calls = [];
+  let usage;
   await readServerEvents(response, (event) => {
+    /* L'usage arrive dans le dernier morceau, souvent sans `choices` (OpenAI) ou avec la fin (llama.cpp). */
+    if (event && event.usage && typeof event.usage === 'object') usage = event.usage;
     const choice = event && Array.isArray(event.choices) ? event.choices[0] : null;
     if (!choice) return;
     if (choice.finish_reason) finish = choice.finish_reason;
@@ -166,7 +175,7 @@ async function readChatStream(response, report, onFirstByte) {
     }
   }, { onFirstByte });
   const toolCalls = calls.filter(Boolean).map((call, index) => ({ ...call, id: call.id || `call_${index}` }));
-  return { choices: [{ message: { content, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) }, finish_reason: finish }] };
+  return { choices: [{ message: { content, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) }, finish_reason: finish }], ...(usage ? { usage } : {}) };
 }
 
 /**
@@ -226,9 +235,10 @@ function createOpenAICompatibleProvider(options = {}) {
       }
       const answer = await askChatModel(
         { url, key, model: model.id, extra: { ...(options.extra || {}), ...(model.extra || {}) },
-          ...(typeof options.thoughtSignatures === 'boolean' ? { thoughtSignatures: options.thoughtSignatures } : {}) },
+          ...(typeof options.thoughtSignatures === 'boolean' ? { thoughtSignatures: options.thoughtSignatures } : {}),
+          ...(options.streamUsage === true ? { streamUsage: true } : {}) },
         { ...requestDefaults(options, model), ...toRequest(prompt, ctx) },
-        { fetch: typeof ctx.fetch === 'function' ? ctx.fetch : options.fetch, ...callTimings(ctx, options), onText: ctx.onText, keepTrailingSpace: ctx.keepTrailingSpace }
+        { fetch: typeof ctx.fetch === 'function' ? ctx.fetch : options.fetch, ...callTimings(ctx, options), onText: ctx.onText, keepTrailingSpace: ctx.keepTrailingSpace, usage: options.detailed === true }
       );
       return providerResult(options.id, answer, options.detailed);
     }

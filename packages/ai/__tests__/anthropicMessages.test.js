@@ -309,14 +309,14 @@ describe('erreurs et pannes', () => {
 });
 
 describe('fournisseur et boucles d’outils', () => {
-  test('defaults : id « anthropic », adresse d’Anthropic ; `detailed` rend { text, toolCalls, cut }', async () => {
+  test('defaults : id « anthropic », adresse d’Anthropic ; `detailed` rend { text, toolCalls, cut, usage }', async () => {
     const urls = [];
     const fetch = async (url, init) => { urls.push(url); return globalThis.fetch(fakeUrl, init); };
     const fake = await server(({ res }) => sendJson(res, anthropicMessage([{ type: 'text', text: 'Détail' }])));
     const fakeUrl = `${fake.url}/v1/messages`;
     const provider = createAnthropicProvider({ getKey: () => KEY, fetch, models: [{ id: 'claude-test', maxTokens: 300 }], detailed: true });
     expect(provider.id).toBe('anthropic');
-    expect(await provider.call('Bonjour', {}, { id: 'claude-test', maxTokens: 300 })).toEqual({ text: 'Détail', toolCalls: [], cut: false });
+    expect(await provider.call('Bonjour', {}, { id: 'claude-test', maxTokens: 300 })).toEqual({ text: 'Détail', toolCalls: [], cut: false, usage: { inputTokens: 12, outputTokens: 6 } });
     expect(urls).toEqual(['https://api.anthropic.com/v1/messages']);
     expect(fake.requests[0].body.max_tokens).toBe(300);
   });

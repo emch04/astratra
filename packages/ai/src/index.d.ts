@@ -616,11 +616,11 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 export function askChatModel(
   /** `thoughtSignatures` : renvoyer les signatures de pensée de Gemini 3 (par défaut : seulement vers *.googleapis.com ; true pour une passerelle qui les relaie). */
   /** Sans `key` (ou vide), aucun en-tête Authorization. */
-  target: { url: string; key?: string | null; model: string; extra?: Record<string, unknown>; thoughtSignatures?: boolean },
+  target: { url: string; key?: string | null; model: string; extra?: Record<string, unknown>; thoughtSignatures?: boolean; streamUsage?: boolean },
   /** `temperature` (défaut 0.4) et `maxTokens` (défaut 1200) à null : rien n'est envoyé, le service décide. */
   request: { system?: string; messages: ChatMessage[]; tools?: Array<Record<string, unknown>>; maxTokens?: number | null; temperature?: number | null },
-  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean }
-): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number }>;
+  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean; usage?: boolean }
+): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number; usage?: TokenUsage }>;
 
 /** Les délais d'un appel, sur tous les formats. */
 export interface CallTimings {
@@ -702,7 +702,17 @@ export interface DetailedAnswer {
   refused?: true;
   /** Présent quand la requête demandait `googleSearch` à un fournisseur Gemini. */
   grounding?: GeminiGrounding & { functionsDropped: boolean };
+  /** Le compte exact des jetons annoncé par le service ; absent quand il ne le donne pas, ou le donne mal formé. */
+  usage?: TokenUsage;
 }
+
+/**
+ * Le compte exact des jetons d'un appel, quel que soit le format : entrée (cache compris : Anthropic `cache_*`, Gemini
+ * `cachedContentTokenCount` déjà dans `promptTokenCount`, plus `toolUsePromptTokenCount`) et sortie (réflexion
+ * comprise : Gemini `thoughtsTokenCount`). Des entiers sûrs, positifs ou nuls. Rendu par un fournisseur `detailed`,
+ * et par les `ask…Model` avec `io.usage: true`. `usageOf` de @astratra/agent le lit.
+ */
+export interface TokenUsage { inputTokens: number; outputTokens: number }
 
 export interface ChatProviderOptions {
   getKey: (ctx: Record<string, unknown>) => Awaitable<string | null | undefined>;
@@ -719,7 +729,7 @@ export interface ChatProviderOptions {
   /** Pour les modèles sans la leur (défaut 1200) ; null : laissée au service (sauf Messages, où elle est obligatoire). */
   maxTokens?: number | null;
   lane?: (ctx: Record<string, unknown>) => string | null | undefined;
-  /** Vrai : l'appel rend { text, toolCalls, cut } au lieu du texte seul. */
+  /** Vrai : l'appel rend { text, toolCalls, cut, usage? } au lieu du texte seul (`usage` : le compte exact des jetons, quand le service le donne). */
   detailed?: boolean;
   toRequest?: (prompt: any, ctx: Record<string, unknown>) => ChatRequest;
 }
@@ -733,6 +743,8 @@ export function createOpenAICompatibleProvider(options: Omit<ChatProviderOptions
   extra?: Record<string, unknown>;
   /** Renvoyer les signatures de pensée de Gemini 3 (par défaut : seulement vers *.googleapis.com ; true pour une passerelle qui les relaie). */
   thoughtSignatures?: boolean;
+  /** Demander aussi le compte des jetons en flux (`stream_options: { include_usage: true }`, seulement quand la réponse est en flux). Défaut : rien n'est ajouté à la requête. */
+  streamUsage?: boolean;
 }): Provider;
 
 /* ─────────────────── Gemini ─────────────────── */
@@ -740,8 +752,8 @@ export function createOpenAICompatibleProvider(options: Omit<ChatProviderOptions
 export function askGeminiModel(
   model: string,
   request: ChatRequest,
-  io: CallTimings & { key: string; fetch: FetchLike; endpoint?: string; noSystemInstruction?: (model: string) => boolean; extra?: Record<string, unknown>; onText?: (shown: string) => void; keepTrailingSpace?: boolean }
-): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number; grounding?: GeminiGrounding & { functionsDropped: boolean } }>;
+  io: CallTimings & { key: string; fetch: FetchLike; endpoint?: string; noSystemInstruction?: (model: string) => boolean; extra?: Record<string, unknown>; onText?: (shown: string) => void; keepTrailingSpace?: boolean; usage?: boolean }
+): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number; usage?: TokenUsage; grounding?: GeminiGrounding & { functionsDropped: boolean } }>;
 
 /** Les sources d'une réponse generateContent (ou d'un de ses candidats), nettoyées et bornées. Ne lève jamais. */
 export function readGeminiGrounding(answer: unknown): GeminiGrounding;
@@ -801,8 +813,8 @@ export function askAnthropicModel(
   /** `version` : `anthropic-version`, défaut '2026-10-21', qui refuse `temperature` (elle ne part alors jamais) ; '2023-06-01' pour la garder. Sans `key`, aucune clé n'est envoyée. */
   target: { url?: string; key?: string; model: string; version?: string; extra?: Record<string, unknown>; headers?: Record<string, string> },
   request: FormatRequest,
-  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean } & ResponseLimits
-): Promise<{ status: number; text?: string | null; toolCalls?: AnthropicToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number }>;
+  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean; usage?: boolean } & ResponseLimits
+): Promise<{ status: number; text?: string | null; toolCalls?: AnthropicToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number; usage?: TokenUsage }>;
 
 /** La transcription du pack au format Messages : consigne réunie, rôles alternés, résultats d'outils groupés. */
 export function toAnthropicMessages(system: string | undefined, messages: ChatMessage[]): { system: string; messages: Array<Record<string, unknown>> };
@@ -830,8 +842,8 @@ export function askResponsesModel(
   /** `store` : défaut false ; null ne l'envoie pas. Sans `key`, aucun en-tête Authorization. */
   target: { url: string; key?: string; model: string; store?: boolean | null; extra?: Record<string, unknown>; headers?: Record<string, string> },
   request: FormatRequest,
-  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean } & ResponseLimits
-): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number }>;
+  io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean; usage?: boolean } & ResponseLimits
+): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number; usage?: TokenUsage }>;
 
 /** La transcription du pack en éléments d'entrée Responses (messages, function_call, function_call_output). */
 export function toResponsesInput(messages: ChatMessage[]): Array<Record<string, unknown>>;

@@ -23,6 +23,7 @@ const { readRetryAfter } = require('./providerLimits');
 const { providerResult, readWrittenAnswer, withoutThinking, requestDefaults, callTimings } = require('./modelAnswers');
 const { readServerEvents, textReporter } = require('./streamedAnswer');
 const { firstByteWatch, guardedFetch } = require('./boundedBody');
+const { geminiUsage, withUsage } = require('./tokenUsage');
 
 /* Les fins de Gemini qui sont un refus du service (contenu bloqué), et non une réponse. */
 const REFUSAL_FINISH = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY']);
@@ -233,17 +234,19 @@ async function askGeminiModel(model, request, io = {}) {
   const refused = REFUSAL_FINISH.has(candidate.finishReason) || Boolean(answer && answer.promptFeedback && answer.promptFeedback.blockReason) ? { refused: true } : {};
   const grounding = search ? { grounding: { ...readGeminiGrounding(candidate), functionsDropped } } : {};
   const parts = (candidate.content && candidate.content.parts) || [];
+  /* `io.usage` : le compte exact des jetons, quand le service le donne (le fournisseur `detailed` le demande). */
+  const usage = withUsage(io.usage === true, geminiUsage(answer && answer.usageMetadata));
   const toolCalls = functionsDropped ? [] : parts.filter((part) => part.functionCall).map((part, index) => ({
     id: part.functionCall.id || `call_${index}`,
     name: part.functionCall.name,
     args: argsOf(part.functionCall.args),
     ...(typeof part.thoughtSignature === 'string' && part.thoughtSignature ? { signature: part.thoughtSignature } : {})
   }));
-  if (toolCalls.length) return { status: response.status, text: null, toolCalls, ...grounding };
+  if (toolCalls.length) return { status: response.status, text: null, toolCalls, ...grounding, ...usage };
   const text = withoutThinking(parts.filter((part) => !part.thought && !part.functionCall).map((part) => part.text || '').join(''));
   const written = readWrittenAnswer(text, hasFunctions && !functionsDropped);
-  if (written) return { status: response.status, ...written, ...grounding };
-  return { status: response.status, text, cut: candidate.finishReason === 'MAX_TOKENS', ...refused, ...grounding };
+  if (written) return { status: response.status, ...written, ...grounding, ...usage };
+  return { status: response.status, text, cut: candidate.finishReason === 'MAX_TOKENS', ...refused, ...grounding, ...usage };
   }
 }
 
@@ -252,8 +255,11 @@ async function readGeminiStream(response, report, onFirstByte) {
   const parts = [];
   let finishReason;
   let groundingMetadata;
+  let usageMetadata;
   let shown = '';
   await readServerEvents(response, (event) => {
+    /* Chaque morceau porte l'usage cumulé (même un morceau sans candidat) : le dernier fait foi. */
+    if (event && event.usageMetadata && typeof event.usageMetadata === 'object') usageMetadata = event.usageMetadata;
     const candidate = event && Array.isArray(event.candidates) ? event.candidates[0] : null;
     if (!candidate) return;
     if (candidate.finishReason) finishReason = candidate.finishReason;
@@ -266,7 +272,7 @@ async function readGeminiStream(response, report, onFirstByte) {
       }
     }
   }, { onFirstByte });
-  return { candidates: [{ content: { parts }, ...(finishReason ? { finishReason } : {}), ...(groundingMetadata ? { groundingMetadata } : {}) }] };
+  return { candidates: [{ content: { parts }, ...(finishReason ? { finishReason } : {}), ...(groundingMetadata ? { groundingMetadata } : {}) }], ...(usageMetadata ? { usageMetadata } : {}) };
 }
 
 /**
@@ -315,7 +321,8 @@ function createGeminiProvider(options = {}) {
         noSystemInstruction: options.noSystemInstruction,
         onText: ctx.onText,
         keepTrailingSpace: ctx.keepTrailingSpace,
-        extra: { ...(options.extra || {}), ...(model.extra || {}) }
+        extra: { ...(options.extra || {}), ...(model.extra || {}) },
+        usage: options.detailed === true
       });
       return providerResult(id, answer, options.detailed);
     }

@@ -30,6 +30,7 @@ const { providerResult, readWrittenAnswer, toolCallOf, withoutThinking } = requi
 const { textReporter } = require('./streamedAnswer');
 const { readJsonBody, readEventStream, readError, emptyAnswer, reachedLimit, callSignal, firstByteWatch, guardedFetch, contentTypeOf } = require('./boundedBody');
 const { requestDefaults, callTimings } = require('./modelAnswers');
+const { anthropicUsage, mergeAnthropicUsage, withUsage } = require('./tokenUsage');
 
 const DEFAULT_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_VERSION = '2026-10-21';
@@ -165,11 +166,16 @@ async function readMessageStream(response, report, io) {
   await readEventStream(response, (event, name) => {
     const type = typeof event.type === 'string' ? event.type : name;
     if (type === 'error') throw serviceError(event.error);
-    if (type === 'message_start') { started = true; return; }
+    if (type === 'message_start') {
+      started = true;
+      if (event.message && event.message.usage && typeof event.message.usage === 'object') usage = mergeAnthropicUsage(usage, event.message.usage);
+      return;
+    }
     if (type === 'message_stop') { stopped = true; return; }
     if (type === 'message_delta') {
       if (event.delta && event.delta.stop_reason) stopReason = event.delta.stop_reason;
-      if (event.usage && typeof event.usage === 'object') usage = event.usage;
+      /* Les comptes de message_delta sont cumulés : ils remplacent ceux du début (un null garde l'ancien). */
+      if (event.usage && typeof event.usage === 'object') usage = mergeAnthropicUsage(usage, event.usage);
       return;
     }
     const index = Number.isInteger(event.index) && event.index >= 0 && event.index < 4096 ? event.index : null;
@@ -264,18 +270,20 @@ async function askOnce(settings, request, io, watch) {
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw readError('AI_RESPONSE_INVALID', 'The AI service sent a body that is not a message.');
   if (answer.type === 'error') throw serviceError(answer.error);
   const content = answer && Array.isArray(answer.content) ? answer.content.filter((block) => block && typeof block === 'object') : [];
+  /* `io.usage` : le compte exact des jetons, quand le service le donne (le fournisseur `detailed` le demande). */
+  const usage = withUsage(io.usage === true, anthropicUsage(answer.usage));
   const toolCalls = toolCallsOf(content);
-  if (toolCalls.length) return { status: response.status, text: null, toolCalls };
+  if (toolCalls.length) return { status: response.status, text: null, toolCalls, ...usage };
   const text = withoutThinking(content.filter((block) => block.type === 'text').map((block) => (typeof block.text === 'string' ? block.text : '')).join(''));
   const written = readWrittenAnswer(text, Boolean(request && request.tools && request.tools.length));
-  if (written) return { status: response.status, ...written };
+  if (written) return { status: response.status, ...written, ...usage };
   /* Coupée : arrêtée à sa longueur, ou jetons de sortie au plafond (un serveur compatible qui ne le dit pas). */
   const cut = answer.stop_reason === 'max_tokens' || answer.stop_reason === 'model_context_window_exceeded' || reachedLimit(answer.usage, body.max_tokens);
   const refused = answer.stop_reason === 'refusal';
   if (!text && refused) throw refusedError();
   /* Une réflexion seule (jamais montrée), ou rien : ce n'est pas une réponse. */
   if (!text) throw emptyAnswer(cut);
-  return { status: response.status, text, cut, ...(refused ? { refused: true } : {}) };
+  return { status: response.status, text, cut, ...(refused ? { refused: true } : {}), ...usage };
 }
 
 /* Un refus du service sans texte : `AI_REFUSED`, statut 451 (pas une panne), `refused: true`. */
@@ -343,7 +351,8 @@ function createAnthropicProvider(options = {}) {
           onText: ctx.onText,
           keepTrailingSpace: ctx.keepTrailingSpace,
           maxResponseBytes: options.maxResponseBytes,
-          maxEventBytes: options.maxEventBytes
+          maxEventBytes: options.maxEventBytes,
+          usage: options.detailed === true
         }
       );
       return providerResult(id, answer, options.detailed);

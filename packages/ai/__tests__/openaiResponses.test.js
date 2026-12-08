@@ -215,7 +215,7 @@ describe('modèle qui raisonne : réflexion seule, jetons au plafond (Ollama 0.3
        `response.completed` (2,8 Mo chacun, plus que l'ancienne limite d'un événement, 1 Mio) ; 7 Mo en tout. */
     const fake = await server(({ res }) => streamBack(res, ollamaReasoningStream({ deltas: 2000, pieceSize: 700, outputTokens: 900, text: 'bonjour' }).stream, { max: 64 * 1024 }));
     const shown = [];
-    expect(await answer(fake.url, { onText: (text) => shown.push(text) }, { detailed: true })).toEqual({ text: 'bonjour', toolCalls: [], cut: false });
+    expect(await answer(fake.url, { onText: (text) => shown.push(text) }, { detailed: true })).toEqual({ text: 'bonjour', toolCalls: [], cut: false, usage: { inputTokens: 21, outputTokens: 900 } });
     expect(shown).toEqual(['bonjour']);
   });
 

@@ -408,3 +408,9 @@ async function serie2(fetch: FetchLikeForTypes) {
 }
 type FetchLikeForTypes = Parameters<typeof chatAsk>[2]['fetch'];
 void serie2;
+import { askChatModel as askChatModelUsage, createOpenAICompatibleProvider as openAIWithUsage, type TokenUsage } from './src';
+const withStreamUsage = openAIWithUsage({ id: 'local', url: 'http://127.0.0.1:8080/v1/chat/completions', fetch: globalThis.fetch as never, detailed: true, streamUsage: true });
+void withStreamUsage;
+void askChatModelUsage({ url: 'u', model: 'm', streamUsage: true }, { messages: [] }, { fetch: globalThis.fetch as never, usage: true }).then((answer) => { const usage: TokenUsage | undefined = answer.usage; void usage?.inputTokens; });
+const detailedUsage = (answer: DetailedAnswer): number => (answer.usage ? answer.usage.inputTokens + answer.usage.outputTokens : 0);
+void detailedUsage;

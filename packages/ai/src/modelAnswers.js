@@ -117,7 +117,9 @@ function providerResult(id, answer, detailed) {
       cut: Boolean(answer.cut),
       /* Le refus du service (content_filter, refusal, SAFETY…) : un champ commun à tous les formats. */
       ...(answer.refused ? { refused: true } : {}),
-      ...(answer.grounding ? { grounding: answer.grounding } : {})
+      ...(answer.grounding ? { grounding: answer.grounding } : {}),
+      /* Le compte exact des jetons (`{ inputTokens, outputTokens }`) quand le service le donne ; absent sinon. */
+      ...(answer.usage ? { usage: answer.usage } : {})
     };
   }
   if (answer.toolCalls && answer.toolCalls.length) return { toolCalls: answer.toolCalls };

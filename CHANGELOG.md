@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-08 — `@astratra/ai` 2.2.0, `create-astratra-app` 1.14.1 (à publier) : le compte exact des jetons dans la réponse détaillée
+
+### Versions
+`@astratra/ai` 2.2.0 (ajout ; rien ne change sans `detailed`, ni dans le retour des `ask…Model` sans `io.usage`). `create-astratra-app` 1.14.1 : les projets créés demandent `@astratra/ai` ^2.2.0. À publier : ai, puis create-astratra-app.
+
+### Ajouté
+- **`usage: { inputTokens, outputTokens }`** dans la réponse d'un fournisseur `detailed: true`, donc dans celle du routeur (le compte du modèle qui a répondu, secours et masqueur compris), en flux comme sans flux, sur les quatre formats : OpenAI et les serveurs qui le parlent (llama.cpp, Ollama, vLLM : `prompt_tokens`, `completion_tokens`), Responses (`input_tokens`, `output_tokens`, dans l'événement final en flux), Anthropic Messages (entrée cache compris : `input_tokens` + `cache_creation_input_tokens` + `cache_read_input_tokens` ; en flux, `message_start` puis les valeurs cumulées de `message_delta`), Gemini (entrée `promptTokenCount` + `toolUsePromptTokenCount`, sortie `candidatesTokenCount` + `thoughtsTokenCount`, la réflexion étant facturée en sortie ; en flux, le dernier `usageMetadata`). Formats vérifiés dans la documentation actuelle de chaque service. `usageOf` de `@astratra/agent` le lit déjà : le budget en jetons ou en euros devient exact au lieu d'être estimé.
+- **Absent** quand le service ne le donne pas, ou le donne mal formé : compte négatif, en texte, fractionnaire, au delà des entiers sûrs, somme qui déborde, partie facultative mal formée. Jamais un compte inventé.
+- **`streamUsage: true`** (`createOpenAICompatibleProvider`, ou `target.streamUsage` d'`askChatModel`) : demande le compte aussi en flux (`stream_options: { include_usage: true }`, seulement sur une requête en flux). Sans l'option, la requête ne change pas ; un usage envoyé quand même dans le flux (dernier morceau, avec ou sans `choices`) est lu.
+- **`io.usage: true`** sur `askChatModel`, `askAnthropicModel`, `askResponsesModel`, `askGeminiModel` : le même `usage` dans leur retour. Type `TokenUsage`.
+- `createConfiguredRouter` : le compte est dans `value.usage` ; son champ `usage` du dessus reste le type d'usage choisi.
+
+### Changé
+- La réponse détaillée porte `usage` quand le service le donne : deux essais qui comparaient exactement cette réponse (corps de service avec usage) l'attendent maintenant.
+
+### Essais
+`packages/ai/__tests__/usage-jetons.test.js` (22), contre de faux serveurs HTTP qui rejouent les corps et flux documentés : chaque format sans flux et en flux, llama-server (usage et `timings`, dernier morceau avec ou sans choix), cache Anthropic, `message_delta` à entrée cumulée ou nulle, réflexion et invites d'outils de Gemini, appel d'outil, `streamUsage` (envoyé seulement en flux), rien de nouveau par défaut, `ask…Model` inchangés sans `io.usage`, routeur avec secours et masqueur ; attaques : comptes négatifs, texte, fraction, `null`, booléen, objet, liste, 1e300, 2^53, `1e400` hors JSON, champ manquant, somme au delà des entiers sûrs, partie facultative mal formée, usage géant mais sûr (passé tel quel). `configuredRouter.test.js` : le compte dans `value.usage`. Tous en échec avant le code ; quatorze mutations de la lecture, toutes attrapées (la quatorzième par l'essai ajouté pour elle).
+
 ## 2026-12-08 — `@astratra/agent` 1.5.0 (à publier) : un magasin d'accords SQLite, des réglages fins pour `createAgent`
 
 ### Versions

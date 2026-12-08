@@ -322,3 +322,11 @@ test('voice configuration chooses no model, voice or order; a key without them i
   expect(() => readAiConfigFromEnv({ env: { IA_TRANSCRIPTION_ORDER: '[]' } })).toThrow('INVALID_AI_CONFIG_TRANSCRIPTION_ORDER');
   expect(() => readAiConfigFromEnv({ env: { IA_GROQ_WHISPER_MODELS: '"one"' } })).toThrow('INVALID_AI_CONFIG_GROQ_WHISPER_MODELS');
 });
+
+test('2.2.0 : le compte exact des jetons arrive dans value.usage ; le usage du dessus reste le type d’usage choisi', async () => {
+  handle = ({ res, body }) => json(res, { choices: [{ message: { content: body.model }, finish_reason: 'stop' }], usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 } });
+  const router = createConfiguredRouter({ providers: [provider()], usages: lists });
+  const result = await router.route(request(), { usage: 'chat' });
+  expect(result.usage).toBe('chat');
+  expect(result.value.usage).toEqual({ inputTokens: 7, outputTokens: 3 });
+});
