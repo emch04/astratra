@@ -3,6 +3,26 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-08 — `@astratra/mcp` 1.1.0 (à publier) : norme MCP 2026-07-28 sans état, MRTR, cache, OpenTelemetry et autorisation OAuth 2.1
+
+### Versions
+`@astratra/mcp` 1.1.0 (mineure rétrocompatible : client et serveur parlent **2026-07-28** par défaut et négocient encore automatiquement avec **2025-11-25** à **2024-10-07** dans les deux sens ; toutes les fonctions publiques existantes gardent leur signature, `LATEST_PROTOCOL_VERSION` passe à `'2026-07-28'`). Aucune dépendance ajoutée.
+
+### Ajouté
+- **Protocole MCP 2026-07-28 sans état** : plus de poignée de main `initialize` ni de session `Mcp-Session-Id` ; métadonnées par requête dans `params._meta` (`io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientCapabilities`, `io.modelcontextprotocol/clientInfo`, `io.modelcontextprotocol/logLevel`), `io.modelcontextprotocol/serverInfo` dans `result._meta`, champ `resultType` (`"complete"`, `"input_required"`, `"task"`) sur toutes les réponses.
+- **`server/discover`** : méthode obligatoire côté serveur (versions prises en charge, capacités, instructions, `ttlMs`, `cacheScope`, `serverInfo`) et `client.discover()` côté client.
+- **Codes d'erreur MCP 2026-07-28** : `ErrorCode.HeaderMismatch` (`-32020`), `ErrorCode.MissingRequiredClientCapability` (`-32021`), `ErrorCode.UnsupportedProtocolVersion` (`-32022`), avec statuts HTTP conformes (`400` pour les erreurs de protocole/en-têtes/`_meta`, `404` pour `-32601`).
+- **Négociation double ère (2026-07-28 ↔ 2025-11-25)** : le client sonde `server/discover` puis se replie sur `initialize` face à un serveur plus ancien (options `protocolVersion` et `legacy`) ; le serveur sert les deux ères simultanément sur le même point de terminaison (`supportedVersions` et `legacy: false` pour un serveur 2026-07-28 strict).
+- **Allers-retours MRTR (`input_required`)** : `inputRequests`, `requestState` et `inputResponses` sur les outils et requêtes ; contrôle côté serveur des capacités déclarées par le client (`-32021`) ; boucle bornée côté client (`onInputRequired`, `maxInputRounds` à 5 par défaut, nouvel identifiant JSON-RPC par tour). Les fonctions dépréciées (Roots, Sampling, Logging par `logLevel`) restent acceptées sans être mises en avant ; `ping` répond `-32601` en 2026-07-28 et reste servi en 2025-11-25.
+- **Cache, OpenTelemetry et tâches** : indices `ttlMs` et `cacheScope` (`"public"` / `"private"`) sur les listes/lectures et `server/discover`, cache client avec `clearCache()` et invalidation sur notifications de changement ; propagation et validation W3C (`traceparent`, `tracestate`, `baggage`) dans `_meta` et `extra.traceContext` ; extension `io.modelcontextprotocol/tasks` (`resultType: "task"`, `client.getTask`, `updateTask`, `cancelTask`).
+- **En-têtes Streamable HTTP 2026-07-28** : `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, et `Mcp-Param-*` (`x-mcp-header` avec encodage/décodage sentinelle `=?base64?...?=` et filtrage des schémas `x-mcp-header` invalides côté client) ; suppression de la reprise de flux SSE (`Last-Event-ID`) et des lots JSON-RPC en 2026-07-28.
+- **Autorisation OAuth 2.1 (HTTP)** :
+  - côté serveur (`createStreamableHttpHandler({ auth })`) : publication des métadonnées de ressource protégée RFC 9728 (`GET /.well-known/oauth-protected-resource…`), vérification du jeton confiée à `verifyToken(token, req)`, contrôle de l'expiration (`exp` / `expiresAt`), de l'audience (`audience` / `aud`), des portées (`requiredScopes`), refus `401` avec `WWW-Authenticate: Bearer resource_metadata="…"` et `403` avec `error="insufficient_scope"`, contexte transmis dans `extra.auth` ;
+  - côté client : option `token` (chaîne ou fonction asynchrone) sur `createStreamableHttpClientTransport`, découverte RFC 9728 (`discoverProtectedResourceMetadata`, `parseWwwAuthenticate`), découverte RFC 8414 / OIDC (`discoverAuthorizationServerMetadata` avec contrôle strict d'`issuer` et exigence PKCE `S256`), `createPkceChallenge`, `canonicalResourceUri`, `buildAuthorizationUrl` (RFC 8707 + CIMD) et `validateAuthorizationResponse` (RFC 9207 §2.4).
+
+### Essais
+`packages/mcp/__tests__/mcp-2026-07-28.test.js` (11) et `packages/mcp/__tests__/attaque-2026-07-28.test.js` (9), en échec avant le code : cœur sans état, `server/discover`, `_meta`, cache `ttlMs`/`cacheScope`, OpenTelemetry, MRTR `input_required` et capacité manquante `-32021`, extension `tasks`, en-têtes miroirs + base64 + `x-mcp-header`, SSE sans session, négociation 2026-07-28 ↔ 2025-11-25 sur mémoire/stdio/HTTP, OAuth 2.1 complet ; attaques : version inconnue `-32022`, `_meta` absent ou mal formé `-32602`, désaccords d'en-têtes `-32020`, lot JSON-RPC refusé, `Origin` étranger `403`, requête géante `413`, délai `504`, jeton absent/mal formé/rejeté/autre audience/expiré `401`, portée insuffisante `403`, confusions d'`issuer` RFC 8414 et RFC 9207, absence de PKCE `S256`, boucle `input_required` sans fin, `resultType` inconnu, `x-mcp-header` piégé, métadonnées hostiles, sûreté de toutes les regex. 34 mutations (`scripts/verify-mcp-mutations.cjs`), toutes tuées.
+
 ## 2026-12-08 — `@astratra/ai` 2.2.0, `create-astratra-app` 1.14.1 (à publier) : le compte exact des jetons dans la réponse détaillée
 
 ### Versions

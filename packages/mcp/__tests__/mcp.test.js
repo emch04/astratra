@@ -136,7 +136,8 @@ describe(`comparé à ${reference.source}`, () => {
       else if (message.method === 'ping') await reply({});
       else if (message.method === 'tools/call' && message.params.name === 'rapide') await reply({ content: [{ type: 'text', text: 'ok' }] });
     };
-    const client = m.createMcpClient({ name: 'enregistreur', version: '1' });
+    // reference.client vient du SDK 1.32.2 (protocole 2025-11-25) : on fixe cette version pour la comparaison octet par octet.
+    const client = m.createMcpClient({ name: 'enregistreur', version: '1' }, { protocolVersion: '2025-11-25' });
     await client.connect(clientSide);
     await client.listTools();
     await client.listTools({ cursor: 'page2' });

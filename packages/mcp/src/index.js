@@ -3,4 +3,5 @@ module.exports = {
   ...require('./server'),
   ...require('./client'),
   ...require('./transports'),
+  ...require('./auth'),
 };
