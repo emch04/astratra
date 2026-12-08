@@ -26,6 +26,13 @@ const agent = createAgent({
 const task = await agent.run({ question: 'Calcule 1 + 2.' });
 ```
 
+**Compte exact des jetons (1.5.0).** Un `turn` qui rend la réponse d'un fournisseur
+`@astratra/ai` en `detailed: true` (2.2.0 ou plus récent) donne le compte annoncé
+par le service (`usage: { inputTokens, outputTokens }`), sur tous les formats, en
+flux ou non : le budget en jetons ou en euros est exact. Un compte absent ou mal
+formé (négatif, fractionnaire, au delà de 2^53) est estimé (caractères / 4) ; un
+coût au delà de 2^53 est recalculé d'après les prix, et tout coût y est borné.
+
 La référence complète de l'exécution (budgets, plans, vérifications, baux,
 confirmations, événements) est dans le [README anglais](README.md). Cette page
 détaille les retours.

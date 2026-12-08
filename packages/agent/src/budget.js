@@ -16,10 +16,15 @@ function usageOf(request, response, pricing = {}) {
   const input = raw.inputTokens ?? raw.prompt_tokens;
   const output = raw.outputTokens ?? raw.completion_tokens;
   const valid = (n) => Number.isFinite(n) && n >= 0;
-  const inputTokens = valid(input) ? input : estimateTokens(request);
-  const outputTokens = valid(output) ? output : estimateTokens(response);
+  /* Un compte de jetons est un entier sûr : une fraction, un nombre géant (1e308) ou non fini est mal formé et estimé.
+     Sinon deux tours de 1e308 font Infinity, que l'enregistrement en JSON change en null : le total repartirait de zéro. */
+  const tokens = (n) => Number.isSafeInteger(n) && n >= 0;
+  const inputTokens = tokens(input) ? input : estimateTokens(request);
+  const outputTokens = tokens(output) ? output : estimateTokens(response);
   for (const price of Object.values(pricing)) if (!valid(price)) throw new Error('Prices must be finite non-negative numbers.');
-  return { inputTokens, outputTokens, estimated: !valid(input) || !valid(output), cost: valid(raw.cost) ? raw.cost : (inputTokens * (pricing.inputPerMillion || 0) + outputTokens * (pricing.outputPerMillion || 0)) / 1000000 };
+  const computed = (inputTokens * (pricing.inputPerMillion || 0) + outputTokens * (pricing.outputPerMillion || 0)) / 1000000;
+  const cost = valid(raw.cost) && raw.cost <= Number.MAX_SAFE_INTEGER ? raw.cost : computed;
+  return { inputTokens, outputTokens, estimated: !tokens(input) || !tokens(output), cost: Math.min(cost, Number.MAX_SAFE_INTEGER) };
 }
 function budgetReason(task, budget) {
   if (task.elapsedMs >= budget.maxMs) return 'time';

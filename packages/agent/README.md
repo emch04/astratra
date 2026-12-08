@@ -67,8 +67,13 @@ when they do not settle their promises, and propagates to tools. Providers and
 tools must honor their signal to stop underlying work.
 
 Usage accepts `inputTokens` / `outputTokens` or `prompt_tokens` /
-`completion_tokens`, plus optional `cost`. Missing counts are estimated from
-serialized characters divided by four, rounded up. `pricing` specifies input
+`completion_tokens`, plus optional `cost`. A `turn` that returns the answer of a
+`@astratra/ai` provider with `detailed: true` (2.2.0 or later) gives the exact
+counts the service announced (`usage: { inputTokens, outputTokens }`), on every
+format, streamed or not. Missing or malformed counts (negative, fractional, beyond
+2^53) are estimated from serialized characters divided by four, rounded up; a
+`cost` beyond 2^53 is recomputed from the prices, and every cost is capped there,
+so totals stay finite once stored as JSON. `pricing` specifies input
 and output prices per million tokens in the application's currency; absent
 prices mean cost zero. The `estimated` flag is recorded for each turn. Requests
 that fail before returning usage are counted as turns but their provider cost
