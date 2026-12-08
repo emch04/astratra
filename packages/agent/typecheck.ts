@@ -26,3 +26,8 @@ const mapped = createPostgresApprovalStore(db, { table: 'journal', columns: { id
 const corrected = createApprovalQueue({ store: mapped, validateInput: ({ input }) => ({ value: input }), executors: async ({ input, proposedInput }) => { void proposedInput; return input; } });
 void corrected.approve('id', { decider: 'owner', input: { amount: 25 } }).then(({ action }) => { void action.decisionInput; });
 void queue.list({ status: 'pending' }); void queue.expire(); void queue.reject('id', { decider: 'u', reason: 'no' });
+import { createSqliteApprovalStore, sqliteApprovalSchema } from './src';
+const sqliteStore = createSqliteApprovalStore({ prepare: () => ({ all: () => [] }), exec: () => {} }, { table: 'accords', createTable: false });
+void sqliteStore.purgeExpired(new Date()); void sqliteApprovalSchema({ table: 'accords' });
+void createApprovalQueue({ store: createSqliteApprovalStore({ query: async () => ({ rows: [] }) }) });
+void createAgent({ guards: createGuards({}), plan: false, maskInput: false, turn: () => ({ text: 'Done' }) });

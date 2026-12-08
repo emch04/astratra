@@ -50,6 +50,18 @@ export interface AgentOptions {
    * Required in production (`NODE_ENV=production`); elsewhere a missing choice sends one `warning` event.
    */
   guards?: Guards | false;
+  /**
+   * Default true: the model gets the internal `update_plan` tool and the task keeps its plan.
+   * false: no `update_plan` (a small model can get lost in it); the name is then free for an application tool.
+   */
+  plan?: boolean;
+  /**
+   * Default true (with guards): the question and the earlier messages are masked (names, personal data) before any
+   * model or tool sees them; a tool unmasks with `context.unmask`. false: they go as written. The other guards stay
+   * (tool results framed, actions held after an injection, reply checked); personal data the person gave may come
+   * back in the reply, any other is still a leak.
+   */
+  maskInput?: boolean;
   /** Tools marked `external: true` return outside content (web, e-mail, files): scanned for injection and framed as data. */
   tools?: Array<NativeTool<any> & { external?: boolean }>; system?: string; context?: Record<string, unknown>; store?: TaskStore;
   budget?: Budget; pricing?: { inputPerMillion?: number; outputPerMillion?: number };
@@ -186,3 +198,21 @@ export interface PostgresApprovalStoreOptions {
   scope?: { column: string; value: unknown };
 }
 export function createPostgresApprovalStore(db: Queryable, options?: PostgresApprovalStoreOptions): ApprovalStore;
+
+// SQLite implementation (a single server): node:sqlite, or an application's query(sql, params) wrapper.
+/** A node:sqlite database (`DatabaseSync`), or what the store needs of one. */
+export interface SqliteDatabase { prepare(sql: string): { all(params?: Record<string, unknown>): unknown[] }; exec(sql: string): void }
+/** SQLite behind an asynchronous `query(sql, params)` with `$1, $2…` parameters (an application wrapper that runs its queries one at a time). */
+export interface SqliteQueryable { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> }
+export interface SqliteApprovalStoreOptions {
+  /** Default `astratra_agent_approvals`. */
+  table?: string;
+  /** Default true: the table is created if missing (at once for node:sqlite, at the first call behind query()). */
+  createTable?: boolean;
+}
+export interface SqliteApprovalStore extends ApprovalStore {
+  /** Deletes the actions expired before `before` (ms or Date); resolves how many. Other actions stay. */
+  purgeExpired(before: number | Date): Promise<number>;
+}
+export function sqliteApprovalSchema(options?: { table?: string }): string;
+export function createSqliteApprovalStore(db: SqliteDatabase | SqliteQueryable, options?: SqliteApprovalStoreOptions): SqliteApprovalStore;

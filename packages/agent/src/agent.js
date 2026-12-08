@@ -5,6 +5,12 @@ const { normalizeBudget, usageOf, budgetReason } = require('./budget');
 const { createPlanTool } = require('./plan');
 const { summarizeContext } = require('./context');
 const { createMemoryTaskStore } = require('./taskStore');
+/* Les données personnelles d'un texte (adresse, téléphone…), pour `maskInput: false` ; absent d'un très vieil @astratra/ai. */
+let personalData;
+const findPersonalData = (text) => {
+  if (personalData === undefined) { try { personalData = require('@astratra/ai/guards').findPersonalData || null; } catch (_error) { personalData = null; } }
+  return personalData ? personalData(text) : [];
+};
 
 class BudgetStop extends Error {}
 const GUARD_FUNCTIONS = ['newRun', 'input', 'toolResult', 'beforeAction', 'output'];
@@ -29,7 +35,13 @@ function createAgent(options = {}) {
   const finalMs = options.finalMs ?? 30000;
   if (!Number.isFinite(leaseMs) || leaseMs < 30 || !Number.isFinite(finalMs) || finalMs <= 0) throw new Error('Invalid leaseMs or finalMs.');
   validateNativeTools(options.tools || []);
-  if ((options.tools || []).some((tool) => tool.name === 'update_plan')) throw new Error('update_plan is reserved.');
+  // `plan: false` : pas d'outil interne update_plan (un petit modèle s'y perd) ; le nom revient alors à l'application.
+  if (options.plan !== undefined && typeof options.plan !== 'boolean') throw new Error('plan must be a boolean.');
+  const planTool = options.plan !== false;
+  if (planTool && (options.tools || []).some((tool) => tool.name === 'update_plan')) throw new Error('update_plan is reserved.');
+  // `maskInput: false` : la question et l'historique partent tels quels (les autres garde-fous restent).
+  if (options.maskInput !== undefined && typeof options.maskInput !== 'boolean') throw new Error('maskInput must be a boolean.');
+  const maskInput = options.maskInput !== false;
   const now = options.now || Date.now;
   // Guards: protected by default. Without a choice, production refuses to start; elsewhere a single warning is sent.
   if (options.guards === undefined && process.env.NODE_ENV === 'production') throw new Error(GUARDS_REQUIRED);
@@ -92,7 +104,7 @@ function createAgent(options = {}) {
         task.guards = { version: 1, inputDone, ...(typeof guards.exportRun === 'function' ? { run: guards.exportRun(run) } : {}) };
       };
       const toolContext = (key) => ({ ...(options.context || {}), taskId: id, idempotencyKey: key, ...(guards ? { unmask: (text) => run.unmask(text) } : {}) });
-      const tools = [...(options.tools || []), createPlanTool(async (plan) => { signal.throwIfAborted(); task.plan = plan; await save(); await emit('plan', { taskId: id, plan }); })];
+      const tools = [...(options.tools || []), ...(planTool ? [createPlanTool(async (plan) => { signal.throwIfAborted(); task.plan = plan; await save(); await emit('plan', { taskId: id, plan }); })] : [])];
       async function execute(call) {
         signal.throwIfAborted();
         task.elapsedMs = elapsed + Math.max(0, now() - began);
@@ -208,16 +220,22 @@ function createAgent(options = {}) {
         if (typeof guards.subscribe === 'function') { subscribed = true; unsubscribe = guards.subscribe((event) => { if (event.runId === id) guardEvents.push(event); }); }
         run = task.guards?.run && typeof guards.restoreRun === 'function' ? guards.restoreRun(task.guards.run) : guards.newRun({ id, mode: guardMode });
         if (!task.guards?.inputDone) {
-          // The question and the earlier messages are masked once, before any model sees them.
           const question = task.messages.at(-1);
           const asked = question?.text === task.question;
           for (const message of task.messages) {
             if (!['user', 'assistant', 'system'].includes(message.role) || typeof message.text !== 'string' || !message.text) continue;
+            if (!maskInput) {
+              /* Non masqué : la personne peut retrouver dans la réponse les données qu'elle a données elle-même
+                 (comme après la garde d'entrée) ; la vérification des fuites reste active pour toute autre donnée. */
+              if (run.allowed && typeof run.allowed.add === 'function') for (const item of findPersonalData(message.text)) run.allowed.add(item.key);
+              continue;
+            }
+            // The question and the earlier messages are masked once, before any model sees them.
             const out = await guarded(() => guards.input(message.text, run));
             if (out.decision === 'block' || typeof out.text !== 'string') throw guardBlocked('Input');
             message.text = out.text;
           }
-          if (asked) task.maskedQuestion = question.text;
+          if (asked && maskInput) task.maskedQuestion = question.text;
           persistGuards(true); await save();
         }
       } else if (options.guards === undefined && !warned) {

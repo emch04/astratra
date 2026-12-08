@@ -3,6 +3,19 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-08 — `@astratra/agent` 1.5.0 (à publier) : un magasin d'accords SQLite, des réglages fins pour `createAgent`
+
+### Versions
+`@astratra/agent` 1.5.0 (ajouts et options ; rien ne change par défaut). Relevé en servant des agents depuis un serveur seul (SQLite) avec de petits modèles locaux.
+
+### Ajouté
+- **Magasin d'accords SQLite** : `createSqliteApprovalStore(db, { table?, createTable? })` et `sqliteApprovalSchema({ table })`, à côté de `createMemoryApprovalStore` et `createPostgresApprovalStore`. `db` est une base `node:sqlite` (`DatabaseSync`) ou un objet `query(sql, params)` à paramètres `$1…` (l'enveloppe d'une application). Chaque transition (réserver, finir, revenir, refuser, expirer) est un seul `UPDATE … RETURNING` conditionnel : une seule décision gagne, même entre plusieurs connexions, fils ou processus sur le même fichier ; un accord expiré ne se décide plus. `purgeExpired(avant)` supprime les accords expirés avant une date. La table est créée si elle manque (sauf `createTable: false`). Aucune dépendance ; demande un Node avec `node:sqlite`.
+- **`createAgent({ plan: false })`** : l'outil interne `update_plan` n'est plus proposé au modèle (un petit modèle local s'y perdait) ; `task.plan` reste vide et le nom revient à l'application. Par défaut (`plan` absent ou `true`), comme avant.
+- **`createAgent({ guards, maskInput: false })`** : la question et l'historique arrivent tels quels au modèle et aux outils (pas de jeton, pas de `task.maskedQuestion`). Les autres garde-fous restent : résultats d'outils masqués et encadrés, actions retenues après une injection, réponse vérifiée ; les données personnelles des messages de la personne peuvent revenir dans la réponse, toute autre reste une fuite. Par défaut, la question est masquée comme avant.
+
+### Essais
+`packages/agent/test/approvals.test.js` : tout le contrat de la file d'accords tourne maintenant sur trois magasins (mémoire, `node:sqlite` direct, SQLite derrière `query()`). `attaque-accords-sqlite.test.js` (10) : vingt accords simultanés depuis deux connexions sur le même fichier (une seule exécution), accord et refus simultanés, huit fils d'exécution qui réservent quarante accords au même instant (un gagnant chacun), accord expiré (ni accord ni refus, balayé une fois, nettoyé seulement avant la date), décision rejouée (finir deux fois, revenir à la place d'un autre), valeurs piégées (guillemets, SQL, JSON hostile), doublon, nom de table, limite mal formée, base qui rend des `BigInt`. `options-agent.test.js` (7) : `update_plan` absent de la requête, appel inventé sans effet, nom laissé à l'application ; question non masquée jusqu'aux outils, garde-fous restants (page piégée encadrée, écriture retenue, fuite d'une autre adresse bloquée), reprise après confirmation. Tous en échec avant le code ; huit mutations des conditions SQL du magasin, toutes attrapées.
+
 ## 2026-12-07 — `create-astratra-app` 1.14.0 (à publier) : les projets créés demandent `@astratra/ai` 2.1.0 et `@astratra/security` 1.18.3
 
 ### Versions

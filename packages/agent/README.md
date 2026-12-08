@@ -79,7 +79,9 @@ is unknown. `usageHistory` and `usage` expose per-turn and aggregate accounting.
 The built-in `update_plan` tool replaces the plan with
 `{ steps: [{ id, text, state }] }`. States: `todo`, `in_progress`, `done`,
 `abandoned`. Duplicate IDs and malformed steps are rejected. The name is
-reserved. The current plan is stored separately from the transcript and
+reserved. `createAgent({ plan: false })` (1.5.0) leaves it out: the model gets
+only your tools (a small local model can get lost in an extra tool), `task.plan`
+stays empty, and the name is free for a tool of yours. The current plan is stored separately from the transcript and
 given to `turn` as `request.plan`. It is **not** part of the system
 instruction: the model writes its plan from what it has read (a page, a
 document), and a sentence copied from there must not become an instruction of
@@ -204,6 +206,15 @@ reply is unmasked) and `task.question` is kept as given: protect the task store
 as the data it holds. Tools receive `context.unmask(text)` to turn a token the
 model wrote back into the real value; arguments are otherwise passed as the
 model wrote them.
+
+**Question as written (1.5.0).** `createAgent({ guards, maskInput: false })`
+skips the `input` guard: the question and the earlier messages reach the model
+and the tools as written (no tokens, no `task.maskedQuestion`). The other guards
+stay: tool results masked and framed, actions held after an injection, reply
+checked. Personal data found in the person's own messages (an e-mail address, a
+phone number) may come back in the reply; any other is still a leak. Use it when
+the model runs on a machine you trust, or when tools need the real values and
+cannot call `context.unmask`.
 
 **Default.** `guards` is a choice, not an option to forget:
 
@@ -448,6 +459,24 @@ await queue.expire();                                                           
   Timestamps are `timestamptz`; `input`, `meta`, `result`, `refusal`, `decision_input` are `jsonb`. Names are checked
   (plain identifiers: letters, digits, `_`, at most 48 characters); all values are bound parameters. Rows outside `scope` are never read or
   changed. Without a `decisionInput` column, `approve` with `input` is refused (nothing runs).
+- **SQLite store (1.5.0)**, for a single server: `createSqliteApprovalStore(db, { table?, createTable? })` takes a
+  `node:sqlite` database (`new DatabaseSync(file)`), or an object `query(sql, params)` that runs SQLite with `$1, $2…`
+  parameters and resolves `{ rows }` (your application's wrapper). The table (`astratra_agent_approvals` by default;
+  `sqliteApprovalSchema({ table })` gives its SQL) is created if missing, unless `createTable: false`. Each transition
+  is one conditional `UPDATE … RETURNING`: SQLite runs it as one step under its write lock, so concurrent decisions
+  from several connections, threads or processes on the same file still run an action once, and an expired action is
+  never decided. Times are integer milliseconds, values JSON text. `purgeExpired(before)` deletes the actions expired
+  before a date (ms or `Date`) and resolves how many. Requires Node with `node:sqlite` (22.13 or later). Two cautions:
+  with several connections, set `PRAGMA busy_timeout` (a locked file otherwise fails the decision, nothing runs);
+  and give the store a connection where no transaction stays open across an `await`, or the `query()` of a wrapper
+  that runs transactions one at a time — a decision written inside someone else's transaction is undone by its
+  rollback.
+  ```js
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync('data/app.sqlite');
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  const queue = createApprovalQueue({ store: createSqliteApprovalStore(db), executors });
+  ```
 - **Your own store (contract)**: memory by default; any object with these methods works. Each transition is one atomic
   step that returns the updated action, or `null` when its condition no longer holds (never throws for that):
   - `create(action)` stores a new action (all fields, `status: 'pending'`); `get(id)` → action or `null`;

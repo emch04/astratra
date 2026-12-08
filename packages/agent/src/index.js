@@ -5,6 +5,6 @@ module.exports = {
   ...require('./agent'), ...require('./budget'), ...require('./plan'),
   ...require('./context'), ...require('./taskStore'), ...require('./postgres'),
   ...require('./feedback'), ...require('./scheduler'), ...require('./approvals'),
-  ...require('./coordinationPostgres'),
+  ...require('./coordinationPostgres'), ...require('./approvalsSqlite'),
   nextRun, zonedTime
 };

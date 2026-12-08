@@ -98,6 +98,16 @@ const guards = recommendedGuards({ models });          // readOnly: true pour un
 const agent = createAgent({ guards, turn, tools, onEvent });
 ```
 
+**Réglages fins (1.5.0).** `createAgent({ plan: false })` ne donne pas au modèle
+l'outil interne `update_plan` (un petit modèle local s'y perd) : `task.plan` reste
+vide et le nom est libre pour un outil à vous. `createAgent({ guards, maskInput: false })`
+saute la garde d'entrée : la question et l'historique arrivent tels quels au
+modèle et aux outils (aucun jeton, pas de `task.maskedQuestion`). Les autres
+gardes restent (résultats d'outils masqués et encadrés, actions retenues après
+une injection, réponse vérifiée) ; les données personnelles des messages de la
+personne (adresse, téléphone) peuvent revenir dans la réponse, toute autre reste
+une fuite. Par défaut, les deux réglages gardent le comportement d'avant.
+
 | Moment | Garde |
 | --- | --- |
 | début d'une tâche | `newRun` : mode `action` si un outil est de genre `write` ou `confirm`, sinon `read` (la politique de panne suit le mode) |
@@ -277,6 +287,25 @@ await queue.expire();                                                           
   sont vérifiés (identifiants simples : lettres, chiffres, `_`, 48 caractères au plus) ; toutes les valeurs passent en paramètres. Les
   lignes hors `scope` ne sont jamais lues ni modifiées. Sans colonne `decisionInput`, `approve` avec `input` est refusé
   (rien ne s'exécute).
+- **Stockage SQLite (1.5.0)**, pour un serveur seul : `createSqliteApprovalStore(db, { table?, createTable? })` prend
+  une base `node:sqlite` (`new DatabaseSync(fichier)`), ou un objet `query(sql, params)` qui exécute du SQLite avec des
+  paramètres `$1, $2…` et rend `{ rows }` (l'enveloppe de votre application). La table (`astratra_agent_approvals` par
+  défaut ; `sqliteApprovalSchema({ table })` en donne le SQL) est créée si elle manque, sauf `createTable: false`.
+  Chaque transition est un seul `UPDATE … RETURNING` conditionnel : SQLite l'exécute d'un tenant sous son verrou
+  d'écriture, donc des décisions simultanées venues de plusieurs connexions, fils ou processus sur le même fichier
+  n'exécutent toujours l'action qu'une fois, et une action expirée n'est jamais décidée. Instants en millisecondes
+  (entiers), valeurs en texte JSON. `purgeExpired(avant)` supprime les actions expirées avant une date (ms ou `Date`)
+  et rend leur nombre. Demande un Node avec `node:sqlite` (22.13 ou plus récent). Deux précautions : avec plusieurs
+  connexions, réglez `PRAGMA busy_timeout` (sinon un fichier verrouillé fait échouer la décision, rien ne s'exécute) ;
+  et donnez au stockage une connexion où aucune transaction ne reste ouverte pendant un `await`, ou le `query()` d'une
+  enveloppe qui fait passer les transactions une à une — une décision écrite dans la transaction d'un autre serait
+  défaite par son annulation.
+  ```js
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync('donnees/app.sqlite');
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  const queue = createApprovalQueue({ store: createSqliteApprovalStore(db), executors });
+  ```
 - **Votre propre stockage (contrat)** : mémoire par défaut ; tout objet qui a ces méthodes convient. Chaque transition
   est une seule étape atomique qui rend l'action modifiée, ou `null` quand sa condition n'est plus vraie (sans lever
   d'erreur pour cela) :
