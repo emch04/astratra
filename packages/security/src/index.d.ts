@@ -1305,3 +1305,100 @@ export function totpUri(options: TotpOptions & { issuer: string; label: string; 
 export function base32Encode(buffer: Buffer): string;
 export function base32Decode(text: string): Buffer;
 export class TotpError extends Error {}
+
+export interface OAuthClientMetadata {
+  clientId: string;
+  redirectUris: string[];
+  clientName?: string;
+}
+
+export function createOAuthClientMetadataReader(options?: {
+  maxBytes?: number;
+  timeoutMs?: number;
+  maxEntries?: number;
+  ttlMs?: number;
+  maxConcurrent?: number;
+  now?: () => number;
+}): (clientId: string) => Promise<OAuthClientMetadata>;
+
+export interface OAuthConsent {
+  requestId: string;
+  csrfToken: string;
+  action: string;
+  clientId: string;
+  clientHostname: string;
+  clientName?: string;
+  resource: string;
+  scopes: string[];
+}
+
+export interface OAuthStoreRow {
+  id: string;
+  version: number;
+  issuer: string;
+  subject: string;
+  clientId: string;
+  redirectUri: string;
+  challenge: string;
+  resource: string;
+  scopes: string[];
+  stage: 'pending' | 'denied' | 'code' | 'active' | 'revoked';
+  expiresAt: number;
+  state?: string | null;
+  binding?: string | null;
+  csrfHash?: string | null;
+  codeHash?: string;
+  generation?: number;
+  grantedAt?: number;
+}
+
+export interface OAuthStore {
+  insert(row: OAuthStoreRow): Awaitable<boolean>;
+  read(id: string): Awaitable<OAuthStoreRow | null>;
+  /** Remplace la ligne entière seulement si la version précédente correspond encore. */
+  replace(row: OAuthStoreRow, previousVersion: number): Awaitable<boolean>;
+  /** Accords acceptés, en attente d'échange ou actifs, appartenant à la personne. */
+  listActive(issuer: string, subject: string, now: number): Awaitable<OAuthStoreRow[]>;
+  purgeExpired(before: number): Awaitable<number>;
+}
+
+export function createMemoryOAuthStore(options?: { maxEntries?: number; now?: () => number }): OAuthStore;
+export function postgresOAuthSchema(options?: { table?: string }): string;
+export function createPostgresOAuthStore(db: {
+  query(sql: string, values: unknown[]): Awaitable<{ rows: Array<Record<string, unknown>>; rowCount: number | null }>;
+}, options?: { table?: string }): OAuthStore;
+
+export interface OAuthVerifiedToken {
+  subject: string;
+  issuer: string;
+  audience: string;
+  exp: number;
+  scopes: string[];
+  clientId: string;
+}
+
+export interface OAuthAuthorizationOptions<Req, Res> {
+  issuer: string;
+  resources: Readonly<Record<string, readonly string[]>>;
+  store: OAuthStore;
+  secret: Buffer;
+  identify(req: Req): Awaitable<{ subject: string; sessionId: string } | null | undefined>;
+  renderConsent(req: Req, res: Res, view: OAuthConsent): Awaitable<unknown>;
+  readClient?(clientId: string): Awaitable<OAuthClientMetadata>;
+  revocationStore?: Pick<RevocationStore, 'isRevoked' | 'isRevokedForUser'>;
+  rateLimitStore?: RateLimitStore;
+  rateLimit?: number;
+  now?: () => number;
+  consentTtl?: number;
+  codeTtl?: number;
+  accessTtl?: number;
+  grantTtl?: number;
+}
+
+export function createOAuthAuthorizationServer<Req = RequestLike, Res = ResponseLike>(
+  options: OAuthAuthorizationOptions<Req, Res>
+): {
+  mount(app: { get(path: string, ...handlers: unknown[]): unknown; post(path: string, ...handlers: unknown[]): unknown },
+    express: { text(options: { type: string; limit: string; inflate: boolean }): unknown }): void;
+  verifyToken(audience: string, options?: { requiredScopes?: readonly string[] }): (token: string) => Promise<OAuthVerifiedToken | null>;
+};

@@ -27,5 +27,8 @@ module.exports = {
   ...require('./loginDevices'),
   ...require('./trustedDevices'),
   ...require('./idTokens'),
-  ...require('./deviceSignatures')
+  ...require('./deviceSignatures'),
+  ...require('./oauth'),
+  ...require('./oauthStore'),
+  ...require('./oauthClientMetadata')
 };

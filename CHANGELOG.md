@@ -3,6 +3,17 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-09 — `@astratra/security` 1.19.0
+
+- Serveur d'autorisation OAuth pour agents MCP publics. Métadonnées RFC 8414,
+  Authorization Code avec PKCE S256, ressource et état obligatoires, émetteur
+  dans le retour, consentement fourni par l'application et lié à la session.
+- Lecture HTTPS des documents de métadonnées client, contrôle des adresses
+  résolues, refus des redirections, limites de taille, de durée et de cache.
+- Jetons d'accès par audience, rotation et révocation de la famille en cas
+  de réutilisation, retrait des accords par la personne et vérification MCP.
+- Magasins mémoire et PostgreSQL injectables. Aucun ajout de dépendance.
+
 ## 2026-12-08 — `@astratra/mcp` 1.1.0 (à publier) : norme MCP 2026-07-28 sans état, MRTR, cache, OpenTelemetry et autorisation OAuth 2.1
 
 ### Versions

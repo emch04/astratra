@@ -1209,3 +1209,76 @@ acceptent chacun le même rejeu.
 ```bash
 npm test --workspace @astratra/security
 ```
+
+## Autoriser un agent MCP avec OAuth
+
+Le serveur sert le flux Authorization Code pour les clients publics. Il publie
+les métadonnées RFC 8414 et demande PKCE S256, un `state` et une ressource
+déclarée. Le client s'identifie par l'URL HTTPS de son document de métadonnées
+(CIMD), sans enregistrement dynamique. Les URI de retour sont comparées
+octet pour octet, port compris. Pour un client natif en HTTP, le document doit
+publier l'URI exacte sur une adresse IP de boucle locale.
+
+```js
+const {
+  createOAuthAuthorizationServer, createPostgresOAuthStore, postgresOAuthSchema
+} = require('@astratra/security');
+
+const issuer = 'https://app.example.test/agents';
+const resource = 'https://app.example.test/mcp';
+
+// À lancer dans les migrations de l'application avec le rôle prévu à cet effet.
+await pool.query(postgresOAuthSchema());
+
+const oauth = createOAuthAuthorizationServer({
+  issuer,
+  resources: { [resource]: ['outils:lire'] },
+  store: createPostgresOAuthStore(pool),
+  secret: Buffer.from(process.env.OAUTH_SECRET_BASE64, 'base64'),
+  identify: (req) => req.session?.userId == null ? null : {
+    subject: String(req.session.userId),
+    sessionId: req.sessionID
+  },
+  renderConsent: (_req, res, vue) => res.render('consentement-agent', vue)
+});
+
+oauth.mount(app, express);
+const authMcp = {
+  resource, authorizationServers: [issuer],
+  scopesSupported: ['outils:lire'],
+  requiredScopes: ['outils:lire'],
+  verifyToken: oauth.verifyToken(resource)
+};
+```
+
+Monte l'OAuth après l'authentification de session et avant un analyseur global
+du même type de formulaire. Le rendu affiche `clientHostname`, le nom du client
+s'il existe, la ressource et les portées. Échappe toutes les valeurs affichées.
+Le formulaire POST soumet à `action` les champs `request_id` (`requestId`),
+`csrf_token` (`csrfToken`) et `decision` (`allow` ou `deny`). Le paquet
+lie la décision à cette session authentifiée. À défaut de session, branche
+le parcours de connexion de l'application avant la route d'autorisation.
+Pour un émetteur avec un chemin, les métadonnées sont à
+`/.well-known/oauth-authorization-server<chemin>`. Pour la découverte
+avec le pack MCP, utilise un émetteur canonique sans barre finale.
+
+`POST <chemin>/token` attend `application/x-www-form-urlencoded`. Il vérifie
+`resource` à l'échange et au rafraîchissement. Les codes expirent après deux
+minutes et les accès après cinq minutes par défaut. Un code rejoué ou un
+rafraîchissement valide réutilisé invalide toute la famille. Un jeton pris
+en charge peut être révoqué à `POST <chemin>/revoke` avec `client_id` et
+`token`. `GET <chemin>/grants` donne les accords de la session connectée.
+Pour retirer un accord, soumets `grant_id` et le `csrf_token` de la liste à
+`POST <chemin>/grants`. Les demandes et les accords expirés peuvent être
+purgés périodiquement avec `store.purgeExpired(Date.now())`.
+
+Pour plusieurs instances, partage le magasin PostgreSQL, un secret OAuth
+aléatoire d'au moins 32 octets et, le cas échéant, un `rateLimitStore` partagé.
+La rotation de ce secret invalide les jetons existants. Pour le développement
+à une instance, `createMemoryOAuthStore()` perd l'état au redémarrage.
+Le lecteur de métadonnées par défaut refuse les adresses spéciales et les
+redirections, lie la connexion HTTPS à l'adresse DNS vérifiée et borne les
+octets, le temps, la concurrence et le cache. Si l'application fournit
+`readClient`, cette fonction doit fournir les mêmes garanties. Une portée
+omise donne un accès sans portée. Les clients confidentiels et les redirections
+natives par schéma privé sont hors du profil implémenté.

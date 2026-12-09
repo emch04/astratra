@@ -1,6 +1,10 @@
 import {
   RefreshTokenError,
   createMemoryRefreshTokenStore,
+  createOAuthAuthorizationServer,
+  createMemoryOAuthStore,
+  createPostgresOAuthStore,
+  postgresOAuthSchema,
   createRefreshTokenService,
   CHALLENGE_TTL_MS,
   GENESIS_HASH,
@@ -385,3 +389,16 @@ async function exerciseHumanVerification(token: unknown): Promise<void> {
 }
 
 void exerciseHumanVerification;
+
+
+const serveurOAuth = createOAuthAuthorizationServer({
+  issuer: 'https://auth.example.test',
+  resources: { 'https://api.example.test/mcp': ['outils:lire'] },
+  store: createMemoryOAuthStore(),
+  secret: Buffer.alloc(32),
+  identify: () => ({ subject: 'personne', sessionId: 'session' }),
+  renderConsent: (_request, _response, view) => view.action
+});
+void serveurOAuth.verifyToken('https://api.example.test/mcp', { requiredScopes: ['outils:lire'] });
+void postgresOAuthSchema();
+void createPostgresOAuthStore({ query: async () => ({ rows: [], rowCount: 0 }) });
