@@ -316,6 +316,23 @@ function createOAuthAuthorizationServer({
     return result ? noStore(res).status(204).end() : fail(res, 'invalid_request', 404);
   }
 
+  /**
+   * Retire toutes les autorisations d'une personne pour cet émetteur (toutes ses sessions, codes pas encore échangés
+   * compris) : à appeler quand elle se déconnecte partout ou supprime son compte. Rend le nombre d'autorisations
+   * retirées ; chaque retrait passe par la version de la ligne, comme une révocation.
+   */
+  async function revokeSubject(subject) {
+    if (typeof subject !== 'string' || subject.length === 0 || subject.length > 512) throw new TypeError('Sujet OAuth invalide.');
+    const rows = await store.listActive(issuer, subject, now());
+    let count = 0;
+    for (const row of rows) {
+      const done = await transition(row.id, (current) => current.subject === subject && ['code', 'active'].includes(current.stage)
+        ? { update: { stage: 'revoked' } } : null);
+      if (done) count += 1;
+    }
+    return count;
+  }
+
   function mount(app, express) {
     const limiter = createRateLimit({
       limit: rateLimit, store: rateLimitStore, message: { error: 'too_many_requests' },
@@ -349,7 +366,7 @@ function createOAuthAuthorizationServer({
     app.get(endpoint('/grants'), bounded, handle(listGrants));
     app.post(endpoint('/grants'), bounded, form(removeGrant));
   }
-  return { mount, verifyToken };
+  return { mount, verifyToken, revokeSubject };
 }
 
 module.exports = { createOAuthAuthorizationServer };

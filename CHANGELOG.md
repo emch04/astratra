@@ -3,6 +3,33 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-10 — `@astratra/security` 1.20.0, `@astratra/agent` 1.6.0 (à publier)
+
+### Versions
+`@astratra/security` 1.20.0 et `@astratra/agent` 1.6.0 : ajouts rétrocompatibles, aucune dépendance ajoutée. À publier : security, puis agent.
+
+### Ajouté
+- **security** : `revokeSubject(sujet)` sur le serveur d'autorisation OAuth retire d'un coup toutes les autorisations
+  d'une personne pour cet émetteur (toutes ses sessions, codes pas encore échangés compris) et rend leur nombre ; à
+  appeler quand elle se déconnecte partout ou supprime son compte. Les autorisations des autres restent. Chaque
+  retrait passe par la version de la ligne, sur les magasins mémoire et PostgreSQL.
+- **agent** : option `closeOnFailure` de `createApprovalQueue` (`true` ou `({ action, error }) => boolean`) : une
+  exécution approuvée qui échoue close la demande (`rejected`, avec `reason` et `refusal`) au lieu de la remettre en
+  attente ; l'erreur relancée porte `closed: true`. Nouvelle transition `close()` des magasins mémoire, SQLite et
+  PostgreSQL, en une seule instruction (seulement par celui qui a réservé, seulement avant l'exécution) ; un magasin
+  sans elle est remis en attente puis refusé.
+
+### Corrigé
+- **agent** : le magasin PostgreSQL redécodait comme du JSON une valeur `jsonb` déjà décodée par le pilote : un
+  résultat qui n'est qu'un texte (« Soleil 24° ») faisait échouer la décision. Les colonnes JSON sont maintenant relues
+  en texte (`::text`) puis décodées une seule fois (accords et état du planificateur).
+
+### Essais
+`packages/security/__tests__/oauth.test.js` : `revokeSubject` sur mémoire, `pg-mem` et un vrai PostgreSQL
+(`SECURITY_TEST_DATABASE_URL`, base finissant par `_test`). `packages/agent/test/accords-echec-clos.test.js` :
+`closeOnFailure` et le résultat texte sur mémoire, SQLite et un vrai PostgreSQL (`AGENT_TEST_DATABASE_URL`), en
+échec avant le code.
+
 ## 2026-12-09 — `@astratra/security` 1.19.0
 
 - Serveur d'autorisation OAuth pour agents MCP publics. Métadonnées RFC 8414,

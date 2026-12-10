@@ -163,6 +163,10 @@ function createSqliteApprovalStore(db, options = {}) {
       return one(`UPDATE ${t} SET status = 'pending', decided_by = NULL, decided_at = NULL, decision_input = NULL, refusal = $3 WHERE id = $1 AND status = 'approved' AND decided_by = $2 AND executed_at IS NULL RETURNING *`,
         [String(id), String(decidedBy), json(refusal)]);
     },
+    async close(id, decidedBy, refusal, at) {
+      return one(`UPDATE ${t} SET status = 'rejected', decided_at = $3, reason = $4, refusal = $5 WHERE id = $1 AND status = 'approved' AND decided_by = $2 AND executed_at IS NULL RETURNING *`,
+        [String(id), String(decidedBy), instant(at, 'at'), refusal?.reason == null ? null : String(refusal.reason), json(refusal)]);
+    },
     async reject(id, decidedBy, reason, at) {
       return one(`UPDATE ${t} SET status = 'rejected', decided_by = $2, decided_at = $3, reason = $4 WHERE id = $1 AND status = 'pending' AND (expires_at IS NULL OR expires_at > $3) RETURNING *`,
         [String(id), String(decidedBy), instant(at, 'at'), reason == null ? null : String(reason)]);

@@ -438,6 +438,12 @@ await queue.expire();                                                           
 - **Refusal**: if the executor throws `ApprovalRefused(reason, details)`, nothing happened: the action goes back to
   `pending` with `refusal: { reason, details, at, by }`, and the error is rethrown. Any other error does the same with
   `reason: 'execution_failed'` and is rethrown as `ApprovalError('execution_failed')` (the original is in `cause`).
+- **Close on failure (1.6.0)**: `createApprovalQueue({ closeOnFailure })` (`true`, or `({ action, error }) => boolean`
+  for some actions only) closes a failed action instead: it becomes `rejected`, with `reason` and `refusal` set, in one
+  atomic step (`close()` of the store: only by the decider who reserved it, only before `executedAt`). Another click
+  cannot run it again: a new proposal is needed. The rethrown error carries `closed: true`. A store written before
+  1.6.0, without `close()`, is reverted then rejected (two steps). Use it for an action whose input may no longer
+  hold after a failure (a tool of an outside server that changed, for example).
 - **Expiry**: `ttlMs` or `expiresAt` at `propose`. An expired action cannot be approved or rejected
   (`ApprovalError('expired')`), even if the sweep has not run yet. `expire()` marks them `expired`; call it from a
   timer or from a scheduler task.
@@ -461,7 +467,8 @@ await queue.expire();                                                           
     scope: { column: 'necessite_accord', value: true }         // only these rows belong to the queue
   });
   ```
-  Timestamps are `timestamptz`; `input`, `meta`, `result`, `refusal`, `decision_input` are `jsonb`. Names are checked
+  Timestamps are `timestamptz`; `input`, `meta`, `result`, `refusal`, `decision_input` are `jsonb`, read back as text
+  and decoded by the store (1.6.0: a result that is only a string, such as `"Soleil 24°"`, is read back as that string). Names are checked
   (plain identifiers: letters, digits, `_`, at most 48 characters); all values are bound parameters. Rows outside `scope` are never read or
   changed. Without a `decisionInput` column, `approve` with `input` is refused (nothing runs).
 - **SQLite store (1.5.0)**, for a single server: `createSqliteApprovalStore(db, { table?, createTable? })` takes a

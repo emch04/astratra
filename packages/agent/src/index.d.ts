@@ -152,6 +152,8 @@ export interface ApprovalStore {
   reserve(id: string, decidedBy: string, at: number, decisionInput?: unknown): Promise<ApprovalAction | null>;
   finish(id: string, result: unknown, at: number): Promise<ApprovalAction | null>;
   revert(id: string, decidedBy: string, refusal: unknown): Promise<ApprovalAction | null>;
+  /** With closeOnFailure: an approved, unexecuted action reserved by `decidedBy` becomes `rejected` (one step). Optional: without it, revert then reject. */
+  close?(id: string, decidedBy: string, refusal: { reason: string; details: unknown; at: number; by: string }, at: number): Promise<ApprovalAction | null>;
   reject(id: string, decidedBy: string, reason: string | null, at: number): Promise<ApprovalAction | null>;
   expire(at: number): Promise<ApprovalAction[]>;
 }
@@ -167,6 +169,8 @@ export interface ApprovalQueueOptions {
   /** Checks a corrected input: false (or a throw) refuses with ApprovalError invalid; { value } replaces it. */
   validateInput?(input: { action: ApprovalAction; input: Record<string, unknown>; decider: Decider }): boolean | void | { value: unknown } | Promise<boolean | void | { value: unknown }>;
   onEvent?(event: ApprovalEvent): void | Promise<void>;
+  /** When the execution fails (ApprovalRefused included): close the action as `rejected` instead of putting it back to `pending`; the error then has `closed: true`. */
+  closeOnFailure?: boolean | ((input: { action: ApprovalAction; error: unknown }) => boolean | Promise<boolean>);
 }
 export interface ApprovalQueue {
   propose(input: { type: string; input?: unknown; requestedBy: string; ttlMs?: number; expiresAt?: number | Date; meta?: unknown; id?: string }): Promise<ApprovalAction>;
@@ -174,8 +178,8 @@ export interface ApprovalQueue {
   approve(id: string, options: { decider: Decider; signal?: AbortSignal; input?: Record<string, unknown> }): Promise<{ action: ApprovalAction; result: unknown }>;
   reject(id: string, options: { decider: Decider; reason?: string }): Promise<ApprovalAction>;
 }
-export class ApprovalError extends Error { code: 'not_found' | 'expired' | 'already_decided' | 'forbidden' | 'no_executor' | 'execution_failed' | 'invalid' | (string & {}); constructor(code: string, message?: string, options?: { cause?: unknown }) }
-export class ApprovalRefused extends Error { reason: string; details: unknown; constructor(reason: string, details?: unknown) }
+export class ApprovalError extends Error { code: 'not_found' | 'expired' | 'already_decided' | 'forbidden' | 'no_executor' | 'execution_failed' | 'invalid' | (string & {}); closed?: boolean; constructor(code: string, message?: string, options?: { cause?: unknown }) }
+export class ApprovalRefused extends Error { reason: string; details: unknown; closed?: boolean; constructor(reason: string, details?: unknown) }
 export function createApprovalQueue(options?: ApprovalQueueOptions): ApprovalQueue;
 export function createMemoryApprovalStore(): ApprovalStore;
 

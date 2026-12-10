@@ -400,5 +400,7 @@ const serveurOAuth = createOAuthAuthorizationServer({
   renderConsent: (_request, _response, view) => view.action
 });
 void serveurOAuth.verifyToken('https://api.example.test/mcp', { requiredScopes: ['outils:lire'] });
+const retirees: Promise<number> = serveurOAuth.revokeSubject('utilisateur-1');
+void retirees;
 void postgresOAuthSchema();
 void createPostgresOAuthStore({ query: async () => ({ rows: [], rowCount: 0 }) });

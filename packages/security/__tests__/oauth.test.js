@@ -372,3 +372,65 @@ testTcp('parcours TCP local sur demande', async () => {
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// « Se déconnecter partout » ou supprimer son compte : l'application retire d'un coup toutes les autorisations de la
+// personne (toutes ses sessions, codes pas encore échangés compris), sans toucher à celles des autres.
+const pgReel = process.env.SECURITY_TEST_DATABASE_URL;
+const pgReelSur = typeof pgReel === 'string' && /_test(\?|$)/.test(new URL(pgReel).pathname + (new URL(pgReel).search ? '?' : ''));
+const magasinsRetrait = [
+  ['mémoire', async () => ({ store: createMemoryOAuthStore(), fin: async () => {} })],
+  ['PostgreSQL (pg-mem)', async () => {
+    const { Pool } = newDb().adapters.createPg();
+    const pool = new Pool();
+    await pool.query(postgresOAuthSchema());
+    return { store: createPostgresOAuthStore(pool), fin: () => pool.end() };
+  }],
+  ...(pgReelSur ? [['vrai PostgreSQL', async () => {
+    const { Pool } = require('../../store-postgres/node_modules/pg');
+    const pool = new Pool({ connectionString: pgReel, max: 4 });
+    const table = 'oauth_retrait_' + randomBytes(6).toString('hex');
+    await pool.query(postgresOAuthSchema({ table }));
+    return { store: createPostgresOAuthStore(pool, { table }), fin: async () => { await pool.query('DROP TABLE IF EXISTS "' + table + '"'); await pool.end(); } };
+  }]] : [])
+];
+
+test.each(magasinsRetrait)('revokeSubject retire toutes les autorisations d’une personne, et seulement les siennes (%s)', async (_nom, ouvrir) => {
+  const { store, fin } = await ouvrir();
+  try {
+    const s = installer(store);
+    const codePour = async (session) => {
+      const view = await (await s.get(s.authUrl(), session)).json();
+      const redirect = await s.decision(view, {}, session);
+      return new URL(redirect.headers.get('location')).searchParams.get('code');
+    };
+    const verifier = s.oauth.verifyToken(resource);
+    const premiere = await (await s.exchange(await codePour('titulaire'))).json();
+    const autreSession = await (await s.exchange(await codePour('nouvelle'))).json();
+    const codeEnAttente = await codePour('titulaire');
+    const deBob = await (await s.exchange(await codePour('autre'))).json();
+    expect(await verifier(premiere.access_token)).not.toBeNull();
+    expect(await verifier(autreSession.access_token)).not.toBeNull();
+
+    expect(await s.oauth.revokeSubject('utilisateur-1')).toBe(3);
+    expect(await verifier(premiere.access_token)).toBeNull();
+    expect(await verifier(autreSession.access_token)).toBeNull();
+    expect((await s.refresh(premiere.refresh_token)).status).toBe(400);
+    expect((await s.refresh(autreSession.refresh_token)).status).toBe(400);
+    expect((await s.exchange(codeEnAttente)).status).toBe(400);
+    expect(await store.listActive(issuer, 'utilisateur-1', Date.now())).toEqual([]);
+    expect((await (await s.get(issuer + '/grants')).json()).grants).toEqual([]);
+
+    // Les autorisations d'une autre personne restent, et se rafraîchissent encore.
+    expect(await verifier(deBob.access_token)).toMatchObject({ subject: 'utilisateur-2' });
+    expect((await s.refresh(deBob.refresh_token)).status).toBe(200);
+
+    // Une seconde fois : rien à retirer. Un sujet invalide est refusé avant tout accès au magasin.
+    expect(await s.oauth.revokeSubject('utilisateur-1')).toBe(0);
+    expect(await s.oauth.revokeSubject('inconnu')).toBe(0);
+    for (const invalide of ['', 42, null, undefined, 'x'.repeat(513)]) {
+      await expect(s.oauth.revokeSubject(invalide)).rejects.toThrow(TypeError);
+    }
+  } finally {
+    await fin();
+  }
+});

@@ -43,6 +43,12 @@ function createMemoryApprovalStore() {
       if (!a || a.status !== 'approved' || a.decidedBy !== decidedBy || a.executedAt != null) return null;
       Object.assign(a, { status: 'pending', decidedBy: null, decidedAt: null, decisionInput: null, refusal: copy(refusal) }); return out(a);
     },
+    // Une exécution approuvée qui a échoué, close (refusée) au lieu de revenir en attente : seulement par celui qui l'a réservée.
+    async close(id, decidedBy, refusal, at) {
+      const a = actions.get(id);
+      if (!a || a.status !== 'approved' || a.decidedBy !== decidedBy || a.executedAt != null) return null;
+      Object.assign(a, { status: 'rejected', decidedAt: at, reason: refusal?.reason ?? null, refusal: copy(refusal) }); return out(a);
+    },
     async reject(id, decidedBy, reason, at) {
       const a = actions.get(id);
       if (!a || a.status !== 'pending' || (a.expiresAt != null && a.expiresAt <= at)) return null;
@@ -62,6 +68,8 @@ function createApprovalQueue(options = {}) {
   if (executors != null && typeof executors !== 'function' && (typeof executors !== 'object' || Object.values(executors).some((f) => typeof f !== 'function'))) throw new Error('executors must be a function or an object of functions by action type.');
   for (const name of ['authorize', 'beforeExecute', 'onEvent', 'validateInput']) if (options[name] != null && typeof options[name] !== 'function') throw new Error(`${name} must be a function.`);
   const executionTimeoutMs = options.executionTimeoutMs ?? 30000;
+  const closeOnFailure = options.closeOnFailure ?? false;
+  if (typeof closeOnFailure !== 'boolean' && typeof closeOnFailure !== 'function') throw new Error('closeOnFailure must be a boolean or a function.');
   const emit = (type, action, extra) => { try { void Promise.resolve(options.onEvent?.({ type, action, ...extra })).catch(() => {}); } catch (_error) { /* An observer never breaks the queue. */ } };
   /* Le type vient du modèle, donc de ce qu'il a lu : un exécuteur est une fonction déclarée, jamais une propriété
      héritée de tout objet (« constructor », « toString »…), qui ne ferait rien et laisserait l'action « exécutée ». */
@@ -109,7 +117,8 @@ function createApprovalQueue(options = {}) {
      * `input` (optional): the action as the person read and corrected it; checked by `validateInput`, recorded as
      * `decisionInput` before the execution and given to the executor as `input` (the proposal stays as `proposedInput`).
      * The executor (`({ action, input, proposedInput, decider, signal, idempotencyKey })`) may throw ApprovalRefused or any error:
-     * the action then goes back to `pending` with `refusal` set and the error is rethrown. Resolves `{ action, result }`.
+     * the action then goes back to `pending` with `refusal` set and the error is rethrown; with `closeOnFailure`, it is
+     * closed instead (`rejected`, `reason` and `refusal` set) and the error carries `closed: true`. Resolves `{ action, result }`.
      */
     async approve(id, { decider, signal, input } = {}) {
       await expire();
@@ -135,6 +144,17 @@ function createApprovalQueue(options = {}) {
       const action = await store.reserve(id, by, now(), decisionInput);
       if (!action) { await pendingOrThrow(id); throw new ApprovalError('already_decided'); } // Lost the race: say why.
       const back = async (refusal) => { await store.revert(id, by, { ...refusal, at: now(), by }); };
+      // closeOnFailure : la demande en échec est close (refusée) ; il faudra une nouvelle demande. Un magasin sans
+      // close() la remet en attente puis la refuse aussitôt (deux étapes : un autre clic peut s'intercaler entre elles).
+      const closes = async (error) => {
+        try { return typeof closeOnFailure === 'function' ? Boolean(await closeOnFailure({ action, error })) : closeOnFailure; } catch (_error) { return false; }
+      };
+      const close = async (refusal) => {
+        const full = { ...refusal, at: now(), by };
+        if (typeof store.close === 'function') { if (await store.close(id, by, full, now())) return true; return false; }
+        await store.revert(id, by, full);
+        return Boolean(await store.reject(id, by, refusal.reason ?? null, now()));
+      };
       if (hasDecisionInput && action.decisionInput === undefined) {
         // A store written before decision inputs: it would run the action without keeping what was approved.
         await back({ reason: 'store_without_decision_input', details: null });
@@ -145,11 +165,18 @@ function createApprovalQueue(options = {}) {
         await options.beforeExecute?.({ action, decider });
         result = copy(await execute({ action, input: action.decisionInput ?? action.input, proposedInput: action.input, decider, idempotencyKey: action.id, signal: signal ?? globalThis.AbortSignal.timeout(executionTimeoutMs) }));
       } catch (error) {
-        if (error instanceof ApprovalRefused) { await back({ reason: error.reason, details: error.details }); emit('refused', action, { reason: error.reason }); throw error; }
         if (error instanceof ApprovalError) { await back({ reason: error.code, details: null }); throw error; }
-        await back({ reason: 'execution_failed', details: null });
+        const closing = await closes(error);
+        if (error instanceof ApprovalRefused) {
+          const refusal = { reason: error.reason, details: error.details };
+          if (closing && await close(refusal)) error.closed = true; else await back(refusal);
+          emit('refused', action, { reason: error.reason });
+          throw error;
+        }
+        const failure = new ApprovalError('execution_failed', 'The execution failed.', { cause: error });
+        if (closing && await close({ reason: 'execution_failed', details: null })) failure.closed = true; else await back({ reason: 'execution_failed', details: null });
         emit('failed', action, { error: String(error?.message ?? error) });
-        throw new ApprovalError('execution_failed', 'The execution failed.', { cause: error });
+        throw failure;
       }
       const finished = await store.finish(id, result, now());
       emit('approved', finished, { result });

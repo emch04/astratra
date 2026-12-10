@@ -1401,4 +1401,6 @@ export function createOAuthAuthorizationServer<Req = RequestLike, Res = Response
   mount(app: { get(path: string, ...handlers: unknown[]): unknown; post(path: string, ...handlers: unknown[]): unknown },
     express: { text(options: { type: string; limit: string; inflate: boolean }): unknown }): void;
   verifyToken(audience: string, options?: { requiredScopes?: readonly string[] }): (token: string) => Promise<OAuthVerifiedToken | null>;
+  /** Retire toutes les autorisations de cette personne pour cet émetteur ; rend leur nombre. */
+  revokeSubject(subject: string): Promise<number>;
 };

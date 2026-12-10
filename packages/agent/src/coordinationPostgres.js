@@ -6,7 +6,9 @@ function identifier(name, fallback) {
   if (typeof value !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(value)) throw new Error('table must be a plain SQL identifier of at most 48 characters.');
   return value;
 }
-const json = (value) => typeof value === 'string' ? JSON.parse(value) : value;
+// Les colonnes JSON sont relues en texte (::text) puis décodées ici : un pilote qui rend déjà le JSON décodé ne fait
+// plus redécoder un résultat qui n'est qu'un texte (« Soleil 24° » faisait échouer la décision).
+const fromText = (value) => value == null ? null : JSON.parse(value);
 
 /**
  * Lock on `pg_try_advisory_lock`. It belongs to a database session, so `pool` must offer `connect()` (a pg Pool):
@@ -42,7 +44,7 @@ function createPostgresScheduleStore(db, options) {
   if (!db || typeof db.query !== 'function') throw new Error('A database with query(sql, params) is required.');
   const table = identifier(options?.table, 'astratra_agent_schedule');
   return {
-    async get(id) { const { rows } = await db.query(`SELECT data FROM "${table}" WHERE id = $1`, [id]); return rows[0] ? json(rows[0].data) : null; },
+    async get(id) { const { rows } = await db.query(`SELECT data::text AS data FROM "${table}" WHERE id = $1`, [id]); return rows[0] ? fromText(rows[0].data) : null; },
     async set(id, state) { await db.query(`INSERT INTO "${table}" (id, data) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`, [id, JSON.stringify(state)]); }
   };
 }
@@ -119,14 +121,14 @@ function createPostgresApprovalStore(db, options) {
   const has = (field) => columns[field] !== null;
   const fromStatus = Object.fromEntries(Object.entries(statuses).map(([word, value]) => [value, word]));
   const select = Object.keys(DEFAULT_COLUMNS).filter(has)
-    .map((field) => TIME_FIELDS.has(field) ? `(extract(epoch from ${c(field)}) * 1000)::float8 AS "f_${field}"` : `${c(field)} AS "f_${field}"`).join(', ');
+    .map((field) => TIME_FIELDS.has(field) ? `(extract(epoch from ${c(field)}) * 1000)::float8 AS "f_${field}"` : JSON_FIELDS.has(field) ? `${c(field)}::text AS "f_${field}"` : `${c(field)} AS "f_${field}"`).join(', ');
   const toAction = (row) => {
     if (!row) return null;
     const action = {};
     for (const field of Object.keys(DEFAULT_COLUMNS)) {
       if (!has(field)) { action[field] = field === 'decisionInput' ? undefined : null; continue; }
       const value = row[`f_${field}`];
-      action[field] = TIME_FIELDS.has(field) ? time(value) : JSON_FIELDS.has(field) ? (json(value) ?? null) : (value ?? null);
+      action[field] = TIME_FIELDS.has(field) ? time(value) : JSON_FIELDS.has(field) ? fromText(value) : (value ?? null);
     }
     // A status word that is not one of the four (a row of your journal that never needed approval) is given as is.
     action.status = fromStatus[action.status] ?? action.status;
@@ -182,6 +184,11 @@ function createPostgresApprovalStore(db, options) {
       const q = build([id, by]);
       const keep = (has('refusal') ? `, ${c('refusal')} = ${q.add(JSON.stringify(refusal))}::jsonb` : '') + (has('decisionInput') ? `, ${c('decisionInput')} = NULL` : '');
       return one(`UPDATE ${t} SET ${c('status')} = ${q.status('pending')}, ${c('decidedBy')} = NULL, ${c('decidedAt')} = NULL${keep} WHERE ${c('id')} = $1 AND ${c('status')} = ${q.status('approved')} AND ${c('decidedBy')} = $2 AND ${c('executedAt')} IS NULL${q.inScope()} RETURNING ${select}`, q.params);
+    },
+    async close(id, by, refusal, at) {
+      const q = build([id, by, at]);
+      const keep = (has('reason') ? `, ${c('reason')} = ${q.add(refusal?.reason ?? null)}::text` : '') + (has('refusal') ? `, ${c('refusal')} = ${q.add(JSON.stringify(refusal))}::jsonb` : '');
+      return one(`UPDATE ${t} SET ${c('status')} = ${q.status('rejected')}, ${c('decidedAt')} = ${ts('$3')}${keep} WHERE ${c('id')} = $1 AND ${c('status')} = ${q.status('approved')} AND ${c('decidedBy')} = $2 AND ${c('executedAt')} IS NULL${q.inScope()} RETURNING ${select}`, q.params);
     },
     async reject(id, by, reason, at) {
       const q = build([id, by, at]);

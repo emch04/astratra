@@ -1269,8 +1269,12 @@ rafraîchissement valide réutilisé invalide toute la famille. Un jeton pris
 en charge peut être révoqué à `POST <chemin>/revoke` avec `client_id` et
 `token`. `GET <chemin>/grants` donne les accords de la session connectée.
 Pour retirer un accord, soumets `grant_id` et le `csrf_token` de la liste à
-`POST <chemin>/grants`. Les demandes et les accords expirés peuvent être
-purgés périodiquement avec `store.purgeExpired(Date.now())`.
+`POST <chemin>/grants`. Quand la personne se déconnecte partout ou supprime son
+compte, `await oauth.revokeSubject(sujet)` retire d'un coup toutes ses
+autorisations pour cet émetteur (toutes ses sessions, codes pas encore échangés
+compris) et rend leur nombre ; celles des autres personnes restent. Les demandes
+et les accords expirés peuvent être purgés périodiquement avec
+`store.purgeExpired(Date.now())`.
 
 Pour plusieurs instances, partage le magasin PostgreSQL, un secret OAuth
 aléatoire d'au moins 32 octets et, le cas échéant, un `rateLimitStore` partagé.
