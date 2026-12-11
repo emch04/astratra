@@ -1,6 +1,6 @@
 {
   "name": "@astratra/tooling",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Generic audit, test, deploy and app-publishing tooling for Astratra workspaces.",
   "engines": {
     "node": ">=22"

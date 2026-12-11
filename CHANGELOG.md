@@ -3,6 +3,35 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
+
+### Versions
+Correctifs, sans dépendance ajoutée ni retirée. Aucun paquet d'Astratra ne demandait `cross-spawn` ni `zod`
+directement (`cross-spawn` venait de Jest, ESLint et Expo, `zod` 3 d'Expo, dépendance paire de native-ui ; tous deux
+réglés dans le verrou, voir l'entrée suivante). Ce qui jouait le rôle de `cross-spawn` dans Astratra, lancer
+`npm.cmd` sous Windows, passe maintenant sans shell.
+
+### Sécurité
+- **tooling** : `runProcess` ne passe plus aucun argument par `cmd.exe`. Sous Windows, `npm`, `npx`, `pnpm` et
+  `yarn` (des fichiers `.cmd`) sont lancés par Node avec leur script JavaScript (`npm_execpath`, ou `npm-cli.js` à
+  côté de `node.exe`) ; avant, les arguments passaient par `cmd.exe` avec des guillemets maison, qui ne
+  neutralisaient pas `%VAR%`. Tout autre `.cmd` ou `.bat`, ou un outil sans script trouvé, est refusé (code 127,
+  raison dans `stderr`) sans rien lancer. Nouvelles options `platform` et `execPath` ; `windowsCommand` typé.
+  `runShellCommand` reste un shell voulu : il ne reçoit que `npm test`, `npm audit --json` et les commandes que le
+  projet écrit lui-même dans ses étapes de déploiement.
+- **testkit** : `runMutations` lançait la commande par le shell sous Windows, arguments non protégés. Elle est
+  lancée sans shell partout, avec la même règle que tooling pour npm, npx, pnpm et yarn ; option `platform`.
+- **create-astratra-app** : le `scripts/dev.js` généré lançait `npm.cmd` sans shell, ce que Node refuse depuis
+  20.12 : `npm run dev` échouait sous Windows. Il lance le script de npm (`npm_execpath`) avec Node, sans shell,
+  et dit clairement de passer par `npm run dev` sinon.
+
+### Essais
+Essais négatifs : des arguments piégés (guillemets, `&`, `;`, `|`, `&&`, `%PATH%`, `!PATH!`, `^&`, `$()`, accents
+graves) arrivent au programme octet pour octet et un fichier témoin, qu'un shell créerait (essai témoin à
+l'appui), n'apparaît jamais : `tooling/__tests__/processRunnerNoShell.test.js`, `testkit/test/security-runtime.test.js`,
+et pour create-astratra-app un faux npm rangé dans un dossier au nom piégé. Remettre `shell: true` fait tomber
+ces essais.
+
 ## 2026-12-11 — Failles des dépendances du dépôt (aucune version de paquet)
 
 ### Versions

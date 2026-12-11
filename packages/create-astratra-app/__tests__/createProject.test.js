@@ -110,6 +110,35 @@ test('createProject writes a fullstack Astratra starter', () => {
   assert.match(devScript, /--port/);
 });
 
+test('the generated dev script starts npm without a shell, even from a path a shell would misread', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const cwd = tempRoot();
+  const result = createProject({ targetDir: 'demo-app' }, cwd);
+  const devScript = fs.readFileSync(path.join(result.targetDir, 'scripts/dev.js'), 'utf8');
+  assert.doesNotMatch(devScript, /npm\.cmd/);
+  assert.doesNotMatch(devScript, /shell: true/);
+  assert.match(devScript, /shell: false/);
+  assert.match(devScript, /npm_execpath/);
+
+  // A fake npm entry, in a folder whose name a shell would cut and expand; it records its
+  // arguments and fails, which makes the dev script stop.
+  const trapDir = path.join(cwd, 'npm & "x" ; y | %PATH% $(touch CANARY)');
+  fs.mkdirSync(trapDir);
+  const record = path.join(cwd, 'argv.json');
+  const fakeNpm = path.join(trapDir, 'npm-cli.js');
+  fs.writeFileSync(fakeNpm, `require('node:fs').writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));\nprocess.exit(3);\n`);
+  const run = spawnSync(process.execPath, ['scripts/dev.js'], {
+    cwd: result.targetDir,
+    env: { PATH: process.env.PATH, npm_execpath: fakeNpm },
+    encoding: 'utf8',
+    timeout: 20_000
+  });
+  assert.equal(run.status, 3, run.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')), ['run', 'dev:api']);
+  assert.equal(fs.existsSync(path.join(result.targetDir, 'CANARY')), false);
+  assert.equal(fs.existsSync(path.join(cwd, 'CANARY')), false);
+});
+
 test('createProject refuses a non-empty directory unless forced', () => {
   const cwd = tempRoot();
   const target = path.join(cwd, 'busy');

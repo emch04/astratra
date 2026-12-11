@@ -199,6 +199,72 @@ test('les mutations : une vérification retirée est tuée par l’essai, une li
   }
 });
 
+/* Essais négatifs : un argument fait pour être lu par un shell (guillemets, &, ;, |, %VAR%, $(), accents
+   graves) arrive au programme tel quel et ne lance rien ; chaque piège créerait le témoin s'il était
+   interprété par un shell. */
+function mutationSansShell() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'astratra-sans-shell-'));
+  const temoin = path.join(dir, 'TEMOIN');
+  const pieges = [
+    `"; touch ${temoin}; "`, `a" & touch ${temoin} & "b`, `x; touch ${temoin}`, `x | touch ${temoin}`,
+    `$(touch ${temoin})`, `\`touch ${temoin}\``, '%PATH%', '%COMSPEC% /c echo pris', '!PATH!', '^& echo pris', 'a\\"b', '',
+  ];
+  fs.writeFileSync(path.join(dir, 'garde.js'), "module.exports = (role) => role === 'admin';\n");
+  // Le « programme d'essai » note ce qu'il reçoit, puis vérifie la garde.
+  fs.writeFileSync(path.join(dir, 'enregistre.js'), "require('node:fs').writeFileSync(require('node:path').join(__dirname, 'recu.json'), JSON.stringify(process.argv.slice(2)));\nrequire('node:assert').equal(require('./garde')('membre'), false);\n");
+  const cases = [{ name: 'garde ouverte', file: 'garde.js', before: "role === 'admin'", after: 'true' }];
+  const recu = () => JSON.parse(fs.readFileSync(path.join(dir, 'recu.json'), 'utf8'));
+  return { dir, temoin, pieges, cases, recu };
+}
+
+test('les pièges sont réels : un shell à qui on donne le même texte les exécute', { skip: process.platform === 'win32' }, () => {
+  const { dir, temoin } = mutationSansShell();
+  try {
+    require('node:child_process').spawnSync(`echo x; touch ${temoin}`, { shell: true });
+    assert.equal(fs.existsSync(temoin), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('les mutations lancent la commande sans shell : chaque argument piégé arrive tel quel, rien ne s’exécute', () => {
+  const { dir, temoin, pieges, cases, recu } = mutationSansShell();
+  try {
+    const report = runMutations({ cwd: dir, cases, command: [process.execPath, ['enregistre.js', ...pieges]] });
+    assert.equal(report.allKilled, true);
+    assert.deepEqual(recu(), pieges);
+    assert.equal(fs.existsSync(temoin), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sous Windows, npm passe par son script JavaScript lancé par Node, jamais par cmd.exe', () => {
+  const { dir, temoin, pieges, cases, recu } = mutationSansShell();
+  try {
+    fs.copyFileSync(path.join(dir, 'enregistre.js'), path.join(dir, 'npm-cli.js'));
+    const env = { PATH: process.env.PATH, npm_execpath: path.join(dir, 'npm-cli.js') };
+    const report = runMutations({ cwd: dir, cases, command: ['npm', pieges], env, platform: 'win32' });
+    assert.equal(report.allKilled, true);
+    assert.deepEqual(recu(), pieges);
+    assert.equal(fs.existsSync(temoin), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sous Windows, un autre .cmd ou .bat, ou un outil sans script, est refusé clairement et rien ne se lance', () => {
+  const { dir, temoin, cases } = mutationSansShell();
+  try {
+    assert.throws(() => runMutations({ cwd: dir, cases, command: ['C:\\outils\\deploie.bat', [`& touch ${temoin}`]], platform: 'win32' }), /cmd\.exe/);
+    assert.throws(() => runMutations({ cwd: dir, cases, command: ['pnpm', ['test']], env: { PATH: process.env.PATH }, platform: 'win32' }), /pnpm est un fichier \.cmd/);
+    assert.equal(fs.existsSync(temoin), false);
+    assert.match(fs.readFileSync(path.join(dir, 'garde.js'), 'utf8'), /role === 'admin'/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('le verrou npm : registre, empreinte et scripts d’installation sont contrôlés', () => {
   const lock = {
     lockfileVersion: 3,

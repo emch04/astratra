@@ -187,6 +187,12 @@ installateur NSIS (`.exe`) pour Windows, `.dmg` et `.zip` pour macOS. `desktop`
 construit toutes les plateformes de `publish.desktop.platforms`, Windows d'abord.
 Rien n'est envoyé nulle part : les installateurs restent dans `outputDir`.
 
+Sous Windows, aucun argument ne passe par un shell (1.7.2) : `npm`, `npx`, `pnpm` et
+`yarn`, qui y sont des fichiers `.cmd`, sont lancés par Node avec leur script
+JavaScript (celui que nomme `npm_execpath`, ou `npm-cli.js` à côté de `node.exe`).
+Tout autre `.cmd` ou `.bat`, ou un outil dont le script est introuvable, est refusé
+avec un message clair (code 127) au lieu d'être confié à `cmd.exe`.
+
 ```json
 {
   "publish": {

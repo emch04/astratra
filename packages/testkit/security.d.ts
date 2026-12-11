@@ -243,7 +243,7 @@ export function assertFailsClosed(target: object, method: string, fault: Fault, 
 
 export interface MutationCase { name: string; file: string; before: string; after: string }
 export interface MutationResult { name: string; file: string; killed: boolean; exitCode: number | null; timedOut: boolean; output: string }
-export interface MutationOptions { cwd?: string; cases: MutationCase[]; command?: [string, string[]] | string[]; timeoutMs?: number; env?: NodeJS.ProcessEnv; onResult?: (result: MutationResult) => void; baseline?: boolean }
+export interface MutationOptions { cwd?: string; cases: MutationCase[]; command?: [string, string[]] | string[]; timeoutMs?: number; env?: NodeJS.ProcessEnv; onResult?: (result: MutationResult) => void; baseline?: boolean; /** Plateforme visée (par défaut process.platform) : sous Windows, npm, npx, pnpm et yarn passent par leur script JavaScript, sans shell ; tout autre .cmd ou .bat est refusé. */ platform?: string }
 export function runMutations(options: MutationOptions): { allKilled: boolean; results: MutationResult[]; survivors: MutationResult[] };
 export function assertMutationsKilled(options: MutationOptions): { allKilled: boolean; results: MutationResult[]; survivors: MutationResult[] };
 

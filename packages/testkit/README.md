@@ -36,7 +36,7 @@ const { assertFuzz, gen, payloads, assertSafeRegex, assertConstantTime } = requi
 | Authorization matrix | `checkAuthorizationMatrix`, `assertAuthorizationMatrix`, `assertNoCrossAccountAccess` | a record readable by another account (BOLA/IDOR), an open admin route |
 | Races | `race`, `assertAtMost` | the last seat sold twice, a one-time code used twice |
 | Injected faults | `faults.*`, `withFault`, `assertFailsClosed` | a protection that opens when Redis or the database fails |
-| Mutations | `runMutations`, `assertMutationsKilled` | code the tests do not protect |
+| Mutations | `runMutations`, `assertMutationsKilled` | code the tests do not protect (the command runs without a shell, Windows included: npm goes through its script, any other `.cmd` or `.bat` is refused) |
 | Supply chain | `checkLockfile`, `assertLockfile`, `checkDependencyAllowlist`, `assertDependencyAllowlist` | a package from outside the registry, without a sha512 hash, running an install script; an undecided dependency |
 
 Everything random starts from a seed (`seed`, 1 by default). A failure prints

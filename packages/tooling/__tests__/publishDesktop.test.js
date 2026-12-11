@@ -201,9 +201,11 @@ describe('astratra publish windows|mac|desktop', () => {
 });
 
 describe('npm and npx on Windows', () => {
-  test('go through cmd.exe with quoted arguments; nothing changes elsewhere', () => {
-    expect(windowsCommand('npx', ['--no', '--', 'electron-builder', '--config=C:\\Temp dir\\eb.json'], 'win32'))
-      .toEqual({ command: 'npx.cmd', args: ['--no', '--', 'electron-builder', '"--config=C:\\Temp dir\\eb.json"'] });
+  test('run as Node with npm\'s own script, arguments untouched and no shell; nothing changes elsewhere', () => {
+    const execPath = path.join('/opt', 'node', 'node.exe');
+    const script = path.join('/opt', 'node', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+    expect(windowsCommand('npx', ['--no', '--', 'electron-builder', '--config=C:\\Temp dir\\eb.json'], 'win32', { execPath, env: {}, exists: (file) => file === script }))
+      .toEqual({ command: execPath, args: [script, '--no', '--', 'electron-builder', '--config=C:\\Temp dir\\eb.json'] });
     expect(windowsCommand('npx', ['x'], 'darwin')).toBeNull();
     expect(windowsCommand('git', ['x'], 'win32')).toBeNull();
   });

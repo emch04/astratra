@@ -60,7 +60,7 @@ const { assertFuzz, gen, payloads, assertSafeRegex, assertConstantTime } = requi
 | Matrice d'autorisations | `checkAuthorizationMatrix`, `assertAuthorizationMatrix`, `assertNoCrossAccountAccess` | une fiche lisible par un autre compte (BOLA/IDOR), une route d'administration ouverte |
 | Courses | `race`, `assertAtMost` | la dernière place vendue deux fois, un code servi deux fois |
 | Pannes provoquées | `faults.*`, `withFault`, `assertFailsClosed` | une protection qui s'ouvre quand Redis ou la base tombe |
-| Mutations | `runMutations`, `assertMutationsKilled` | un code que les essais ne protègent pas |
+| Mutations | `runMutations`, `assertMutationsKilled` | un code que les essais ne protègent pas (la commande est lancée sans shell, Windows compris : npm passe par son script, tout autre `.cmd` ou `.bat` est refusé) |
 | Chaîne d'approvisionnement | `checkLockfile`, `assertLockfile`, `checkDependencyAllowlist`, `assertDependencyAllowlist` | un paquet hors du registre, sans empreinte sha512, qui lance un script à l'installation ; une dépendance non décidée |
 
 ### Rejouer un échec

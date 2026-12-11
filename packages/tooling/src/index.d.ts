@@ -219,7 +219,22 @@ export interface RunProcessOptions {
   quiet?: boolean;
   /** Capture stdout without streaming it (JSON answers). */
   quietStdout?: boolean;
+  /** The platform to launch for (defaults to process.platform). */
+  platform?: string;
+  /** The Node executable that runs npm/npx/pnpm/yarn scripts on Windows (defaults to process.execPath). */
+  execPath?: string;
 }
+
+/**
+ * On Windows, npm/npx/pnpm/yarn (.cmd files) as Node running their JavaScript entry, never through
+ * cmd.exe; any other .cmd/.bat is refused. null on other platforms and for other programs.
+ */
+export function windowsCommand(
+  command: string,
+  args: string[],
+  platform: string,
+  context?: { execPath?: string; env?: Record<string, string | undefined>; exists?: (file: string) => boolean }
+): { command: string; args: string[] } | { refused: string } | null;
 
 export type RunProcess = (command: string, args?: string[], options?: RunProcessOptions) => Promise<ProcessResult>;
 export const runProcess: RunProcess;

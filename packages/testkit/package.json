@@ -1,6 +1,6 @@
 {
   "name": "@astratra/testkit",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Security tests with no dependency (fuzzing, attack catalogue, ReDoS, resource bombs, differential, standard vectors, metamorphic and property tests, constant time, secrets in logs, authorization matrix, races, injected faults, mutations, lockfile checks) and network attacks (sustained load with leak detection, network timing, protocol probes, coverage-guided fuzzing, libFuzzer harnesses, distributed races, black-box scan), plus disposable test databases, per-country fake data and a production database guard.",
   "engines": {
     "node": ">=22.22"

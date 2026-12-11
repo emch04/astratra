@@ -4,6 +4,7 @@ const { AssertionError } = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { programWithoutShell } = require('./programme');
 
 /**
  * Les mutations : chaque cas casse volontairement une ligne du code à protéger (une condition inversée, une vérification
@@ -12,14 +13,17 @@ const { spawnSync } = require('node:child_process');
  * le processus est interrompu (Ctrl+C).
  *
  * Chaque cas : { name, file, before, after } (le texte `before` doit apparaître une seule fois dans le fichier).
- * `command` : [programme, ...arguments] (par défaut `npm test`), lancé dans `cwd`.
+ * `command` : [programme, ...arguments] (par défaut `npm test`), lancé dans `cwd`, toujours sans shell : sous Windows,
+ * npm, npx, pnpm et yarn passent par leur script JavaScript lancé par Node, et tout autre .cmd ou .bat est refusé.
  */
-function runMutations({ cwd = process.cwd(), cases, command = ['npm', ['test']], timeoutMs = 10 * 60 * 1000, env = process.env, onResult, baseline = true } = {}) {
+function runMutations({ cwd = process.cwd(), cases, command = ['npm', ['test']], timeoutMs = 10 * 60 * 1000, env = process.env, onResult, baseline = true, platform } = {}) {
   if (!Array.isArray(cases) || !cases.length) throw new TypeError('runMutations needs a non-empty list of cases.');
-  const [program, args] = Array.isArray(command[1]) ? command : [command[0], command.slice(1)];
+  const [given, givenArgs] = Array.isArray(command[1]) ? command : [command[0], command.slice(1)];
+  // Jamais de shell, Windows compris : un argument n'est jamais relu par cmd.exe ni par sh.
+  const { command: program, args } = programWithoutShell(given, givenArgs, { platform, env });
   // Sans mutation, les essais doivent passer : sinon chaque mutation paraîtrait « tuée » sans rien prouver.
   if (baseline) {
-    const clean = spawnSync(program, args, { cwd, env, encoding: 'utf8', timeout: timeoutMs, shell: process.platform === 'win32' });
+    const clean = spawnSync(program, args, { cwd, env, encoding: 'utf8', timeout: timeoutMs, shell: false });
     if (clean.status !== 0) throw new Error(`runMutations: the tests already fail without any mutation (exit ${clean.status}); fix them first.\n${`${clean.stdout || ''}${clean.stderr || ''}`.slice(-2000)}`);
   }
   const results = [];
@@ -38,7 +42,7 @@ function runMutations({ cwd = process.cwd(), cases, command = ['npm', ['test']],
     let run;
     try {
       fs.writeFileSync(file, original.replace(mutation.before, mutation.after));
-      run = spawnSync(program, args, { cwd, env, encoding: 'utf8', timeout: timeoutMs, shell: process.platform === 'win32' });
+      run = spawnSync(program, args, { cwd, env, encoding: 'utf8', timeout: timeoutMs, shell: false });
     } finally {
       restore();
       process.off('SIGINT', onSignal);

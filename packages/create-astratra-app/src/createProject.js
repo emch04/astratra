@@ -486,8 +486,16 @@ function devScript() {
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 
-const isWindows = process.platform === 'win32';
-const npmCommand = isWindows ? 'npm.cmd' : 'npm';
+// On Windows npm is a .cmd file, which Node starts only through a shell that would re-read the
+// arguments: npm's own JavaScript entry (npm_execpath, set by \u00ab npm run \u00bb) is run by Node, never a shell.
+const npmScript = process.env.npm_execpath;
+const npm = npmScript && /\\.c?js$/i.test(npmScript)
+  ? { command: process.execPath, prefix: [npmScript] }
+  : process.platform === 'win32' ? null : { command: 'npm', prefix: [] };
+if (!npm) {
+  console.error('Start this script with \u00ab npm run dev \u00bb: on Windows npm cannot be started without a shell otherwise.');
+  process.exit(1);
+}
 const apiConfigPath = '.astratra/api.json';
 const timeoutMs = 15000;
 const pollMs = 150;
@@ -496,9 +504,10 @@ const children = [];
 let shuttingDown = false;
 
 function run(label, args) {
-  const child = spawn(npmCommand, args, {
+  const child = spawn(npm.command, [...npm.prefix, ...args], {
     stdio: 'inherit',
-    env: process.env
+    env: process.env,
+    shell: false
   });
   children.push(child);
   child.on('exit', (code, signal) => {
