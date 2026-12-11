@@ -3,6 +3,36 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-11 — Failles des dépendances du dépôt (aucune version de paquet)
+
+### Versions
+Aucune : seules des dépendances de développement (`devDependencies`), le verrou et les forçages de
+`pnpm-workspace.yaml` changent. Les `dependencies` et `peerDependencies` publiées restent les mêmes : rien à
+republier pour ce changement.
+
+### Sécurité
+`pnpm audit` passe de 2 critiques, 10 hautes, 11 moyennes et 2 faibles à 0 critique, 0 haute, 5 moyennes et
+0 faible.
+- **mongodb** : pilote 7.9 ou plus partout (redirection SRV hors du domaine, réponses d'autres utilisateurs
+  après un délai dépassé, OIDC hors `ALLOWED_HOSTS`). Le dépôt passe de `mongodb` 6 à `^7.9.0` (aucun correctif
+  en 6.x pour la redirection SRV) ; `mongoose` `^9.13.0` (qui prend `mongodb` ~7.9) dans booking, collab,
+  conscience et store-mongo ; `mongodb-memory-server-core` forcé sur `mongodb` `^7.9.0` (il fixe ~7.5.0).
+- **mongoose** 9.13 : `sanitizeProjection` et `sanitizeFilter` contournables avant 9.12.2.
+- Forçages limités aux versions touchées : `cross-spawn` 7.1.1 (injections sous Windows, par Jest, ESLint et
+  Expo), `ws` 7.5.14 et 8.23.0 (pong sans limite), `engine.io` 6.6.13 (par promptfoo), `@expo/cli` 57.0.35 (dans
+  la plage d'expo 57, sans zod 3), `@hono/node-server` 2.1.6, `terser` 5.51.3, `node-forge` 1.4.4,
+  `minimatch` 11.0.10. `ws` `^8.23.0` dans le dépôt et dans collab.
+
+### Essais
+Les essais d'intégration MongoDB de credentials et resilience donnent `os` au pilote 7 (`runtimeAdapters`),
+comme ceux de store-mongo : sans lui la connexion n'aboutit pas sous Jest. Réussis : booking, collab,
+store-mongo, credentials, resilience et conscience sur un vrai MongoDB 8.2 (jeu de réplicas à un nœud),
+native-ui, tooling, ai, security et agent (avec leur PostgreSQL) ; lint et types.
+
+### Reste
+Les 5 moyennes de `glob` (10 et 13) et `minimatch` (9 et 10), venues de Jest et d'`@expo/fingerprint` : le
+correctif n'existe qu'en `glob` 14, une version majeure que ces outils ne demandent pas.
+
 ## 2026-12-10 — `@astratra/security` 1.20.0, `@astratra/agent` 1.6.0 (à publier)
 
 ### Versions
