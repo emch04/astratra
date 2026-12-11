@@ -181,6 +181,34 @@ suite('moteur du navigateur (vrai Chromium)', () => {
     expect((await open('/prive')).status).toBe('ok');
   });
 
+  /*
+   * Constat 40 de la revue z14, joué ici sur le vrai moteur (il n'était prouvé que sur le cache de robots.txt) : une
+   * règle « /*a*a*a…z » choisie par un site hostile figeait le navigateur intégré (12 étoiles : plus aucune réponse).
+   */
+  test('robots.txt hostile (constat 40) : le vrai moteur répond vite et sert encore les autres demandes', async () => {
+    const regle = `/${'*a'.repeat(12)}z`;
+    const hostile = createBrowserEngine({
+      resolve: fakeResolve,
+      ports: [site.port],
+      connect: toSite,
+      insecureTls: true,
+      fetchRobots: async () => ({ status: 200, body: `User-agent: *\nDisallow: ${regle}\nDisallow: ${regle}${regle}\n` }),
+      pageTimeoutMs: 8_000,
+      requestTimeoutMs: 12_000,
+      settleMs: 500
+    });
+    await hostile.start();
+    try {
+      const debut = Date.now();
+      const page = await hostile.open({ url: `${site.origin}/${'a'.repeat(80)}` });
+      expect(Date.now() - debut).toBeLessThan(5_000);
+      expect(page.status).not.toBe('timeout');
+      expect((await hostile.open({ url: `${site.origin}/page2` })).status).toBe('ok');
+    } finally {
+      await hostile.close();
+    }
+  });
+
   test('trop de redirections', async () => {
     const page = await open('/boucle');
     expect(page.status).toBe('too_many_redirects');
