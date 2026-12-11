@@ -37,9 +37,13 @@ allowBuilds:
 # @expo/cli 57.0.35 (dans la plage d'expo 57) ne dépend plus de zod 3, touché sans correctif en 3.x.
 overrides:
   '@expo/cli@>=57.0.0 <57.0.35': ^57.0.35
+  '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.6
   'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
   'engine.io@<6.6.13': ^6.6.13
+  'minimatch@>=11.0.6 <11.0.10': ^11.0.10
   mongodb-memory-server-core>mongodb: ^7.9.0
+  'node-forge@<1.4.4': ^1.4.4
+  'terser@>=5.0.0 <5.51.3': ^5.51.3
   'ws@>=7.0.0 <7.5.14': ^7.5.14
   'ws@>=8.0.0 <8.23.0': ^8.23.0
   xcode>uuid: ^11.1.1
