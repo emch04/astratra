@@ -24,6 +24,8 @@ réglés dans le verrou, voir l'entrée suivante). Ce qui jouait le rôle de `cr
 - **create-astratra-app** : le `scripts/dev.js` généré lançait `npm.cmd` sans shell, ce que Node refuse depuis
   20.12 : `npm run dev` échouait sous Windows. Il lance le script de npm (`npm_execpath`) avec Node, sans shell,
   et dit clairement de passer par `npm run dev` sinon.
+  Le projet généré demande aussi `@astratra/security` ^1.20.0 (il demandait encore ^1.18.3 depuis la 1.20.0 :
+  trois essais du générateur échouaient).
 
 ### Essais
 Essais négatifs : des arguments piégés (guillemets, `&`, `;`, `|`, `&&`, `%PATH%`, `!PATH!`, `^&`, `$()`, accents

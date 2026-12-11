@@ -71,7 +71,7 @@ function packageJson(projectName, template, bricks = []) {
     '@astratra/ai': '^2.2.0',
     '@astratra/core': '^1.3.2',
     '@astratra/saas-kit': '^3.0.1',
-    '@astratra/security': '^1.18.3'
+    '@astratra/security': '^1.20.0'
   };
   // Scaffolded (api/stores/mongo.js, api/db/mongo.js) but not wired into
   // api/server.js by default — the project starts on the in-memory store.
