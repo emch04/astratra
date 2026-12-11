@@ -34,8 +34,14 @@ allowBuilds:
 # Les failles des dépendances indirectes (audit du 11 déc. 2026) : chaque forçage
 # ne vise que les versions touchées et monte à la plus petite version corrigée.
 # mongodb-memory-server 11 fixe mongodb à ~7.5.0 ; la 12 (majeure) prend ^7.9.0.
+# @expo/cli 57.0.35 (dans la plage d'expo 57) ne dépend plus de zod 3, touché sans correctif en 3.x.
 overrides:
+  '@expo/cli@>=57.0.0 <57.0.35': ^57.0.35
+  'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
+  'engine.io@<6.6.13': ^6.6.13
   mongodb-memory-server-core>mongodb: ^7.9.0
+  'ws@>=7.0.0 <7.5.14': ^7.5.14
+  'ws@>=8.0.0 <8.23.0': ^8.23.0
   xcode>uuid: ^11.1.1
   basic-ftp: ^6.2.4
   '@modelcontextprotocol/sdk>zod': ^4.6.6
