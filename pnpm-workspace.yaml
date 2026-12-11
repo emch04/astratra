@@ -31,7 +31,11 @@ allowBuilds:
 
 # Les mêmes forçages que l'ancien champ `overrides` de npm.
 # Ce bloc reste le dernier du fichier : la CI (travail express-4) y ajoute une ligne.
+# Les failles des dépendances indirectes (audit du 11 déc. 2026) : chaque forçage
+# ne vise que les versions touchées et monte à la plus petite version corrigée.
+# mongodb-memory-server 11 fixe mongodb à ~7.5.0 ; la 12 (majeure) prend ^7.9.0.
 overrides:
+  mongodb-memory-server-core>mongodb: ^7.9.0
   xcode>uuid: ^11.1.1
   basic-ftp: ^6.2.4
   '@modelcontextprotocol/sdk>zod': ^4.6.6

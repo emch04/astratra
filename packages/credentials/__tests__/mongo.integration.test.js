@@ -5,7 +5,8 @@ const mongoTest = uri ? test : test.skip;
 
 mongoTest('real Mongo credential scopes, challenges and concurrent version history', async () => {
   const { MongoClient } = require('mongodb');
-  const client = new MongoClient(uri); await client.connect();
+  // Le pilote MongoDB 7 charge `os` par un import() que Jest refuse : il le reçoit ici.
+  const client = new MongoClient(uri, { runtimeAdapters: { os: require('os') } }); await client.connect();
   const suffix = randomUUID().replaceAll('-', '');
   const collections = ['credentials', 'challenges', 'versions'].map(name => client.db().collection(`integration_${name}_${suffix}`));
   let ready = true;

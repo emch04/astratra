@@ -40,7 +40,8 @@ redisTest('real Redis lock contention, ownership, expiry and TTL cache', async (
 
 mongoTest('real Mongo lock atomic contention, expiry and owner-only release', async () => {
   const { MongoClient } = require('mongodb');
-  const client = new MongoClient(mongoUrl); await client.connect();
+  // Le pilote MongoDB 7 charge `os` par un import() que Jest refuse : il le reçoit ici.
+  const client = new MongoClient(mongoUrl, { runtimeAdapters: { os: require('os') } }); await client.connect();
   const collection = client.db().collection(`integration_locks_${randomUUID().replaceAll('-', '')}`);
   const store = createMongoLockStore(collection);
   const now = Date.now();
