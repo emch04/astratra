@@ -374,7 +374,7 @@ function createSession({ onRequest, onNotification = () => {}, onError = () => {
     },
 
     /** Envoie une requête et attend sa réponse (abandon après timeoutMs, ou sur signal, avec notifications/cancelled). */
-    request(method, params, { timeoutMs = 60_000, signal, headers, sendCancelNotification = true } = {}) {
+    request(method, params, { timeoutMs = 60_000, signal, headers, auth, sendCancelNotification = true } = {}) {
       if (closed || !transport) return Promise.reject(new McpError(ErrorCode.ConnectionClosed, 'Connection closed'));
       if (signal?.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new McpError(ErrorCode.RequestTimeout, 'Request aborted'));
       const id = nextId++;
@@ -397,7 +397,7 @@ function createSession({ onRequest, onNotification = () => {}, onError = () => {
         }
         pending.set(id, entry);
         const msg = { jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) };
-        const sendOptions = headers ? { headers } : undefined;
+        const sendOptions = headers || auth ? { ...(headers ? { headers } : {}), ...(auth ? { auth } : {}) } : undefined;
         send(msg, sendOptions).catch((error) => settle(id, () => reject(error)));
       });
     },

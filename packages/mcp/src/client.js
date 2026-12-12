@@ -185,7 +185,8 @@ function createMcpClient(info = { name: 'astratra-mcp', version: '1.1.0' }, opti
 
   function invalidateCachePrefix(prefix) {
     for (const key of [...cache.keys()]) {
-      if (key === prefix || key.startsWith(`${prefix}:`)) cache.delete(key);
+      const entry = key.slice(key.indexOf('|') + 1);
+      if (entry === prefix || entry.startsWith(`${prefix}:`)) cache.delete(key);
     }
   }
 
@@ -206,7 +207,10 @@ function createMcpClient(info = { name: 'astratra-mcp', version: '1.1.0' }, opti
     const isCacheable = cacheEnabled && isModern && CACHEABLE_METHODS.has(method)
       && !requestOptions.bypassCache
       && !params?.inputResponses && !params?.requestState;
-    const key = isCacheable ? stableKey(method, params) : null;
+    // Le jeton de cette requête, tiré une fois : il range le cache (une case par identité) et part avec la requête.
+    const auth = typeof activeTransport?.resolveAuth === 'function' ? await activeTransport.resolveAuth() : null;
+    const sendOptions = auth ? { ...requestOptions, auth } : requestOptions;
+    const key = isCacheable ? `${auth?.partition ?? ''}|${stableKey(method, params)}` : null;
 
     if (key) {
       const hit = cache.get(key);
@@ -221,14 +225,14 @@ function createMcpClient(info = { name: 'astratra-mcp', version: '1.1.0' }, opti
       const payload = attachMeta(currentParams, version, requestOptions);
       let result;
       try {
-        result = await session.request(method, payload, { timeoutMs, ...requestOptions });
+        result = await session.request(method, payload, { timeoutMs, ...sendOptions });
       } catch (error) {
         if (isModern && error instanceof McpError && error.code === ErrorCode.UnsupportedProtocolVersion && round === 0) {
           const mutual = pickMutualVersion(error.data?.supported, MODERN_PROTOCOL_VERSIONS);
           if (mutual && mutual !== protocolVersion) {
             protocolVersion = mutual;
             activeTransport?.setProtocolVersion?.(protocolVersion);
-            result = await session.request(method, attachMeta(currentParams, protocolVersion, requestOptions), { timeoutMs, ...requestOptions });
+            result = await session.request(method, attachMeta(currentParams, protocolVersion, requestOptions), { timeoutMs, ...sendOptions });
           } else {
             throw error;
           }
@@ -327,7 +331,7 @@ function createMcpClient(info = { name: 'astratra-mcp', version: '1.1.0' }, opti
         if (chosenModern) {
           applyDiscoverResult(discoverResult, chosenModern);
           if (cacheEnabled && Number.isInteger(discoverResult.ttlMs) && discoverResult.ttlMs > 0) {
-            cache.set(stableKey('server/discover', {}), { value: discoverResult, expiresAt: Date.now() + discoverResult.ttlMs });
+            cache.set(`|${stableKey('server/discover', {})}`, { value: discoverResult, expiresAt: Date.now() + discoverResult.ttlMs });
           }
           return;
         }

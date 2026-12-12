@@ -244,8 +244,22 @@ function createStreamableHttpClientTransport(url, options = {}) {
     return { authorization: `Bearer ${validateTokenValue(raw)}` };
   }
 
+  /*
+   * Le jeton d'une requête, tiré une seule fois, avec ce qui range le cache du client : rien pour un jeton fixe
+   * (une seule identité), une empreinte du jeton quand il vient d'une fonction (un même client peut alors parler
+   * pour plusieurs personnes, et la réponse faite à l'une ne doit pas servir à l'autre).
+   */
+  async function resolveAuth() {
+    const headers = await resolveAuthHeader();
+    const partition = typeof tokenOption === 'function' && headers.authorization
+      ? crypto.createHash('sha256').update(headers.authorization).digest('hex')
+      : '';
+    return { headers, partition };
+  }
+
   const buildHeaders = async (message, sendOptions) => {
-    const authHeader = await resolveAuthHeader();
+    // Le jeton déjà tiré par le client pour cette requête (resolveAuth), sinon tiré ici.
+    const authHeader = isPlainObject(sendOptions?.auth?.headers) ? sendOptions.auth.headers : await resolveAuthHeader();
     const metaVersion = message?.params?._meta?.[META_KEYS.PROTOCOL_VERSION];
     const msgModern = isModernProtocolVersion(metaVersion) || (isModernProtocolVersion(protocolVersion) && message?.method !== 'initialize');
     const out = {
@@ -286,6 +300,7 @@ function createStreamableHttpClientTransport(url, options = {}) {
     onclose: null,
     onerror: null,
     async start() {},
+    resolveAuth,
     setProtocolVersion(version) {
       protocolVersion = version;
     },

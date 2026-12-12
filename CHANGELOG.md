@@ -52,6 +52,12 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   méthode inconnue. Une telle demande est maintenant refusée (`InvalidRequest`) sans arriver à l'application, ni
   être rendue à l'appelant. Essai : `attaque-demandes-entree.test.js` (vrai serveur malveillant), en échec avant
   la correction.
+- **mcp** 1.1.0 (client, cache, moyenne) : le cache du client (`ttlMs`) ne tenait pas compte de l'identité. Quand le
+  jeton vient d'une fonction (`token: () => …`), un même client peut parler pour plusieurs personnes : la lecture
+  privée faite pour l'une (`resources/read`, `cacheScope: "private"`) était rendue à l'autre, sans requête. Le cache
+  est maintenant rangé par jeton (empreinte SHA-256, en mémoire seulement) ; le jeton est tiré une seule fois par
+  requête et part avec elle. Un jeton fixe garde un cache unique. Essai : `attaque-cache-identites.test.js`, en
+  échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
