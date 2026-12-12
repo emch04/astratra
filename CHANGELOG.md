@@ -41,6 +41,11 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   de la valeur du corps, du type annoncé par le schéma ; un en-tête `Mcp-*` envoyé deux fois, ou sans valeur dans le
   corps, est refusé (`-32020`, 400). Essai : `packages/mcp/__tests__/attaque-entetes-miroirs.test.js` (vrai
   serveur, requêtes écrites à la main), en échec avant la correction.
+- **mcp** 1.1.0 (sessions de la norme 2025-11-25, faible) : une session n'était pas liée à la personne qui l'avait
+  ouverte. Avec un jeton valable d'une autre personne et l'identifiant de session, on s'en servait (l'outil gardait
+  les droits du jeton présenté) et on la fermait (`DELETE`). Quand `auth` est réglé, la session appartient
+  maintenant au `subject` (sinon `sub`) du jeton qui l'a ouverte ; pour une autre personne elle répond 404, comme
+  une session inconnue. Essai : `attaque-session-autre-personne.test.js`, en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 

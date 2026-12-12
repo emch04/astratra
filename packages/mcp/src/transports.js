@@ -567,6 +567,15 @@ function createStreamableHttpHandler({
     return address === undefined || address === null || address === '' ? 'unknown' : clientBlock(address).slice(0, 256);
   };
   const sessions = new Map();
+  /*
+   * À qui est une session (norme 2025-11-25) : la personne du jeton qui l'a ouverte (subject, sinon sub). Avec une
+   * autorisation réglée, une autre personne, même munie d'un jeton valable, ne s'en sert pas et ne la ferme pas.
+   */
+  const ownerOf = (authContext) => {
+    const subject = authContext?.subject ?? authContext?.sub;
+    return subject === undefined || subject === null ? null : String(subject);
+  };
+  const ownedBy = (entry, authContext) => !authGuard || entry.owner === ownerOf(authContext);
 
   const reply = (res, status, body, headers = {}) => {
     if (res.headersSent) return;
@@ -713,7 +722,7 @@ function createStreamableHttpHandler({
       if (req.method === 'GET' || req.method === 'DELETE') {
         if (!legacyVersions.length) return reply(res, 405, rpcError(ErrorCode.ConnectionClosed, 'Method not allowed.'), { allow: 'POST' });
         if (!sessionHeader) return reply(res, 400, rpcError(ErrorCode.ConnectionClosed, 'Bad Request: Mcp-Session-Id header is required'));
-        if (!sessions.has(sessionHeader)) return reply(res, 404, rpcError(-32001, 'Session not found'));
+        if (!sessions.has(sessionHeader) || !ownedBy(sessions.get(sessionHeader), authContext)) return reply(res, 404, rpcError(-32001, 'Session not found'));
         if (req.method === 'GET') return reply(res, 405, rpcError(ErrorCode.ConnectionClosed, 'Method not allowed.'), { allow: 'POST, DELETE' });
         await closeSession(sessionHeader);
         return reply(res, 200);
@@ -776,12 +785,13 @@ function createStreamableHttpHandler({
         transport.sessionId = crypto.randomUUID();
         const server = createServer();
         await server.connect(transport);
-        entry = { id: transport.sessionId, server, transport, inflight: 0, client };
+        entry = { id: transport.sessionId, server, transport, inflight: 0, client, owner: ownerOf(authContext) };
         sessions.set(entry.id, entry);
       } else {
         if (!sessionHeader) return reply(res, 400, rpcError(ErrorCode.ConnectionClosed, 'Bad Request: Mcp-Session-Id header is required'));
         entry = sessions.get(sessionHeader);
-        if (!entry) return reply(res, 404, rpcError(-32001, 'Session not found'));
+        // La session d'une autre personne répond comme une session inconnue : rien ne dit qu'elle existe.
+        if (!entry || !ownedBy(entry, authContext)) return reply(res, 404, rpcError(-32001, 'Session not found'));
       }
       touch(entry);
 
