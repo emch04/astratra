@@ -1393,6 +1393,8 @@ export interface OAuthAuthorizationOptions<Req, Res> {
   codeTtl?: number;
   accessTtl?: number;
   grantTtl?: number;
+  /** Le nombre d'autorisations en cours par personne (50 par défaut, 1000 au plus) : au-delà, les plus anciennes sont retirées. */
+  maxGrantsPerSubject?: number;
 }
 
 export function createOAuthAuthorizationServer<Req = RequestLike, Res = ResponseLike>(

@@ -265,7 +265,9 @@ test('le magasin PostgreSQL partage les transitions entre adaptateurs et purge l
   expect(await s.oauth.verifyToken(resource)((await resultats.find((r) => r.ok).json()).access_token)).toBeNull();
   const another = await s.code();
   expect(await second.read(another.split('.')[0])).toMatchObject({ clientId, issuer, version: 1 });
-  expect(await second.purgeExpired(Date.now() + 180_000)).toBe(1);
+  // Deux lignes : le code encore valable (expiré dans trois minutes) et l'autorisation révoquée par le code rejoué,
+  // qui a expiré à sa révocation.
+  expect(await second.purgeExpired(Date.now() + 180_000)).toBe(2);
   expect(await store.read(another.split('.')[0])).toBeNull();
   await pool.end();
 });

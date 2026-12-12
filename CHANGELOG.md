@@ -3,6 +3,23 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-12 — revue de sécurité avant Humalis 4.1.0 (à publier)
+
+### Versions
+Corrections dans des versions qui attendent encore leur publication : les numéros ne changent pas
+(`@astratra/security` 1.20.0). À publier avec elles.
+
+### Sécurité
+- **security** (OAuth, moyenne) : un seul compte pouvait remplir le magasin des autorisations et priver tout le
+  monde d'OAuth. Une autorisation révoquée gardait sa ligne jusqu'à la fin de sa durée (30 jours), et rien ne
+  bornait le nombre d'autorisations d'une personne : en accordant, échangeant puis révoquant en boucle (trois
+  requêtes par ligne, sous la limite par adresse), un compte amenait le magasin mémoire à sa capacité (« Magasin
+  OAuth plein », erreur 500 pour toute nouvelle demande) et faisait grossir sans fin la table PostgreSQL. Une
+  autorisation révoquée, retirée ou rejouée expire maintenant aussitôt (`purgeExpired` la retire), et une personne
+  garde au plus `maxGrantsPerSubject` autorisations en cours (50 par défaut) : la plus ancienne est retirée quand
+  elle en accorde une de plus. Essai : `packages/security/__tests__/attaque-oauth-magasin.test.js` (vrai serveur
+  sur 127.0.0.1), en échec avant la correction.
+
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
 ### Versions

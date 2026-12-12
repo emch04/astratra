@@ -1274,7 +1274,11 @@ compte, `await oauth.revokeSubject(sujet)` retire d'un coup toutes ses
 autorisations pour cet émetteur (toutes ses sessions, codes pas encore échangés
 compris) et rend leur nombre ; celles des autres personnes restent. Les demandes
 et les accords expirés peuvent être purgés périodiquement avec
-`store.purgeExpired(Date.now())`.
+`store.purgeExpired(Date.now())` : une autorisation révoquée ou retirée expire
+aussitôt, la purge lui reprend donc sa place. Une personne garde au plus
+`maxGrantsPerSubject` autorisations en cours (50 par défaut, 1000 au plus) :
+quand elle en accorde une de plus, la plus ancienne est retirée. Un seul compte
+ne peut donc pas remplir le magasin.
 
 Pour plusieurs instances, partage le magasin PostgreSQL, un secret OAuth
 aléatoire d'au moins 32 octets et, le cas échéant, un `rateLimitStore` partagé.

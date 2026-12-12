@@ -49,7 +49,7 @@ function redirect(res, row, fields) {
 function createOAuthAuthorizationServer({
   issuer, resources, store, secret, identify, renderConsent, readClient = createOAuthClientMetadataReader(),
   revocationStore, rateLimitStore, rateLimit = 60, now = Date.now,
-  consentTtl = 300, codeTtl = 120, accessTtl = 300, grantTtl = 30 * 86_400
+  consentTtl = 300, codeTtl = 120, accessTtl = 300, grantTtl = 30 * 86_400, maxGrantsPerSubject = 50
 } = {}) {
   const issuerUrl = parseOAuthUrl(issuer);
   if (!issuerUrl || issuer.includes('?') || (issuerUrl.protocol !== 'https:' && !isLoopbackOAuthUrl(issuerUrl))
@@ -61,7 +61,7 @@ function createOAuthAuthorizationServer({
     || typeof identify !== 'function' || typeof renderConsent !== 'function' || typeof readClient !== 'function') {
     throw new TypeError('Magasin, identification, rendu et lecture de client OAuth requis.');
   }
-  for (const [value, max] of [[consentTtl, 900], [codeTtl, 600], [accessTtl, 3600], [grantTtl, 90 * 86_400], [rateLimit, 10_000]]) {
+  for (const [value, max] of [[consentTtl, 900], [codeTtl, 600], [accessTtl, 3600], [grantTtl, 90 * 86_400], [rateLimit, 10_000], [maxGrantsPerSubject, 1000]]) {
     if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new RangeError('Durée ou limite OAuth invalide.');
   }
   const audiences = new Map(Object.entries(resources || {}));
@@ -102,6 +102,9 @@ function createOAuthAuthorizationServer({
   const browserMac = (...values) => createHmac('sha256', browserKey).update(JSON.stringify(values)).digest('base64url');
   const bindingOf = (user) => browserMac('session', user.subject, user.sessionId);
   const grantCsrf = (user, slot) => browserMac('grants', user.subject, user.sessionId, slot);
+
+  // Une autorisation retirée ne sert plus à rien : elle expire aussitôt, la purge du magasin lui reprend sa place.
+  const revoked = (time) => ({ stage: 'revoked', expiresAt: time });
 
   const validClientId = (id) => Boolean(metadataUrl(id)) && id !== issuer && !audiences.has(id);
 
@@ -211,6 +214,22 @@ function createOAuthAuthorizationServer({
     });
   }
 
+  /**
+   * Au plus maxGrantsPerSubject autorisations en cours par personne : au-delà, les plus anciennes sont retirées (jamais
+   * celle qui vient d'être accordée). Sans ce plafond, un seul compte remplit le magasin et prive les autres d'OAuth.
+   */
+  async function keepNewestGrants(subject, justGranted) {
+    const rows = await store.listActive(issuer, subject, now());
+    const excess = rows.length - maxGrantsPerSubject;
+    if (excess <= 0) return;
+    const oldest = rows.filter((row) => row.id !== justGranted)
+      .sort((a, b) => (a.grantedAt ?? 0) - (b.grantedAt ?? 0)).slice(0, excess);
+    for (const row of oldest) {
+      await transition(row.id, (current, time) => current.subject === subject && ['code', 'active'].includes(current.stage)
+        ? { update: revoked(time) } : null);
+    }
+  }
+
   async function consent(req, res, input) {
     const user = await identity(req);
     if (!user) return fail(res, 'login_required', 401);
@@ -229,7 +248,10 @@ function createOAuthAuthorizationServer({
         value: { row, fields: { code: row.id + '.' + codeSecret } }
       };
     });
-    if (result) return redirect(res, result.row, result.fields);
+    if (result) {
+      if (decision === 'allow') await keepNewestGrants(user.subject, id);
+      return redirect(res, result.row, result.fields);
+    }
     const row = ID.test(id) ? await store.read(id) : null;
     return row?.issuer === issuer && row.stage === 'pending' && row.expiresAt > now()
       ? fail(res, 'access_denied', 403) : fail(res, 'invalid_request');
@@ -243,7 +265,7 @@ function createOAuthAuthorizationServer({
     return transition(id, (row, time) => {
       if (row.clientId !== clientId || row.resource !== resource || row.redirectUri !== uri
         || !equal(row.codeHash, digest(codeSecret)) || !equal(row.challenge, digest(verifier))) return null;
-      if (row.stage === 'active') return { update: { stage: 'revoked' }, value: { replay: true } };
+      if (row.stage === 'active') return { update: revoked(time), value: { replay: true } };
       if (row.stage !== 'code') return null;
       const expiresAt = time + grantTtl * 1000;
       const tokens = buildTokens(row, time, 0, expiresAt, row.scopes);
@@ -258,7 +280,7 @@ function createOAuthAuthorizationServer({
     return transition(claims.gid, (row, time) => {
       if (row.stage !== 'active' || row.resource !== resource || row.clientId !== clientId || row.subject !== claims.sub
         || claims.generation > row.generation) return null;
-      if (claims.generation < row.generation) return { update: { stage: 'revoked' }, value: { replay: true } };
+      if (claims.generation < row.generation) return { update: revoked(time), value: { replay: true } };
       const scopes = requested ? [...new Set(requested)] : row.scopes;
       if (!scopes.every((scope) => row.scopes.includes(scope))) return { value: { error: 'invalid_scope' } };
       const generation = row.generation + 1;
@@ -288,8 +310,8 @@ function createOAuthAuthorizationServer({
     if (!presented) return fail(res, 'invalid_request');
     const claims = readJwt(presented, refreshKey, 'rt+jwt') || readJwt(presented, accessKey, 'at+jwt');
     if (claims?.client_id === clientId) {
-      await transition(claims.gid, (row) => row.stage === 'active' && row.clientId === clientId
-        && row.subject === claims.sub && row.resource === claims.aud ? { update: { stage: 'revoked' } } : null);
+      await transition(claims.gid, (row, time) => row.stage === 'active' && row.clientId === clientId
+        && row.subject === claims.sub && row.resource === claims.aud ? { update: revoked(time) } : null);
     }
     return noStore(res).status(200).end();
   }
@@ -311,8 +333,8 @@ function createOAuthAuthorizationServer({
     const slot = Math.floor(now() / 300_000);
     if (!equal(csrf, grantCsrf(user, slot)) && !equal(csrf, grantCsrf(user, slot - 1))) return fail(res, 'access_denied', 403);
     const id = param(input, 'grant_id', 43);
-    const result = await transition(id, (row) => row.subject === user.subject && ['code', 'active'].includes(row.stage)
-      ? { update: { stage: 'revoked' } } : null);
+    const result = await transition(id, (row, time) => row.subject === user.subject && ['code', 'active'].includes(row.stage)
+      ? { update: revoked(time) } : null);
     return result ? noStore(res).status(204).end() : fail(res, 'invalid_request', 404);
   }
 
@@ -326,8 +348,8 @@ function createOAuthAuthorizationServer({
     const rows = await store.listActive(issuer, subject, now());
     let count = 0;
     for (const row of rows) {
-      const done = await transition(row.id, (current) => current.subject === subject && ['code', 'active'].includes(current.stage)
-        ? { update: { stage: 'revoked' } } : null);
+      const done = await transition(row.id, (current, time) => current.subject === subject && ['code', 'active'].includes(current.stage)
+        ? { update: revoked(time) } : null);
       if (done) count += 1;
     }
     return count;
