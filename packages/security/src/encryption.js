@@ -43,6 +43,9 @@ const decodePart = (part) => {
   return bytes.toString('base64url') === part ? bytes : null;
 };
 
+/** Le chiffré : comme decodePart, mais vide pour une valeur vide (AES-GCM ne produit alors que l'étiquette). */
+const decodeCiphertext = (part) => (part === '' ? Buffer.alloc(0) : decodePart(part));
+
 const malformed = () => new Error('createFieldCipher.decrypt received a malformed payload.');
 
 /**
@@ -157,7 +160,8 @@ const createFieldCipher = (options = {}) => {
     if (typeof payload !== 'string') throw malformed();
     const parts = payload.split('.');
     if (parts.length === 3) {
-      const [iv, authTag, ciphertext] = parts.map(decodePart);
+      const [iv, authTag] = parts.slice(0, 2).map(decodePart);
+      const ciphertext = decodeCiphertext(parts[2]);
       if (!iv || !authTag || !ciphertext || iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) throw malformed();
       return { legacy: true, iv, authTag, ciphertext };
     }
@@ -165,7 +169,8 @@ const createFieldCipher = (options = {}) => {
     if (parts[0] !== VERSION) throw new Error('createFieldCipher.decrypt received an unknown version.');
     const keyId = parts[1];
     if (!KEY_ID.test(keyId)) throw malformed();
-    const [iv, authTag, ciphertext] = parts.slice(2).map(decodePart);
+    const [iv, authTag] = parts.slice(2, 4).map(decodePart);
+    const ciphertext = decodeCiphertext(parts[4]);
     // Étiquette de 16 octets exactement : GCM accepte sinon une étiquette raccourcie (4 octets), bien plus facile à forger.
     if (!iv || !authTag || !ciphertext || iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) throw malformed();
     return { legacy: false, keyId, iv, authTag, ciphertext };

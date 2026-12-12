@@ -30,6 +30,10 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   maintenant écarté, par le lecteur de documents et par le serveur d'autorisation (donc aussi pour un `readClient`
   fourni par l'application) : le client reste montré par son hôte. Essais : `attaque-oauth-nom-client.test.js`,
   `oauthClientMetadata.test.js`, en échec avant la correction.
+- **security** (chiffrement de champs, faible) : une valeur vide chiffrée par `createFieldCipher` ne se relisait
+  pas (« malformed payload ») : le champ devenait illisible. Le chiffré vide est maintenant accepté, au format v2
+  et à l'ancien format ; l'étiquette, la clé et le contexte restent vérifiés. Essai : `encryptionV2.test.js`
+  (« la valeur vide »), en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 

@@ -293,3 +293,39 @@ describe('createFieldCipher : une mise à jour ne rend jamais illisibles les val
     expect(avertir).toHaveBeenCalledTimes(1); // la seule lecture de l'ancien format, par reencrypt
   });
 });
+
+// Revue 4.1.0 : une valeur vide chiffrée se relit (elle donnait « malformed payload » : le champ devenait illisible).
+describe('la valeur vide', () => {
+  const { createFieldCipher: creer, generateFieldEncryptionKey: cle } = require('../src');
+  const crypto = require('crypto');
+
+  test('chiffrée au format v2, elle se relit, avec et sans contexte', () => {
+    const cipher = creer({ key: cle() });
+    expect(cipher.decrypt(cipher.encrypt(''))).toBe('');
+    expect(cipher.decrypt(cipher.encrypt('', 'notes.texte'), 'notes.texte')).toBe('');
+    expect(cipher.needsReencrypt(cipher.encrypt(''))).toBe(false);
+    expect(cipher.decrypt(cipher.reencrypt(cipher.encrypt('', 'a.b'), 'a.b'), 'a.b')).toBe('');
+  });
+
+  test('elle reste liée à son contexte et à sa clé, et son étiquette ne se retire pas', () => {
+    const cipher = creer({ key: cle() });
+    const vide = cipher.encrypt('', 'notes.texte');
+    expect(() => cipher.decrypt(vide, 'autre.champ')).toThrow();
+    expect(() => creer({ key: cle() }).decrypt(vide, 'notes.texte')).toThrow();
+    const parts = vide.split('.');
+    expect(() => cipher.decrypt([...parts.slice(0, 3), 'AAAAAAAAAAAAAAAAAAAAAA', ''].join('.'), 'notes.texte')).toThrow();
+    expect(() => cipher.decrypt(parts.slice(0, 4).join('.'), 'notes.texte')).toThrow(/malformed/);
+    expect(() => cipher.decrypt(vide + '.', 'notes.texte')).toThrow(/malformed/);
+  });
+
+  test('écrite à l’ancien format (iv.étiquette. sans chiffré), elle se relit pendant la transition seulement', () => {
+    const key = cle();
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', Buffer.from(key, 'base64'), iv);
+    c.final();
+    const ancien = [iv.toString('base64url'), c.getAuthTag().toString('base64url'), ''].join('.');
+    expect(creer({ key, onLegacy: () => {} }).decrypt(ancien)).toBe('');
+    expect(() => creer({ key, acceptLegacy: false }).decrypt(ancien)).toThrow(/legacy/);
+    expect(() => creer({ key: cle(), onLegacy: () => {} }).decrypt(ancien)).toThrow();
+  });
+});
