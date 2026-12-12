@@ -4,7 +4,7 @@
  */
 const net = require('net');
 const { createBrowserEngine } = require('../src/browser/engine');
-const { startTrapSite, fakeResolve, localFetchRobots, playwrightReady, hasOpenssl } = require('./browserSite');
+const { startTrapSite, fakeResolve, localFetchRobots, playwrightReady, hasOpenssl, fullChromium } = require('./browserSite');
 
 const ready = playwrightReady() && hasOpenssl();
 const suite = ready ? describe : describe.skip;
@@ -61,13 +61,34 @@ suite('moteur du navigateur (vrai Chromium)', () => {
   });
 
   test('capture d\'écran seulement sur demande, 1280 × 800 au plus', async () => {
-    const page = await open('/page2', { screenshot: true });
-    expect(page.status).toBe('ok');
-    expect(page.screenshot.mediaType).toBe('image/png');
-    const png = Buffer.from(page.screenshot.data, 'base64');
-    expect(png.subarray(1, 4).toString()).toBe('PNG');
-    expect(png.readUInt32BE(16)).toBeLessThanOrEqual(1280);
-    expect(png.readUInt32BE(20)).toBeLessThanOrEqual(800);
+    /* Un moteur à part, réglé comme l'autre, sur le Chromium complet s'il est installé : session du poste verrouillée,
+       le Chromium sans écran ne produit plus d'images et la capture attendrait en vain (voir fullChromium). Les essais
+       des protections, eux, restent tous sur le binaire par défaut. */
+    const camera = createBrowserEngine({
+      resolve: fakeResolve,
+      ports: [site.port],
+      connect: toSite,
+      insecureTls: true,
+      fetchRobots: localFetchRobots(site.port),
+      pageTimeoutMs: 8_000,
+      requestTimeoutMs: 12_000,
+      settleMs: 1_500,
+      ...fullChromium()
+    });
+    try {
+      await camera.start();
+      const page = await camera.open({ url: `${site.origin}/page2`, screenshot: true });
+      expect(page.status).toBe('ok');
+      expect(page.screenshot.mediaType).toBe('image/png');
+      const png = Buffer.from(page.screenshot.data, 'base64');
+      expect(png.subarray(1, 4).toString()).toBe('PNG');
+      expect(png.readUInt32BE(16)).toBeLessThanOrEqual(1280);
+      expect(png.readUInt32BE(20)).toBeLessThanOrEqual(800);
+      /* Sans demande, le même moteur ne rend pas de capture. */
+      expect((await camera.open({ url: `${site.origin}/page2` })).screenshot).toBeUndefined();
+    } finally {
+      await camera.close();
+    }
   });
 
   test('masque les bandeaux de cookies et fenêtres d\'abonnement sans cliquer', async () => {

@@ -222,4 +222,21 @@ function playwrightReady() {
   return probe.status === 0;
 }
 
-module.exports = { startTrapSite, fakeResolve, localFetchRobots, playwrightReady, hasOpenssl, WORDS };
+/**
+ * Le Chromium complet de Playwright, s'il est installé : `{ executablePath }` à donner au moteur, sinon `{}`.
+ *
+ * Quand la session du poste est verrouillée (une suite lancée la nuit), le Chromium sans écran que Playwright lance
+ * par défaut (« headless shell ») ne produit plus d'images : une capture d'écran attend la suivante en vain, jusqu'à
+ * sa limite de 5 s. Le Chromium complet, sans fenêtre lui aussi, continue d'en produire. Le moteur et ses protections
+ * (bac à sable exigé, relais de sortie, drapeaux) restent les mêmes : seul le binaire lancé par l'essai change.
+ */
+function fullChromium() {
+  try {
+    const executablePath = require('playwright').chromium.executablePath();
+    return executablePath && require('fs').existsSync(executablePath) ? { executablePath } : {};
+  } catch (_error) {
+    return {};
+  }
+}
+
+module.exports = { startTrapSite, fakeResolve, localFetchRobots, playwrightReady, hasOpenssl, fullChromium, WORDS };
