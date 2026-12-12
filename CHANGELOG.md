@@ -6,9 +6,11 @@ Chaque package Astratra est versionné indépendamment.
 ## 2026-12-12 — revue de sécurité avant Humalis 4.1.0 (à publier)
 
 ### Versions
-`@astratra/security` 1.20.0 attend encore sa publication : son numéro ne change pas, les corrections partent avec
-elle. `@astratra/mcp` 1.1.0 et `@astratra/ai` 2.2.0 sont déjà publiés : leurs corrections font `@astratra/mcp`
-**1.1.1** et `@astratra/ai` **2.2.1**, correctifs sans dépendance ajoutée ni retirée. À publier : security, mcp, ai.
+`@astratra/security` 1.20.0 et `@astratra/agent` 1.6.0 attendent encore leur publication : leurs numéros ne
+changent pas, les corrections partent avec elles. `@astratra/mcp` 1.1.0 et `@astratra/ai` 2.2.0 sont déjà publiés :
+leurs corrections font `@astratra/mcp` **1.1.1** et `@astratra/ai` **2.2.1**, correctifs sans dépendance ajoutée ni
+retirée. `create-astratra-app` 1.14.2 (pas encore publié, même numéro) demande `@astratra/ai` ^2.2.1 dans les projets
+qu'il crée. À publier : security, mcp, ai, agent, puis create-astratra-app.
 
 ### Sécurité
 - **security** (OAuth, moyenne) : un seul compte pouvait remplir le magasin des autorisations et priver tout le
@@ -82,6 +84,16 @@ elle. `@astratra/mcp` 1.1.0 et `@astratra/ai` 2.2.0 sont déjà publiés : leurs
   jamais, et la tâche ne s'arrêtait qu'au plafond de tours. `usageOf` estime maintenant un compte nul impossible
   (une requête non vide, une réponse qui porte un texte ou un appel d'outil) ; un coût annoncé par le service reste
   pris. Essai : `packages/agent/test/attaque-usage-nul.test.js` (vrai service HTTP), en échec avant la correction.
+
+### Essais
+Chaque correction a son essai d'attaque, en échec avant elle, contre un vrai serveur HTTP sur 127.0.0.1 (et un vrai
+PostgreSQL avec `SECURITY_TEST_DATABASE_URL` pour `state`) : `packages/security/__tests__/attaque-oauth-*.test.js`,
+`packages/mcp/__tests__/attaque-{entetes-miroirs,session-autre-personne,demandes-entree,cache-identites,decouverte-ressource}.test.js`,
+`packages/ai/__tests__/attaque-{erreur-du-service,cle-privee-sans-fin}.test.js`,
+`packages/agent/test/attaque-usage-nul.test.js`. Les 34 mutations de `mcp` restent toutes tuées.
+`web-search` (essais seulement, aucune version) : l'essai de capture d'écran lance son propre moteur sur le Chromium
+complet de Playwright quand il est installé ; session du poste verrouillée, le Chromium sans écran ne produit plus
+d'images et la capture attendait en vain.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
