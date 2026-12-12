@@ -1,6 +1,6 @@
 {
   "name": "@astratra/mcp",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "The Model Context Protocol (2026-07-28, backward-compatible with 2025-11-25..2024-10-07) with no dependency: stateless client and server, server/discover, MRTR input_required, caching, OpenTelemetry trace context, tasks extension, stdio and Streamable HTTP transports, OAuth 2.1 / RFC 9728 / RFC 8414 / RFC 8707 / RFC 9207 helpers, Origin check, size and time limits.",
   "engines": {
     "node": ">=22"

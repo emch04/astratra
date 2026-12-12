@@ -6,8 +6,9 @@ Chaque package Astratra est versionné indépendamment.
 ## 2026-12-12 — revue de sécurité avant Humalis 4.1.0 (à publier)
 
 ### Versions
-Corrections dans des versions qui attendent encore leur publication : les numéros ne changent pas
-(`@astratra/security` 1.20.0). À publier avec elles.
+`@astratra/security` 1.20.0 attend encore sa publication : son numéro ne change pas, les corrections partent avec
+elle. `@astratra/mcp` 1.1.0 et `@astratra/ai` 2.2.0 sont déjà publiés : leurs corrections font `@astratra/mcp`
+**1.1.1** et `@astratra/ai` **2.2.1**, correctifs sans dépendance ajoutée ni retirée. À publier : security, mcp, ai.
 
 ### Sécurité
 - **security** (OAuth, moyenne) : un seul compte pouvait remplir le magasin des autorisations et priver tout le
@@ -34,44 +35,44 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   pas (« malformed payload ») : le champ devenait illisible. Le chiffré vide est maintenant accepté, au format v2
   et à l'ancien format ; l'étiquette, la clé et le contexte restent vérifiés. Essai : `encryptionV2.test.js`
   (« la valeur vide »), en échec avant la correction.
-- **mcp** 1.1.0 (en-têtes miroirs, moyenne) : le serveur acceptait un en-tête `Mcp-Param-*` qui ne disait pas la
+- **mcp** 1.1.1 (en-têtes miroirs, moyenne) : le serveur acceptait un en-tête `Mcp-Param-*` qui ne disait pas la
   valeur du corps : un entier écrit `0x10`, `16.0`, `1.6e1`, `+16` ou `016` pour un corps à 16, deux lignes du même
   en-tête (recollées en « a, b »), ou un en-tête sans l'argument dans le corps. Une passerelle qui filtre sur ces
   en-têtes sans lire le corps pouvait donc être contournée. La valeur décodée doit maintenant être l'écriture exacte
   de la valeur du corps, du type annoncé par le schéma ; un en-tête `Mcp-*` envoyé deux fois, ou sans valeur dans le
   corps, est refusé (`-32020`, 400). Essai : `packages/mcp/__tests__/attaque-entetes-miroirs.test.js` (vrai
   serveur, requêtes écrites à la main), en échec avant la correction.
-- **mcp** 1.1.0 (sessions de la norme 2025-11-25, faible) : une session n'était pas liée à la personne qui l'avait
+- **mcp** 1.1.1 (sessions de la norme 2025-11-25, faible) : une session n'était pas liée à la personne qui l'avait
   ouverte. Avec un jeton valable d'une autre personne et l'identifiant de session, on s'en servait (l'outil gardait
   les droits du jeton présenté) et on la fermait (`DELETE`). Quand `auth` est réglé, la session appartient
   maintenant au `subject` (sinon `sub`) du jeton qui l'a ouverte ; pour une autre personne elle répond 404, comme
   une session inconnue. Essai : `attaque-session-autre-personne.test.js`, en échec avant la correction.
-- **mcp** 1.1.0 (client, demandes d'entrée, faible) : le client transmettait à l'application (`onInputRequired`) toute
+- **mcp** 1.1.1 (client, demandes d'entrée, faible) : le client transmettait à l'application (`onInputRequired`) toute
   demande d'entrée d'un serveur, même d'une sorte qu'il n'avait pas annoncée : génération par son modèle
   (`sampling/createMessage`), liste de ses dossiers (`roots/list`), adresse à ouvrir (elicitation en mode `url`),
   méthode inconnue. Une telle demande est maintenant refusée (`InvalidRequest`) sans arriver à l'application, ni
   être rendue à l'appelant. Essai : `attaque-demandes-entree.test.js` (vrai serveur malveillant), en échec avant
   la correction.
-- **mcp** 1.1.0 (client, cache, moyenne) : le cache du client (`ttlMs`) ne tenait pas compte de l'identité. Quand le
+- **mcp** 1.1.1 (client, cache, moyenne) : le cache du client (`ttlMs`) ne tenait pas compte de l'identité. Quand le
   jeton vient d'une fonction (`token: () => …`), un même client peut parler pour plusieurs personnes : la lecture
   privée faite pour l'une (`resources/read`, `cacheScope: "private"`) était rendue à l'autre, sans requête. Le cache
   est maintenant rangé par jeton (empreinte SHA-256, en mémoire seulement) ; le jeton est tiré une seule fois par
   requête et part avec elle. Un jeton fixe garde un cache unique. Essai : `attaque-cache-identites.test.js`, en
   échec avant la correction.
-- **mcp** 1.1.0 (client, découverte RFC 9728, moyenne) : `discoverProtectedResourceMetadata` lisait l'adresse
+- **mcp** 1.1.1 (client, découverte RFC 9728, moyenne) : `discoverProtectedResourceMetadata` lisait l'adresse
   `resource_metadata` dictée par le serveur MCP quelle que soit son origine (lecture d'une adresse du réseau ou de
   la machine du client), et acceptait un document nommant une autre ressource : le client demandait alors un jeton
   pour cette autre ressource et l'envoyait au serveur malveillant. L'adresse reçue du serveur doit maintenant être
   sur son origine (celle donnée par l'application, `resourceMetadataUrl`, reste libre) et `resource` doit couvrir
   le serveur (RFC 9728 §3.3 : même origine, même chemin ou chemin parent). Le message d'un émetteur différent ne
   recopie plus la réponse reçue. Essai : `attaque-decouverte-ressource.test.js`, en échec avant la correction.
-- **ai** 2.2.0 (formats Anthropic Messages et OpenAI Responses, faible) : le message d'une erreur annoncée par le service
+- **ai** 2.2.1 (formats Anthropic Messages et OpenAI Responses, faible) : le message d'une erreur annoncée par le service
   (« The AI service reported an error (…) ») recopiait le `type` ou le `code` choisi par le service, jusqu'à 64
   caractères ou sans limite. Un service ou un relais qui renvoie en écho la clé reçue la faisait entrer dans le
   message, donc dans les journaux de l'application. Seul un code court en minuscules et soulignés
   (`rate_limit_error`) y figure maintenant ; le statut reste réglé par le code. Essai :
   `packages/ai/__tests__/attaque-erreur-du-service.test.js` (vrai serveur), en échec avant la correction.
-- **ai** 2.2.0 (garde-fous, faible) : un bloc de clé privée sans sa ligne de fin (« -----END … ») n'était pas reconnu :
+- **ai** 2.2.1 (garde-fous, faible) : un bloc de clé privée sans sa ligne de fin (« -----END … ») n'était pas reconnu :
   son corps partait, en flux comme dans la réponse entière. Un texte lu par le modèle pouvait donc lui faire écrire
   la clé « sans la dernière ligne ». L'en-tête suivi d'au moins une ligne en base64 est maintenant une clé privée ;
   une phrase qui cite seulement l'en-tête n'est pas touchée. Essai : `attaque-cle-privee-sans-fin.test.js`, en
