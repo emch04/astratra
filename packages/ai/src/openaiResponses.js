@@ -116,10 +116,13 @@ function statusOfCode(code, fallback) {
   if (/overloaded|unavailable/.test(value)) return 503;
   return fallback;
 }
+// Un code d'erreur de service : des mots en minuscules joints par des soulignés (rate_limit_error), 40 caractères au plus.
+const ERROR_LABEL = /^(?=.{1,40}$)[a-z]+(?:_[a-z0-9]+)*$/;
 function serviceError(details, fallbackStatus) {
   const source = details && typeof details === 'object' ? details : {};
   const code = (typeof source.code === 'string' && source.code) || (typeof source.type === 'string' && source.type) || '';
-  return readError('AI_SERVICE_ERROR', `The AI service reported an error${code ? ` (${code.slice(0, 64)})` : ''}.`, statusOfCode(code, fallbackStatus));
+  // Le texte vient du service : seul un code court de la forme d'un identifiant entre dans le message.
+  return readError('AI_SERVICE_ERROR', `The AI service reported an error${ERROR_LABEL.test(code) ? ` (${code})` : ''}.`, statusOfCode(code, fallbackStatus));
 }
 
 /* Un flux Responses rassemblé : la réponse finale, sa sortie complétée par ce qui a été assemblé au fil de l'eau. */

@@ -65,6 +65,12 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   sur son origine (celle donnée par l'application, `resourceMetadataUrl`, reste libre) et `resource` doit couvrir
   le serveur (RFC 9728 §3.3 : même origine, même chemin ou chemin parent). Le message d'un émetteur différent ne
   recopie plus la réponse reçue. Essai : `attaque-decouverte-ressource.test.js`, en échec avant la correction.
+- **ai** 2.2.0 (formats Anthropic Messages et OpenAI Responses, faible) : le message d'une erreur annoncée par le service
+  (« The AI service reported an error (…) ») recopiait le `type` ou le `code` choisi par le service, jusqu'à 64
+  caractères ou sans limite. Un service ou un relais qui renvoie en écho la clé reçue la faisait entrer dans le
+  message, donc dans les journaux de l'application. Seul un code court en minuscules et soulignés
+  (`rate_limit_error`) y figure maintenant ; le statut reste réglé par le code. Essai :
+  `packages/ai/__tests__/attaque-erreur-du-service.test.js` (vrai serveur), en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 

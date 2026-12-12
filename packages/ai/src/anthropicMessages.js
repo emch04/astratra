@@ -148,10 +148,13 @@ function requestBody(target, request, stream) {
 }
 
 /* Une erreur annoncée par le service (corps ou flux) : son statut, jamais son texte (il peut citer la requête). */
+// Un code d'erreur de service : des mots en minuscules joints par des soulignés (rate_limit_error), 40 caractères au plus.
+const ERROR_LABEL = /^(?=.{1,40}$)[a-z]+(?:_[a-z0-9]+)*$/;
 function serviceError(error, fallbackStatus = 502) {
   const type = error && typeof error.type === 'string' ? error.type : '';
   const status = ERROR_STATUS[type] || fallbackStatus;
-  const failure = readError('AI_SERVICE_ERROR', `The AI service reported an error${type ? ` (${type})` : ''}.`, status);
+  // Le texte vient du service : seul un code court de la forme d'un identifiant entre dans le message.
+  const failure = readError('AI_SERVICE_ERROR', `The AI service reported an error${ERROR_LABEL.test(type) ? ` (${type})` : ''}.`, status);
   return failure;
 }
 
