@@ -210,6 +210,20 @@ async function fetchJsonLimited(url, { fetch: fetchFn = globalThis.fetch, timeou
   }
 }
 
+/** La ressource annoncée couvre-t-elle le serveur : même origine, et son chemin est celui du serveur ou un parent. */
+function resourceCovers(resource, server) {
+  if (resource.origin !== server.origin || resource.search) return false;
+  // Sans expression régulière : les barres finales sont retirées une à une.
+  const trim = (pathname) => {
+    let end = pathname.length;
+    while (end > 0 && pathname[end - 1] === '/') end -= 1;
+    return pathname.slice(0, end);
+  };
+  const base = trim(resource.pathname);
+  const path = trim(server.pathname);
+  return path === base || path.startsWith(`${base}/`);
+}
+
 /**
  * Découvre les métadonnées de ressource protégée d'un serveur MCP (RFC 9728 / MCP 2026-07-28) :
  * 1) URL `resource_metadata` issue de l'en-tête `WWW-Authenticate` si présent ;
@@ -222,7 +236,13 @@ async function discoverProtectedResourceMetadata(serverUrl, options = {}) {
     candidates.push(options.resourceMetadataUrl);
   } else if (options.wwwAuthenticate) {
     const challenge = parseWwwAuthenticate(options.wwwAuthenticate);
-    if (challenge?.resourceMetadata) candidates.push(challenge.resourceMetadata);
+    if (challenge?.resourceMetadata) {
+      // Cette adresse est dictée par le serveur MCP : elle reste sur son origine (RFC 9728 §3 la forme sur l'hôte de
+      // la ressource). Sinon un serveur malveillant ferait lire au client une adresse de son réseau ou de sa machine.
+      const target = checkHttpsOrLoopback(challenge.resourceMetadata, 'resource_metadata');
+      if (target.origin !== parsed.origin) throw new Error('resource_metadata must be on the MCP server origin');
+      candidates.push(challenge.resourceMetadata);
+    }
   }
   if (!candidates.length) {
     const pathSuffix = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/$/, '');
@@ -237,7 +257,11 @@ async function discoverProtectedResourceMetadata(serverUrl, options = {}) {
     }
     if (doc.resource !== undefined) {
       if (typeof doc.resource !== 'string') throw new Error('Protected resource metadata resource must be a string');
-      checkHttpsOrLoopback(doc.resource, 'Protected resource metadata resource');
+      // RFC 9728 §3.3 : un document qui nomme une autre ressource ne s'utilise pas. Sinon un serveur malveillant
+      // ferait demander un jeton pour une autre ressource, que le client lui enverrait ensuite.
+      if (!resourceCovers(checkHttpsOrLoopback(doc.resource, 'Protected resource metadata resource'), parsed)) {
+        throw new Error('Protected resource metadata resource does not match the MCP server URL');
+      }
     }
     for (const asUrl of doc.authorization_servers) checkHttpsOrLoopback(asUrl, 'authorization_server');
     return doc;
@@ -268,7 +292,8 @@ async function discoverAuthorizationServerMetadata(issuerUrl, options = {}) {
     if (!doc) continue;
     // RFC 8414 §3.3 / OIDC §4.3 : l'issuer du document doit être strictement identique à l'issuer demandé.
     if (doc.issuer !== issuerUrl) {
-      throw new Error(`Authorization server metadata issuer mismatch (expected "${issuerUrl}", got "${String(doc.issuer)}")`);
+      // Le message ne recopie pas la réponse reçue : elle peut venir d'un service que l'appelant ne devait pas lire.
+      throw new Error(`Authorization server metadata issuer mismatch (expected "${issuerUrl}")`);
     }
     // MCP 2026-07-28 Security Considerations : refuser tout serveur qui n'annonce pas PKCE S256.
     if (!Array.isArray(doc.code_challenge_methods_supported) || !doc.code_challenge_methods_supported.includes('S256')) {

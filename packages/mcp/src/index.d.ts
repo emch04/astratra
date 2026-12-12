@@ -89,7 +89,7 @@ export interface DiscoverResult {
 /** Shaped like the official SDK's transports: an SDK transport plugs in as is. */
 export interface Transport {
   start(): Promise<void>;
-  send(message: JsonRpcMessage, options?: { headers?: Record<string, string> }): Promise<void>;
+  send(message: JsonRpcMessage, options?: { headers?: Record<string, string>; auth?: { headers: Record<string, string>; partition: string } }): Promise<void>;
   close(): Promise<void>;
   onmessage?: ((message: any) => void) | null;
   onclose?: (() => void) | null;
@@ -97,6 +97,8 @@ export interface Transport {
   sessionId?: string;
   isStreamableHttp?: boolean;
   setProtocolVersion?(version: string | undefined): void;
+  /** Le jeton d'une requête, tiré une fois, et ce qui range le cache du client (vide pour une seule identité). */
+  resolveAuth?(): Promise<{ headers: Record<string, string>; partition: string }>;
 }
 
 export interface AuthContext {

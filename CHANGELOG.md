@@ -58,6 +58,13 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   est maintenant rangé par jeton (empreinte SHA-256, en mémoire seulement) ; le jeton est tiré une seule fois par
   requête et part avec elle. Un jeton fixe garde un cache unique. Essai : `attaque-cache-identites.test.js`, en
   échec avant la correction.
+- **mcp** 1.1.0 (client, découverte RFC 9728, moyenne) : `discoverProtectedResourceMetadata` lisait l'adresse
+  `resource_metadata` dictée par le serveur MCP quelle que soit son origine (lecture d'une adresse du réseau ou de
+  la machine du client), et acceptait un document nommant une autre ressource : le client demandait alors un jeton
+  pour cette autre ressource et l'envoyait au serveur malveillant. L'adresse reçue du serveur doit maintenant être
+  sur son origine (celle donnée par l'application, `resourceMetadataUrl`, reste libre) et `resource` doit couvrir
+  le serveur (RFC 9728 §3.3 : même origine, même chemin ou chemin parent). Le message d'un émetteur différent ne
+  recopie plus la réponse reçue. Essai : `attaque-decouverte-ressource.test.js`, en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
