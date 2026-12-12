@@ -71,6 +71,11 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   message, donc dans les journaux de l'application. Seul un code court en minuscules et soulignés
   (`rate_limit_error`) y figure maintenant ; le statut reste réglé par le code. Essai :
   `packages/ai/__tests__/attaque-erreur-du-service.test.js` (vrai serveur), en échec avant la correction.
+- **ai** 2.2.0 (garde-fous, faible) : un bloc de clé privée sans sa ligne de fin (« -----END … ») n'était pas reconnu :
+  son corps partait, en flux comme dans la réponse entière. Un texte lu par le modèle pouvait donc lui faire écrire
+  la clé « sans la dernière ligne ». L'en-tête suivi d'au moins une ligne en base64 est maintenant une clé privée ;
+  une phrase qui cite seulement l'en-tête n'est pas touchée. Essai : `attaque-cle-privee-sans-fin.test.js`, en
+  échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 

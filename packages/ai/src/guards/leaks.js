@@ -89,7 +89,13 @@ function findPrivateKeys(text) {
   for (let head = begin.exec(text); head; head = begin.exec(text)) {
     end.lastIndex = head.index + head[0].length;
     const foot = end.exec(text);
-    if (!foot) break;
+    if (!foot) {
+      /* Sans ligne de fin, le bloc reste une clé : l'en-tête et les lignes en base64 qui le suivent (au moins une,
+         de 16 caractères ou plus, sans espace). Une phrase qui cite seulement l'en-tête n'en est pas une. */
+      const body = /^(?:\r?\n[A-Za-z0-9+/=]{16,})+/.exec(text.slice(head.index + head[0].length));
+      if (body) matches.push({ index: head.index, value: text.slice(head.index, head.index + head[0].length + body[0].length) });
+      break;
+    }
     const stop = foot.index + foot[0].length;
     matches.push({ index: head.index, value: text.slice(head.index, stop) });
     begin.lastIndex = stop;
