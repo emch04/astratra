@@ -27,6 +27,12 @@ const {
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const DEFAULT_MAX_INPUT_ROUNDS = 5;
 const DEFAULT_PROBE_TIMEOUT_MS = 1000;
+// Ce qu'un serveur peut demander au client pendant une requête, et la capacité que le client doit avoir annoncée.
+const INPUT_CAPABILITY_BY_METHOD = new Map([
+  ['elicitation/create', 'elicitation'],
+  ['sampling/createMessage', 'sampling'],
+  ['roots/list', 'roots'],
+]);
 
 function stableKey(method, params) {
   if (!isPlainObject(params)) return method;
@@ -94,6 +100,32 @@ function createMcpClient(info = { name: 'astratra-mcp', version: '1.1.0' }, opti
       throw new McpError(ErrorCode.InvalidRequest, `Unsupported resultType: ${String(result.resultType).slice(0, 64)}`);
     }
     return result.resultType;
+  }
+
+  /*
+   * Une demande d'entrée (input_required) vient du serveur, qui peut être malveillant : elle n'arrive à l'application
+   * que si le client a annoncé savoir y répondre. Une génération par le modèle (sampling), la liste des dossiers
+   * (roots), une adresse à ouvrir (elicitation en mode url) ou une méthode inconnue, non annoncées, sont refusées.
+   */
+  function checkInputRequests(inputRequests) {
+    const refuse = (what) => {
+      throw new McpError(ErrorCode.InvalidRequest, `Server asked for an input the client did not announce: ${String(what).slice(0, 64)}`);
+    };
+    for (const request of Object.values(inputRequests)) {
+      const method = isPlainObject(request) ? request.method : undefined;
+      if (typeof method !== 'string') refuse('no method');
+      const capability = INPUT_CAPABILITY_BY_METHOD.get(method);
+      const announced = capability ? clientCapabilities[capability] : undefined;
+      if (!isPlainObject(announced)) refuse(method);
+      if (method === 'elicitation/create') {
+        // « elicitation: {} » vaut le formulaire ; l'adresse à ouvrir demande « elicitation.url ».
+        const mode = isPlainObject(request.params) && request.params.mode !== undefined ? request.params.mode : 'form';
+        const allowed = mode === 'url'
+          ? Object.hasOwn(announced, 'url')
+          : mode === 'form' && (Object.hasOwn(announced, 'form') || !Object.hasOwn(announced, 'url'));
+        if (!allowed) refuse(`${method} (${typeof mode === 'string' ? mode : 'mode'})`);
+      }
+    }
   }
 
   function buildMeta(version, requestOptions = {}) {
@@ -214,6 +246,7 @@ function createMcpClient(info = { name: 'astratra-mcp', version: '1.1.0' }, opti
         if (!hasRequests && !hasState) {
           throw new McpError(ErrorCode.InvalidRequest, 'Invalid input_required result: missing inputRequests and requestState');
         }
+        if (hasRequests) checkInputRequests(result.inputRequests);
         if (hasRequests && !onInput) {
           return result;
         }

@@ -46,6 +46,12 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   les droits du jeton présenté) et on la fermait (`DELETE`). Quand `auth` est réglé, la session appartient
   maintenant au `subject` (sinon `sub`) du jeton qui l'a ouverte ; pour une autre personne elle répond 404, comme
   une session inconnue. Essai : `attaque-session-autre-personne.test.js`, en échec avant la correction.
+- **mcp** 1.1.0 (client, demandes d'entrée, faible) : le client transmettait à l'application (`onInputRequired`) toute
+  demande d'entrée d'un serveur, même d'une sorte qu'il n'avait pas annoncée : génération par son modèle
+  (`sampling/createMessage`), liste de ses dossiers (`roots/list`), adresse à ouvrir (elicitation en mode `url`),
+  méthode inconnue. Une telle demande est maintenant refusée (`InvalidRequest`) sans arriver à l'application, ni
+  être rendue à l'appelant. Essai : `attaque-demandes-entree.test.js` (vrai serveur malveillant), en échec avant
+  la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
