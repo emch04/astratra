@@ -91,9 +91,6 @@ PostgreSQL avec `SECURITY_TEST_DATABASE_URL` pour `state`) : `packages/security/
 `packages/mcp/__tests__/attaque-{entetes-miroirs,session-autre-personne,demandes-entree,cache-identites,decouverte-ressource}.test.js`,
 `packages/ai/__tests__/attaque-{erreur-du-service,cle-privee-sans-fin}.test.js`,
 `packages/agent/test/attaque-usage-nul.test.js`. Les 34 mutations de `mcp` restent toutes tuées.
-`web-search` (essais seulement, aucune version) : l'essai de capture d'écran lance son propre moteur sur le Chromium
-complet de Playwright quand il est installé ; session du poste verrouillée, le Chromium sans écran ne produit plus
-d'images et la capture attendait en vain.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
