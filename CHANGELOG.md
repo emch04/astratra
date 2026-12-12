@@ -77,6 +77,11 @@ elle. `@astratra/mcp` 1.1.0 et `@astratra/ai` 2.2.0 sont déjà publiés : leurs
   la clé « sans la dernière ligne ». L'en-tête suivi d'au moins une ligne en base64 est maintenant une clé privée ;
   une phrase qui cite seulement l'en-tête n'est pas touchée. Essai : `attaque-cle-privee-sans-fin.test.js`, en
   échec avant la correction.
+- **agent** 1.6.0 (budget, moyenne) : un service (ou un relais) qui annonce 0 jeton pour une vraie requête ou une vraie
+  réponse laissait le coût à zéro : le plafond en euros (`maxCost`) et en jetons (`maxTokens`) ne s'atteignait
+  jamais, et la tâche ne s'arrêtait qu'au plafond de tours. `usageOf` estime maintenant un compte nul impossible
+  (une requête non vide, une réponse qui porte un texte ou un appel d'outil) ; un coût annoncé par le service reste
+  pris. Essai : `packages/agent/test/attaque-usage-nul.test.js` (vrai service HTTP), en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
