@@ -475,6 +475,30 @@ function clientBlock(address) {
   return `${groups[0].toString(16)}:${groups[1].toString(16)}:${groups[2].toString(16)}:${(groups[3] & 0xff00).toString(16)}::/56`;
 }
 
+/*
+ * Les en-têtes miroirs (Mcp-Method, Mcp-Name, Mcp-Param-*) laissent une passerelle filtrer sans lire le corps : ce
+ * qu'elle y lit doit être exactement ce que le serveur exécute. Deux lignes du même en-tête sont donc refusées (Node
+ * les recollerait en une valeur « a, b » qu'une passerelle ne lit pas ainsi).
+ */
+function duplicatedMcpHeader(req) {
+  const raw = Array.isArray(req.rawHeaders) ? req.rawHeaders : [];
+  const seen = new Set();
+  for (let i = 0; i < raw.length; i += 2) {
+    const name = String(raw[i]).toLowerCase();
+    if (!name.startsWith('mcp-')) continue;
+    if (seen.has(name)) return name;
+    seen.add(name);
+  }
+  return null;
+}
+
+/** La valeur du corps a-t-elle le type que le schéma annonce pour cet en-tête ? Sinon elle ne se compare pas. */
+function matchesHeaderType(value, type) {
+  if (type === 'integer') return Number.isSafeInteger(value);
+  if (type === 'boolean') return typeof value === 'boolean';
+  return typeof value === 'string';
+}
+
 function validateModernParamHeaders(reqHeaders, server, message) {
   if (message.method !== 'tools/call') return null;
   const toolName = message.params?.name;
@@ -489,20 +513,15 @@ function validateModernParamHeaders(reqHeaders, server, message) {
     const bodyVal = getValueAtPath(args, spec.path);
     const raw = reqHeaders[spec.lowerName];
     if (bodyVal === undefined || bodyVal === null) {
-      if (typeof raw === 'string' && !decodeHeaderValue(raw).ok) {
-        return `Header mismatch: invalid encoding in ${spec.headerName}`;
-      }
+      // Un en-tête sans l'argument dans le corps annonce une valeur que l'outil ne reçoit pas.
+      if (raw !== undefined) return `Header mismatch: ${spec.headerName} has no matching body value`;
       continue;
     }
     if (typeof raw !== 'string') return `Header mismatch: missing ${spec.headerName} header`;
     const decoded = decodeHeaderValue(raw);
     if (!decoded.ok) return `Header mismatch: invalid encoding in ${spec.headerName}`;
-    if (spec.type === 'integer') {
-      const parsedNum = Number(decoded.value);
-      if (!Number.isFinite(parsedNum) || parsedNum !== bodyVal) return `Header mismatch: ${spec.headerName} does not match body value`;
-    } else if (spec.type === 'boolean') {
-      if (decoded.value !== String(bodyVal)) return `Header mismatch: ${spec.headerName} does not match body value`;
-    } else if (decoded.value !== String(bodyVal)) {
+    // Une seule écriture par valeur : celle de String() sur une valeur du type annoncé (16, jamais 0x10, 16.0 ni +16).
+    if (!matchesHeaderType(bodyVal, spec.type) || decoded.value !== String(bodyVal)) {
       return `Header mismatch: ${spec.headerName} does not match body value`;
     }
   }
@@ -585,6 +604,11 @@ function createStreamableHttpHandler({
     const kind = messageKind(message);
     if (kind === 'notification') return reply(res, 202);
     if (kind !== 'request') return reply(res, 400, rpcError(ErrorCode.InvalidRequest, 'Invalid Request: expected JSON-RPC request or notification'));
+
+    const duplicated = duplicatedMcpHeader(req);
+    if (duplicated) {
+      return reply(res, 400, rpcError(ErrorCode.HeaderMismatch, `Header mismatch: ${duplicated} is sent more than once`, message.id));
+    }
 
     const versionHeader = req.headers['mcp-protocol-version'];
     if (typeof versionHeader !== 'string' || !versionHeader) {

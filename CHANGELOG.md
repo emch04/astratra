@@ -34,6 +34,13 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   pas (« malformed payload ») : le champ devenait illisible. Le chiffré vide est maintenant accepté, au format v2
   et à l'ancien format ; l'étiquette, la clé et le contexte restent vérifiés. Essai : `encryptionV2.test.js`
   (« la valeur vide »), en échec avant la correction.
+- **mcp** 1.1.0 (en-têtes miroirs, moyenne) : le serveur acceptait un en-tête `Mcp-Param-*` qui ne disait pas la
+  valeur du corps : un entier écrit `0x10`, `16.0`, `1.6e1`, `+16` ou `016` pour un corps à 16, deux lignes du même
+  en-tête (recollées en « a, b »), ou un en-tête sans l'argument dans le corps. Une passerelle qui filtre sur ces
+  en-têtes sans lire le corps pouvait donc être contournée. La valeur décodée doit maintenant être l'écriture exacte
+  de la valeur du corps, du type annoncé par le schéma ; un en-tête `Mcp-*` envoyé deux fois, ou sans valeur dans le
+  corps, est refusé (`-32020`, 400). Essai : `packages/mcp/__tests__/attaque-entetes-miroirs.test.js` (vrai
+  serveur, requêtes écrites à la main), en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 
