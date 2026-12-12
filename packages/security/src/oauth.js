@@ -3,7 +3,7 @@ const { createHash, createHmac, randomBytes, timingSafeEqual } = require('node:c
 const { signJwt, verifyJwt } = require('./jwt');
 const { createRateLimit, ipKey, requestIp } = require('./rateLimit');
 const { createOAuthClientMetadataReader } = require('./oauthClientMetadata');
-const { parseOAuthUrl, isLoopbackOAuthUrl, isRedirectUri, metadataUrl } = require('./oauthUrls');
+const { parseOAuthUrl, isLoopbackOAuthUrl, isRedirectUri, metadataUrl, displayName } = require('./oauthUrls');
 
 const ID = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -212,7 +212,7 @@ function createOAuthAuthorizationServer({
     noStore(res);
     return renderConsent(req, res, {
       requestId: id, csrfToken, action: endpoint('/authorize'), clientId, clientHostname: new URL(clientId).hostname,
-      clientName: client.clientName, resource, scopes: [...scopes]
+      clientName: displayName(client.clientName), resource, scopes: [...scopes]
     });
   }
 

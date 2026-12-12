@@ -106,3 +106,18 @@ test('l’URL du document exige un chemin stable et la comparaison garde les oct
   }
   expect(request).not.toHaveBeenCalled();
 });
+
+// Revue 4.1.0 : le nom que le client se donne est affiché à la personne, à côté de l'hôte. Un nom à caractères de
+// contrôle ou d'inversion d'écriture est écarté (le client reste lisible par son hôte), jamais transmis.
+test.each(['Agent\u202E tnega', 'Agent\u2067', 'Agent\u0000', 'Agent\nligne', 'Agent\u2028', 'Age\u200Bnt', 'Agent\uD800'])(
+  'le document garde ses retours mais perd un nom trompeur (%j)', async (clientName) => {
+    simuler({ body: JSON.stringify({ ...document, client_name: clientName }) });
+    const client = await createOAuthClientMetadataReader()(id);
+    expect(client).toEqual({ clientId: id, redirectUris: document.redirect_uris });
+  }
+);
+
+test('le document garde un nom lisible, accents et autres écritures compris', async () => {
+  simuler({ body: JSON.stringify({ ...document, client_name: 'Agent de réservation 助手' }) });
+  expect((await createOAuthClientMetadataReader()(id)).clientName).toBe('Agent de réservation 助手');
+});

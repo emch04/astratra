@@ -24,6 +24,12 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   d'un refus. `state` n'accepte plus que les caractères visibles de la RFC 6749 (VSCHAR, annexe A.5) ; le reste est
   refusé (`invalid_request`, 400) avant le magasin. Essai : `attaque-oauth-state.test.js` (mémoire, et un vrai
   PostgreSQL avec `SECURITY_TEST_DATABASE_URL`), en échec avant la correction.
+- **security** (OAuth, faible) : le nom qu'un client se donne dans son document (`client_name`) arrivait tel quel à
+  l'écran de consentement, caractères de contrôle et d'inversion du sens d'écriture compris (U+202E, isolats,
+  largeur nulle, retours à la ligne) : il pouvait réécrire à l'écran la phrase qui l'entoure. Un tel nom est
+  maintenant écarté, par le lecteur de documents et par le serveur d'autorisation (donc aussi pour un `readClient`
+  fourni par l'application) : le client reste montré par son hôte. Essais : `attaque-oauth-nom-client.test.js`,
+  `oauthClientMetadata.test.js`, en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 

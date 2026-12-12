@@ -6,6 +6,14 @@ loopback4.addSubnet('127.0.0.0', 8, 'ipv4');
 const bareHost = (hostname) => hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
 const text = (value, max = 2048) => typeof value === 'string' && value.length > 0 && value.length <= max;
 
+/**
+ * Un texte venu d'un client et montré à une personne (le nom qu'il se donne) : ni caractère de contrôle, ni caractère
+ * de mise en forme (inversion du sens d'écriture, largeur nulle), ni séparateur de ligne, ni demi-paire isolée.
+ * Avec eux, le nom réécrit à l'écran la phrase qui l'entoure. Un nom refusé est écarté : le client reste montré par
+ * son hôte.
+ */
+const displayName = (value, max = 256) => (text(value, max) && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value) ? value : undefined);
+
 function parseOAuthUrl(value) {
   if (!text(value) || !/^https?:\/\/[^/]/.test(value) || /[^\x21-\x7e]|[\\#]|%(?![0-9a-f]{2})/i.test(value)) return null;
   try {
@@ -36,4 +44,4 @@ function metadataUrl(clientId) {
   return url;
 }
 
-module.exports = { bareHost, text, parseOAuthUrl, isLoopbackOAuthUrl, isRedirectUri, metadataUrl };
+module.exports = { bareHost, text, displayName, parseOAuthUrl, isLoopbackOAuthUrl, isRedirectUri, metadataUrl };

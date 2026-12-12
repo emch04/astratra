@@ -3,7 +3,7 @@ const https = require('node:https');
 const { BlockList, isIP } = require('node:net');
 const { TextDecoder } = require('node:util');
 const { networkInterfaces } = require('node:os');
-const { bareHost, text, isRedirectUri, metadataUrl } = require('./oauthUrls');
+const { bareHost, displayName, isRedirectUri, metadataUrl } = require('./oauthUrls');
 
 const special = new BlockList();
 // Plages spéciales IANA, plus multicast et anciennes plages de transition.
@@ -77,7 +77,7 @@ function parseClient(bytes, clientId) {
       || doc.token_endpoint_auth_methods_supported.length !== 1 || doc.token_endpoint_auth_methods_supported[0] !== 'none'))) {
     throw invalidClient();
   }
-  const clientName = text(doc.client_name, 256) ? doc.client_name : undefined;
+  const clientName = displayName(doc.client_name);
   return { clientId, redirectUris: doc.redirect_uris, ...(clientName ? { clientName } : {}) };
 }
 
