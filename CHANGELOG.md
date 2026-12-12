@@ -19,6 +19,11 @@ Corrections dans des versions qui attendent encore leur publication : les numér
   garde au plus `maxGrantsPerSubject` autorisations en cours (50 par défaut) : la plus ancienne est retirée quand
   elle en accorde une de plus. Essai : `packages/security/__tests__/attaque-oauth-magasin.test.js` (vrai serveur
   sur 127.0.0.1), en échec avant la correction.
+- **security** (OAuth, faible) : un paramètre `state` contenant un octet nul faisait échouer l'écriture de la demande
+  dans PostgreSQL (« unsupported Unicode escape sequence ») : la personne connectée recevait une erreur 500 au lieu
+  d'un refus. `state` n'accepte plus que les caractères visibles de la RFC 6749 (VSCHAR, annexe A.5) ; le reste est
+  refusé (`invalid_request`, 400) avant le magasin. Essai : `attaque-oauth-state.test.js` (mémoire, et un vrai
+  PostgreSQL avec `SECURITY_TEST_DATABASE_URL`), en échec avant la correction.
 
 ## 2026-12-11 — `@astratra/tooling` 1.7.2, `@astratra/testkit` 2.1.1, `create-astratra-app` 1.14.2 (à publier) : aucun argument par un shell
 

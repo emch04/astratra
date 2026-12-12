@@ -9,6 +9,8 @@ const ID = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 const CHALLENGE = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]{1,128}$/;
+// RFC 6749, annexe A.5 : state = 1*VSCHAR. Rien d'autre n'entre dans le magasin ni dans l'adresse de retour.
+const STATE = /^[\x20-\x7e]+$/;
 const nonce = () => randomBytes(32).toString('base64url');
 const digest = (value) => createHash('sha256').update(value, 'utf8').digest('base64url');
 
@@ -182,7 +184,7 @@ function createOAuthAuthorizationServer({
     const clientId = param(input, 'client_id');
     const redirectUri = param(input, 'redirect_uri');
     const state = param(input, 'state', 1024);
-    if (!validClientId(clientId) || !state || !isRedirectUri(redirectUri)) return fail(res, 'invalid_request');
+    if (!validClientId(clientId) || !STATE.test(state) || !isRedirectUri(redirectUri)) return fail(res, 'invalid_request');
     let client;
     try {
       client = await readClient(clientId);
