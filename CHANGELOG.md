@@ -3,6 +3,19 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-17 — `@astratra/live` 1.1.3 (à publier sans attendre)
+
+### Sécurité
+- **live** (critique) : n'importe qui pouvait arrêter le serveur, sans compte. `attachLive` n'écoutait pas l'événement
+  « error » du client ni de la ligne : une trame interdite par la norme (non masquée, code inconnu, bit réservé) ou une
+  ligne coupée net pendant l'authentification devenait une exception que personne n'attrape, et Node arrêtait le
+  processus avec toutes les autres routes. La connexion étant ouverte avant d'être refusée, ni jeton ni bonne origine
+  n'étaient nécessaires. Les deux événements sont maintenant entendus et signalés au `logger`
+  (`CLIENT_SOCKET_ERROR`, `UPGRADE_SOCKET_ERROR`). Une personne partie pendant qu'on la vérifiait n'ouvre plus d'appel.
+  **Toute application qui appelle `attachLive` doit passer à 1.1.3.** Essai :
+  `packages/live/__tests__/attaque-trame-mal-formee.test.js` (vrai serveur dans un processus à part), 12 essais sur 13
+  en échec avant la correction.
+
 ## 2026-12-12 — revue de sécurité avant Humalis 4.1.0 (à publier)
 
 ### Versions

@@ -718,6 +718,11 @@ function attachLive({
     const raw = encode(message);
     if (raw) client.send(raw);
   };
+  /* Une trame interdite ou une ligne coupée émet « error ». Sans écouteur, c'est une exception que personne n'attrape :
+     le processus entier s'arrête, sans même un compte en face. `ws` ferme déjà la connexion ; il reste à l'entendre. */
+  const hear = (emitter, code) => {
+    emitter?.on?.('error', (error) => { logger?.warn?.(code, { code: error?.code }); });
+  };
   async function upgrade(request, socket, head) {
     let url;
     try {
@@ -726,8 +731,11 @@ function attachLive({
       return;
     }
     if (url.pathname !== path) return;
+    /* Node retire ses propres écouteurs en remettant la ligne : elle est à nous pendant que `authenticate` répond. */
+    hear(socket, 'UPGRADE_SOCKET_ERROR');
     if (!originAllowed(request)) {
       websocketServer.handleUpgrade(request, socket, head, (client) => {
+        hear(client, 'CLIENT_SOCKET_ERROR');
         if (client.readyState === 1) tell(client, { type: 'error', reason: 'ORIGIN' });
         client.close(CLOSE.DENIED);
       });
@@ -739,7 +747,9 @@ function attachLive({
     } catch (_error) {
       context = null;
     }
+    if (socket?.destroyed) return;
     websocketServer.handleUpgrade(request, socket, head, async client => {
+      hear(client, 'CLIENT_SOCKET_ERROR');
       if (!context?.userId) {
         client.close(CLOSE.AUTH);
         return;
@@ -754,6 +764,8 @@ function attachLive({
           return;
         }
       }
+      /* Partie pendant qu'on la vérifiait : ne pas ouvrir (ni facturer) un appel dont la fin est déjà passée. */
+      if (client.readyState === 2 || client.readyState === 3) return;
       const userId = String(context.userId);
       if (calls.has(userId)) {
         await calls.get(userId).close('REPLACED', CLOSE.REPLACED);
