@@ -3,6 +3,20 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-17 — `@astratra/security` 1.20.1, `@astratra/saas-kit` 3.0.2 et `create-astratra-app` 1.14.3 (à publier)
+
+### Sécurité
+- **security** (faible) : les clés d'accès acceptaient `http://localhost:5173`, `:5174` et `:3000` même en production,
+  et un serveur sans adresse réglée publiait `localhost` comme domaine. Ces adresses ne valent plus d'office que hors
+  `NODE_ENV=production`. Sans adresse réglée, ou avec une adresse illisible, une erreur dit quoi régler.
+  **À vérifier en montant de version** : une application de bureau, ou un essai lancé avec `NODE_ENV=production` sur
+  `localhost`, écrit maintenant son adresse dans `allowedOrigins` ou `WEBAUTHN_ALLOWED_ORIGINS`.
+- **saas-kit** (faible) : sans l'option `hashPassword`, la connexion refusée répondait tout de suite pour une adresse
+  inconnue (0,7 ms au lieu de 88 ms) et disait ainsi quelles adresses ont un compte. Le compte leurre a toujours une
+  empreinte, et tout refus attend d'avoir coûté autant qu'une vérification récente : cela couvre aussi les empreintes
+  d'un autre genre et les comptes ouverts avec Google ou Apple. Une connexion réussie n'attend jamais.
+- **create-astratra-app** : les projets générés demandent ces deux versions.
+
 ## 2026-12-17 — `@astratra/live` 1.1.3 (à publier sans attendre)
 
 ### Sécurité

@@ -358,11 +358,13 @@ que la livraison puisse être un email, un push, une notification in-app, ou
 tout autre canal.
 
 Pour une adresse inconnue, `verifyPassword` est aussi appelé, avec un compte
-leurre (`{ decoy: true, email, passwordHash?, password? }`, l'empreinte d'un mot
-de passe tiré au hasard quand `hashPassword` est donné) : sa réponse est ignorée,
-personne n'entre. Sans cela, un refus immédiat disait, par le seul temps de
-réponse, quelles adresses ont un compte. Un `verifyPassword` qui calcule
-toujours une empreinte garde ce temps égal.
+leurre (`{ decoy: true, email, passwordHash, password }`, l'empreinte d'un mot de
+passe tiré au hasard, faite par `hashPassword` ou, sans lui, par
+`@astratra/security`) : sa réponse est ignorée, personne n'entre. Sans cela, un
+refus immédiat disait, par le seul temps de réponse, quelles adresses ont un
+compte. Si la vérification du leurre, ou celle d'un compte sans mot de passe,
+finit trop vite, le refus attend d'avoir duré autant qu'une vérification récente
+(2 secondes au plus). Une connexion réussie n'attend jamais.
 
 `email`, `password` et le jeton d'un lien sont des textes : un tableau ou un
 objet est refusé (400) avant toute recherche. Le limiteur de connexion est posé

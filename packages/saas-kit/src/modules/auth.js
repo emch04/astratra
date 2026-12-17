@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
-const { signJwt, decodeJwt } = require('@astratra/security');
+const { performance } = require('node:perf_hooks');
+const { signJwt, decodeJwt, hashPassword: defaultHashPassword } = require('@astratra/security');
 const { apiResponse, AppError, asyncHandler, validateMiddleware, body } = require('@astratra/core');
 const { clearSessionCookie, createWebauthnService, rotateCsrfCookie, setSessionCookie } = require('@astratra/security');
 const { pickPublicUser } = require('../utils');
@@ -15,6 +16,9 @@ const loginValidation = [
   body('email').isString().withMessage('email must be a valid email address').bail().isEmail().withMessage('email must be a valid email address'),
   body('password').isString().withMessage('password is required').bail().notEmpty().withMessage('password is required')
 ];
+
+/* The longest a refused login is made to wait for the others. */
+const MAX_LOGIN_COST_MS = 2000;
 
 const JWT_EXPIRY_UNITS_MS = {
   s: 1000,
@@ -67,15 +71,32 @@ function createAuthRoutes(options) {
   /*
    * An unknown address must cost what a known one costs. Verifying a password means computing its hash; answering
    * at once when no account matches tells, by the response time alone, which addresses have an account. So the
-   * application's verifyPassword is also called for an unknown address, with a decoy account whose hash (when
-   * `hashPassword` is given) is that of a random password nobody knows. Its answer is ignored.
+   * application's verifyPassword is also called for an unknown address, with a decoy account whose hash is that of a
+   * random password nobody knows (made by `hashPassword`, or by @astratra/security without it). Its answer is ignored.
+   *
+   * That is not always enough: a verifyPassword written for another hash gives up at once on the decoy, and an account
+   * opened with Google or Apple has nothing to verify. So every refusal also waits until it has cost as much as the
+   * slowest recent check. A login that succeeds never waits.
    */
+  const makeDecoyHash = typeof hashPassword === 'function' ? hashPassword : defaultHashPassword;
+  let loginCost = 0;
+  const checkPassword = async (account, password) => {
+    const startedAt = performance.now();
+    try {
+      return await verifyPassword(account, password);
+    } finally {
+      /* Forgotten slowly (5 % per login), so that one slow moment does not slow every refusal for ever. */
+      loginCost = Math.min(MAX_LOGIN_COST_MS, Math.max(performance.now() - startedAt, loginCost * 0.95));
+    }
+  };
+  const evenOut = async (startedAt) => {
+    const missing = loginCost - (performance.now() - startedAt);
+    if (missing > 1) await new Promise((done) => { setTimeout(done, missing); });
+  };
   let decoyHash;
   const decoyAccount = async (email) => {
-    if (typeof hashPassword === 'function') {
-      decoyHash = decoyHash || Promise.resolve(hashPassword(crypto.randomBytes(24).toString('hex')));
-    }
-    const hash = decoyHash ? await decoyHash.catch(() => undefined) : undefined;
+    decoyHash = decoyHash || Promise.resolve().then(() => makeDecoyHash(crypto.randomBytes(24).toString('hex')));
+    const hash = await decoyHash.catch(() => undefined);
     return { id: '', email: String(email), role: '', decoy: true, ...(hash ? { passwordHash: hash, password: hash } : {}) };
   };
 
@@ -144,17 +165,20 @@ function createAuthRoutes(options) {
 
   router.post('/login', loginLimiter, validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
     const user = await usersStore.findByEmail(req.body.email);
+    const decoy = user ? null : await decoyAccount(req.body.email);
+    const startedAt = performance.now();
     let valid = false;
     if (user) {
-      valid = await verifyPassword(user, req.body.password);
+      valid = await checkPassword(user, req.body.password);
     } else {
       try {
-        await verifyPassword(await decoyAccount(req.body.email), req.body.password);
+        await checkPassword(decoy, req.body.password);
       } catch (_error) {
         /* The decoy is only there to spend the time; whatever it does, nobody signs in. */
       }
     }
     if (!user || !valid) {
+      await evenOut(startedAt);
       throw new AppError('Invalid credentials.', 401);
     }
 

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
-const { hashPassword } = require('@astratra/security');
+const { hashPassword, verifyPasswordHash } = require('@astratra/security');
 const { createSaasApp, createMemoryUsersStore, createMemoryPasswordResetStore } = require('../src');
 const { TEST_PASSWORD, testUsers, verifyTestPassword } = require('./fixtures');
 
@@ -209,7 +209,73 @@ test('ATTACK: a verifyPassword that says yes to the decoy account opens nothing'
   }
 });
 
-test('a verifyPassword that throws on the decoy account still answers 401, and without hashPassword the decoy has no hash', async () => {
+/* Known and unknown addresses, one after the other, after a first login that lets the server learn what one costs. */
+async function compareTimes(options, others) {
+  const { base, close } = await serve(options);
+  try {
+    await post(base, '/auth/login', { email: 'owner@example.test', password: 'faux' });
+    const known = [];
+    const compared = [];
+    for (let i = 0; i < 7; i += 1) {
+      known.push(await timed(() => post(base, '/auth/login', { email: 'owner@example.test', password: 'faux' })));
+      compared.push(await timed(() => post(base, '/auth/login', { email: others(i), password: 'faux' })));
+    }
+    const [a, b] = [median(known), median(compared)];
+    assert.ok(Math.abs(a - b) < Math.max(12, a * 0.35), `known ${a.toFixed(1)} ms, other ${b.toFixed(1)} ms`);
+  } finally {
+    await close();
+  }
+}
+const ghost = (i) => `ghost${i}@example.test`;
+
+test('ATTACK: without hashPassword, an ordinary verifyPasswordHash does not tell which addresses have an account', async () => {
+  const passwordHash = await hashPassword(TEST_PASSWORD);
+  await compareTimes({
+    usersStore: createMemoryUsersStore({ users: [{ id: '1', email: 'owner@example.test', role: 'owner', passwordHash }] }),
+    verifyPassword: (user, password) => (user.passwordHash ? verifyPasswordHash(password, user.passwordHash) : false)
+  }, ghost);
+});
+
+test('ATTACK: another hash, whose check gives up at once on a hash it does not know, tells nothing either', async () => {
+  await compareTimes({
+    verifyPassword: async (user, password) => {
+      if (user.decoy) return false;
+      await new Promise((done) => setTimeout(done, 60));
+      return verifyTestPassword(user, password);
+    }
+  }, ghost);
+});
+
+test('ATTACK: an account without a password (Google, Apple) is not told apart by its quick refusal', async () => {
+  await compareTimes({
+    usersStore: createMemoryUsersStore({ users: [...testUsers(), { id: 'sans', email: 'google@example.test', role: 'member' }] }),
+    verifyPassword: async (user, password) => {
+      if (user.id === 'sans') return false;
+      await new Promise((done) => setTimeout(done, 60));
+      return verifyTestPassword(user, password);
+    }
+  }, () => 'google@example.test');
+});
+
+test('a good password never waits for the others: only refusals are evened out', async () => {
+  let slow = true;
+  const { base, close } = await serve({
+    verifyPassword: async (user, password) => {
+      if (slow) await new Promise((done) => setTimeout(done, 400));
+      return verifyTestPassword(user, password);
+    }
+  });
+  try {
+    await post(base, '/auth/login', { email: 'owner@example.test', password: 'faux' });
+    slow = false;
+    const spent = await timed(() => post(base, '/auth/login', { email: 'owner@example.test', password: TEST_PASSWORD }));
+    assert.ok(spent < 250, `${spent.toFixed(1)} ms`);
+  } finally {
+    await close();
+  }
+});
+
+test('a verifyPassword that throws on the decoy account still answers 401, and the decoy has a hash even without hashPassword', async () => {
   const calls = [];
   const { base, close } = await serve({
     verifyPassword: async (user) => {
@@ -221,7 +287,7 @@ test('a verifyPassword that throws on the decoy account still answers 401, and w
     assert.equal((await post(base, '/auth/login', { email: 'ghost@example.test', password: 'whatever' })).status, 401);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].decoy, true);
-    assert.equal(calls[0].passwordHash, undefined);
+    assert.match(String(calls[0].passwordHash), /^scrypt\$/);
   } finally {
     await close();
   }

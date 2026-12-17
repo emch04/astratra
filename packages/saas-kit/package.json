@@ -1,6 +1,6 @@
 {
   "name": "@astratra/saas-kit",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Reusable backend starter kit that assembles Astratra core, security, and AI packages.",
   "engines": {
     "node": ">=22"

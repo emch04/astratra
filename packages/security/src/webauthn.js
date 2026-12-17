@@ -97,13 +97,15 @@ const createError = (message, statusCode) => {
 
 const unique = (items) => [...new Set(items.filter(Boolean))];
 
+/* Les adresses de développement ne valent que hors production : sur un vrai serveur, un programme local servi à l'une
+   d'elles passerait pour l'application. Une application de bureau qui vit à une adresse locale l'écrit dans ses réglages. */
 const allowedOrigins = (options = {}) => {
   const configured = options.allowedOrigins || process.env.WEBAUTHN_ALLOWED_ORIGINS || '';
   const extra = Array.isArray(configured)
     ? configured
     : configured.split(',').map((origin) => origin.trim());
   const clientUrl = options.clientUrl || process.env.CLIENT_URL;
-  return unique([...extra, clientUrl, ...LOCALHOST_ORIGINS]);
+  return unique([...extra, clientUrl, ...(process.env.NODE_ENV === 'production' ? [] : LOCALHOST_ORIGINS)]);
 };
 
 const rpConfigForRequest = (req, options = {}) => {
@@ -112,7 +114,7 @@ const rpConfigForRequest = (req, options = {}) => {
   const origin = requestOrigin && candidates.includes(requestOrigin) ? requestOrigin : candidates[0];
 
   if (!origin) {
-    throw createError('No WebAuthn origin configured.', 500);
+    throw createError('No WebAuthn origin configured: set options.allowedOrigins, WEBAUTHN_ALLOWED_ORIGINS or CLIENT_URL.', 500);
   }
 
   if (requestOrigin && !candidates.includes(requestOrigin)) {
@@ -123,7 +125,7 @@ const rpConfigForRequest = (req, options = {}) => {
   try {
     rpID = new URL(origin).hostname;
   } catch (_error) {
-    rpID = 'localhost';
+    throw createError(`The configured WebAuthn origin is not an address (https://app.example.com expected): ${origin}`, 500);
   }
 
   return {

@@ -836,6 +836,13 @@ const webauthn = createWebauthnService(store, {
 });
 ```
 
+Les adresses de l'application se règlent par `allowedOrigins`, par
+`WEBAUTHN_ALLOWED_ORIGINS` (séparées par des virgules) ou par `CLIENT_URL`.
+`http://localhost:5173`, `:5174` et `:3000` ne sont permises d'office que hors
+`NODE_ENV=production` ; une application de bureau qui vit à une adresse locale
+l'écrit dans `allowedOrigins`. Sans aucune adresse en production, ou avec une
+adresse illisible, une erreur 500 dit quoi régler.
+
 `store` est un adapter fourni par l'application consommatrice :
 `getCredentialsForUser`, `saveCredential`, `getCredentialById`,
 `updateCredentialCounter`, `saveChallenge`, `consumeChallenge`, et

@@ -131,8 +131,9 @@ export interface CreateSaasAppOptions {
   notify: (userId: string, notification: NotificationPayload) => Awaitable<unknown>;
   /**
    * Checks a password against an account. Also called, when the address is unknown, with a decoy account
-   * (`decoy: true`, and the hash of a random password in `passwordHash` and `password` when `hashPassword` is given):
-   * its answer is then ignored. Always compute a hash, so that a refused login takes the same time either way.
+   * (`decoy: true`, and the hash of a random password in `passwordHash` and `password`): its answer is then ignored.
+   * A refused login waits until it has cost as much as a recent check, so that its time does not tell which
+   * addresses have an account.
    */
   verifyPassword: (user: SaasUser, password: string) => Awaitable<boolean>;
   verifySession?: AuthMiddlewareOptions['verifySession'];
