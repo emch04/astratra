@@ -3,6 +3,16 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-20 — `@astratra/flags` 1.1.1 (à publier)
+
+### Corrigé
+- **flags** : le paquet ne tournait pas dans un navigateur, alors que le README l'annonce. `fnv1a32` employait `Buffer`,
+  qui n'existe que dans Node, et le fichier chargeait `node:fs/promises` dès le début. Le hachage passe par
+  `TextEncoder` (mêmes octets UTF-8, donc les mêmes seaux : aucune personne ne change de variante) et le module de
+  fichiers n'est chargé qu'à la lecture d'une `createFileSource`. Le champ `browser` du paquet le remplace par un module
+  vide pour les outils de construction. Essai : `packages/flags/__tests__/navigateur.test.js` (chargement sans Node,
+  hachages identiques à Node sur des clés accentuées, emoji et demi-caractères).
+
 ## 2026-12-17 — `@astratra/security` 1.20.1, `@astratra/saas-kit` 3.0.2 et `create-astratra-app` 1.14.3 (à publier)
 
 ### Sécurité

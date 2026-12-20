@@ -1,11 +1,12 @@
 'use strict';
-/* global AbortSignal */
+/* global AbortSignal, TextEncoder */
 
-const fs = require('node:fs/promises');
+// Le paquet tourne aussi dans un navigateur : ni Buffer, ni module de Node chargé d'office.
+const encodeur = new TextEncoder();
 
 function fnv1a32(value) {
   let hash = 0x811c9dc5;
-  for (const byte of Buffer.from(String(value), 'utf8')) {
+  for (const byte of encodeur.encode(String(value))) {
     hash ^= byte;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
@@ -153,7 +154,8 @@ function createMemorySource(initial) {
 }
 
 function createFileSource(path) {
-  return { async get() { return normalizeRules(await fs.readFile(path, 'utf8')); } };
+  // Chargé seulement à la lecture : une page qui n'emploie pas de fichier n'en a pas besoin.
+  return { async get() { const fs = require('node:fs/promises'); return normalizeRules(await fs.readFile(path, 'utf8')); } };
 }
 
 function createUrlSource(url, options = {}) {
