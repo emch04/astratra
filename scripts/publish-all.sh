@@ -34,6 +34,7 @@ ORDER=(
   "@astratra/testkit"
   "@astratra/core"
   "@astratra/security"
+  "@astratra/sso"
   "@astratra/rag"
   "@astratra/credentials"
   "@astratra/entitlements"

@@ -3,6 +3,31 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-21 — `@astratra/sso` 1.0.0 (nouveau, à publier)
+
+### Ajouté
+- **sso** : la connexion d'entreprise, dans un pack à part plutôt que dans `@astratra/security`. SAML et OIDC
+  apportent sept bibliothèques (node-saml, xml-crypto, @xmldom/xmldom, xml2js, xml-encryption, openid-client, jose)
+  et l'analyse de XML venu de l'extérieur : une application qui n'emploie de `security` que les jetons ou la CSRF ne
+  doit pas les recevoir, et une faille d'une bibliothèque XML se corrige ici sans republier `security`.
+  openid-client est de plus un module ES seul, chargé par `import()`.
+  - `creerFournisseurSaml` : métadonnées SP, AuthnRequest liée à une transaction (cookie), vérification de la
+    réponse par node-saml 5.2 (xml-crypto 6, certificats épinglés, KeyInfo jamais cru), puis contrôles stricts sur
+    l'assertion signée : `InResponseTo` égal à la demande de ce navigateur, `Issuer`, `Audience`, `Recipient` et
+    `NotOnOrAfter` d'une confirmation bearer, `Conditions` avec tolérance, `AuthnStatement`, `Status` Success,
+    `Destination`. Refus de SHA-1 (que xml-crypto accepte encore), des assertions chiffrées, de plus d'une assertion
+    dans tout le document, des DTD et entités ; anti-rejeu par un magasin injectable.
+  - Bornes posées en flux avant toute analyse : taille, nœuds, attributs, espaces de noms en portée, profondeur. Un
+    XML de 57 Ko aux 1 000 espaces de noms et 10 000 éléments est refusé en 0,4 ms (médiane).
+  - `creerPartieOidc` : découverte, PKCE S256, `state` et `nonce` à usage unique liés au navigateur, échange du
+    code et id_token vérifié par openid-client 6.9, signature JWKS toujours contrôlée (`enableNonRepudiationChecks`),
+    adresse de retour jamais tirée de l'en-tête Host, secret client jamais rendu ni journalisé.
+  - `creerFetchGarde` : le `fetch` par défaut de la partie OIDC, garde SSRF (https, adresses publiques résolues
+    avant la connexion, aucune redirection suivie, délai et taille bornés) ; l'application peut imposer le sien.
+  - Magasins de transactions et de rejeu, en mémoire (bornés) et Redis (SET NX EX, GETDEL).
+  - Essais : 137 cas permis et d'attaque, plus `keycloak.reel.test.js`, qui rejoue le parcours complet (page de
+    connexion, formulaire auto-posté, redirection) contre un vrai Keycloak 26.4, réponses signées par Keycloak.
+
 ## 2026-12-20 — `@astratra/flags` 1.1.1 (à publier)
 
 ### Corrigé
