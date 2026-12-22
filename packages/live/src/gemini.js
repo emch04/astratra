@@ -1,13 +1,28 @@
 'use strict';
 
 const DEFAULT_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+/* What helps the provider write down what it hears: the languages expected and the names it would not guess. */
+function hearingConfig(hearing) {
+  const words = (list, max) => [...new Set((Array.isArray(list) ? list : []).filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean))].slice(0, max);
+  const languageCodes = words(hearing?.languages, 10);
+  const customVocabulary = words(hearing?.vocabulary, 100);
+  return {
+    ...(languageCodes.length ? {
+      languageCodes
+    } : {}),
+    ...(customVocabulary.length ? {
+      customVocabulary
+    } : {})
+  };
+}
 function geminiSetup({
   model,
   voice,
   instructions,
   declarations = [],
   handle = null,
-  mode = 'normal'
+  mode = 'normal',
+  hearing
 }) {
   return {
     setup: {
@@ -34,7 +49,7 @@ function geminiSetup({
           text: instructions
         }]
       },
-      inputAudioTranscription: {},
+      inputAudioTranscription: hearingConfig(hearing),
       outputAudioTranscription: {},
       sessionResumption: handle ? {
         handle
@@ -120,6 +135,7 @@ function createGeminiLiveAdapter({
   candidates = [],
   endpoint = DEFAULT_ENDPOINT,
   voice,
+  hearing,
   clock,
   openTimeoutMs = 10000,
   cooldownMs = 600000,
@@ -260,7 +276,8 @@ function createGeminiLiveAdapter({
             instructions,
             declarations: tools.declarations,
             handle: resume ? handle : null,
-            mode
+            mode,
+            hearing
           }))));
           next.on('message', data => {
             let parsed;

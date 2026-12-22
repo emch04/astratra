@@ -295,6 +295,12 @@ export declare function createLiveShield(options?: {
   external(value: unknown): unknown;
   history(value: unknown): unknown;
 };
+export interface Hearing {
+  /** BCP-47 codes of the languages expected (['fr-FR']): without them, a short sentence is easily taken for another language. */
+  languages?: string[];
+  /** Names and words the provider would not guess (at most 100). */
+  vocabulary?: string[];
+}
 export declare function geminiSetup(options: {
   model: string;
   voice?: string;
@@ -302,6 +308,7 @@ export declare function geminiSetup(options: {
   declarations?: unknown[];
   handle?: string | null;
   mode?: string;
+  hearing?: Hearing;
 }): unknown;
 export declare function geminiEvents(message: Record<string, unknown>): CallMessage[];
 export interface LiveCandidate {
@@ -319,6 +326,8 @@ export declare function createGeminiLiveAdapter(options: {
   candidates: LiveCandidate[] | (() => LiveCandidate[]);
   endpoint?: string;
   voice?: string;
+  /** What is known of the person's speech, for the transcription (default: the provider guesses). */
+  hearing?: Hearing;
   clock: Clock;
   openTimeoutMs?: number;
   cooldownMs?: number;
