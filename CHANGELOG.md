@@ -3,6 +3,17 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-22 — `@astratra/payments` 1.3.0 (à publier)
+
+### Ajouté
+- **payments** : `@astratra/payments/stores`, les achats faits dans une application. `createAppleStore` (signature vérifiée par
+  la bibliothèque officielle d'Apple, passée par l'appelant) et `createGoogleStore` (chaque achat relu par l'API de Google
+  Play) rendent la même fiche : produit, référence unique, compte, sorte, état et fin. `assertOwner` refuse l'achat d'un
+  autre ; un achat du bac à sable est refusé sans `allowTest` ; un magasin injoignable n'est pas un refus. Annonces d'Apple
+  (V2) et de Google (Pub/Sub) comprises. Le certificat racine d'Apple est livré avec son empreinte. Aucun nouvel import dans
+  le paquet. Essais d'attaque : autre chaîne de certificats, contenu retouché, sans signature, autre application, autre
+  compte, autre produit, bac à sable, jeton inventé.
+
 ## 2026-12-20 — `@astratra/flags` 1.1.1 (à publier)
 
 ### Corrigé

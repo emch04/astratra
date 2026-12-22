@@ -245,3 +245,34 @@ instances sur une même table et la purge.
 Un test traverse une vraie pile Express avec CSRF et analyseur JSON, et vérifie
 que les octets signés arrivent intacts — puis que sans l'exemption, le CSRF
 répond bien 403.
+
+## Les achats faits dans une application : App Store et Google Play
+
+`@astratra/payments/stores` vérifie côté serveur un achat fait dans l'application, et rend la même fiche pour les deux
+magasins. Il n'invente aucune vérification : Apple passe par sa bibliothèque officielle, Google par son API.
+
+```js
+const { Environment, SignedDataVerifier } = require('@apple/app-store-server-library');
+const { GoogleAuth, OAuth2Client } = require('google-auth-library');
+const { APPLE_ROOT_CA_G3, assertOwner, createAppleStore, createGoogleStore, isEntitled } = require('@astratra/payments/stores');
+
+const apple = createAppleStore({
+  verifier: new SignedDataVerifier([APPLE_ROOT_CA_G3], true, Environment.PRODUCTION, 'com.exemple.app', 1234567890)
+});
+const purchase = assertOwner(await apple.read(req.body.jws), user.id);
+if (isEntitled(purchase)) { /* enregistre purchase.reference, une seule fois, puis ouvre l'accès */ }
+```
+
+**La preuve doit nommer la personne.** L'application donne l'identifiant du compte au moment d'acheter (`appAccountToken`
+chez Apple, `obfuscatedAccountId` chez Google). `assertOwner` refuse un achat qui nomme quelqu'un d'autre, ou personne :
+sinon, copier la preuve d'un achat suffirait à l'obtenir.
+
+**Un achat du bac à sable est refusé** sans `allowTest`. Les environnements `XCODE` et `LOCAL_TESTING` de la bibliothèque
+d'Apple ne vérifient **aucune** signature : ne les règle jamais sur un serveur en ligne.
+
+**Accuse réception après avoir enregistré.** `google.settle(purchase)` vient en dernier : avant, une panne ferait payer
+quelqu'un sans rien lui donner ; jamais, et Google rembourse au bout de trois jours.
+
+**Une annonce de Google ne donne rien.** Elle dit quel achat relire ; c'est `google.read` qui décide.
+
+**« Impossible à joindre » n'est pas « refusé ».** Le code `unavailable` veut dire : réessaie plus tard.
