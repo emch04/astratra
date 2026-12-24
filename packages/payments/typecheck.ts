@@ -108,3 +108,15 @@ async function exercisePostgresLog() {
   void sql;
 }
 void exercisePostgresLog;
+
+import { APPLE_ROOT_CA_G3, assertOwner, createAppleStore, createGoogleStore, isEntitled } from './src/stores';
+async function stores(verifier: Parameters<typeof createAppleStore>[0]['verifier']) {
+  const root: Buffer = APPLE_ROOT_CA_G3;
+  const apple = assertOwner(await createAppleStore({ verifier }).read('a.b.c'), 'account');
+  const google = createGoogleStore({ packageName: 'com.example', request: async () => ({}) });
+  const purchase = await google.read({ token: 't', productId: 'p', kind: 'subscription' });
+  await google.settle(purchase);
+  const until: Date | null = apple.expiresAt;
+  return isEntitled(purchase) && root.length > 0 && until;
+}
+void stores;

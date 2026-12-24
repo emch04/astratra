@@ -1,12 +1,23 @@
 {
   "name": "@astratra/payments",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "The payment webhook pipeline done once: raw-body signature checks, replay protection, and the answers that stop a provider retrying for days.",
   "engines": {
     "node": ">=22"
   },
   "main": "src/index.js",
   "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./stores": {
+      "types": "./src/stores/index.d.ts",
+      "default": "./src/stores/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "type": "commonjs",
   "files": [
     "src"
@@ -24,6 +35,9 @@
     "payments",
     "webhook",
     "stripe",
+    "app-store",
+    "google-play",
+    "in-app-purchase",
     "idempotency",
     "postgresql"
   ],
@@ -32,6 +46,7 @@
     "access": "public"
   },
   "devDependencies": {
+    "@apple/app-store-server-library": "4.0.0",
     "express": "^4.18.3 || ^5.0.0",
     "jest": "30.4.2",
     "pg": "^8.13.1",
