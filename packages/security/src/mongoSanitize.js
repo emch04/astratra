@@ -2,13 +2,19 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/* Un corps de moins de 100 Ko peut porter des dizaines de milliers de niveaux : les parcourir débordait la pile, et
+   n'importe qui obtenait une erreur 500 sans être connecté. Aucun client ordinaire n'en envoie autant. */
+const MAX_DEPTH = 200;
+const tooDeep = () => Object.assign(new Error('Request data is nested too deeply.'), { status: 400, statusCode: 400, expose: true });
+
 // Mutates in place rather than reassigning req.body/req.query/req.params —
 // req.query in particular is a getter-only property on some Express/router
 // setups, so `req.query = clean` silently breaks in ways that are easy to
 // miss in dev and only surface under a specific framework version.
-function stripDangerousKeys(value, replaceWith) {
+function stripDangerousKeys(value, replaceWith, depth = 0) {
+  if (depth > MAX_DEPTH && value !== null && typeof value === 'object') throw tooDeep();
   if (Array.isArray(value)) {
-    value.forEach((item) => stripDangerousKeys(item, replaceWith));
+    value.forEach((item) => stripDangerousKeys(item, replaceWith, depth + 1));
     return value;
   }
   if (!isPlainObject(value)) return value;
@@ -28,7 +34,7 @@ function stripDangerousKeys(value, replaceWith) {
       if (replaceWith !== undefined) value[replaceWith] = original;
       continue;
     }
-    stripDangerousKeys(value[key], replaceWith);
+    stripDangerousKeys(value[key], replaceWith, depth + 1);
   }
   return value;
 }
@@ -66,12 +72,16 @@ const createMongoSanitizeMiddleware = (options = {}) => {
   const replaceWith = options.replaceWith;
 
   return (req, res, next) => {
-    for (const target of targets) {
-      const value = req[target];
-      if (value && typeof value === 'object') {
-        stripDangerousKeys(value, replaceWith);
-        keepCleaned(req, target, value);
+    try {
+      for (const target of targets) {
+        const value = req[target];
+        if (value && typeof value === 'object') {
+          stripDangerousKeys(value, replaceWith);
+          keepCleaned(req, target, value);
+        }
       }
+    } catch (error) {
+      return next(error);
     }
     return next();
   };

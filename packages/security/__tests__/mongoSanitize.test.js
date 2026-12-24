@@ -6,7 +6,23 @@ function runMiddleware(middleware, req) {
   });
 }
 
+const nested = (depth, value) => { let out = value; for (let i = 0; i < depth; i++) out = i % 2 ? [out] : { a: out }; return out; };
+
 describe('createMongoSanitizeMiddleware', () => {
+  test('refuses a body nested too deeply with a 400, instead of overflowing the stack (a 500 without signing in)', async () => {
+    for (const depth of [300, 100000]) {
+      const req = { query: {}, body: nested(depth, 1), params: {} };
+      await expect(runMiddleware(createMongoSanitizeMiddleware(), req)).rejects.toMatchObject({ status: 400, statusCode: 400, expose: true });
+    }
+  });
+
+  test('still cleans a body nested as deeply as allowed', async () => {
+    const body = nested(198, { $gt: '', ok: 1 });
+    await runMiddleware(createMongoSanitizeMiddleware(), { query: {}, body, params: {} });
+    expect(JSON.stringify(body)).not.toContain('$gt');
+    expect(JSON.stringify(body)).toContain('"ok":1');
+  });
+
   test('strips a top-level $ operator key from req.query', async () => {
     const req = { query: { date: { $gt: '' } }, body: {}, params: {} };
     await runMiddleware(createMongoSanitizeMiddleware(), req);
