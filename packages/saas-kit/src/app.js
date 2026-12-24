@@ -43,6 +43,9 @@ const DEFAULT_ROLES = {
   ownerRoles: ['owner']
 };
 
+/* Twelve hours: a working day, then the person signs in again. */
+const DEFAULT_SESSION_MAX_MS = 12 * 60 * 60 * 1000;
+
 function normalizeOptions(options = {}) {
   const jwtSecret = options.jwtSecret || process.env.JWT_SECRET || DEFAULT_JWT_SECRET;
   if (process.env.NODE_ENV === 'production' && jwtSecret === DEFAULT_JWT_SECRET) {
@@ -77,6 +80,14 @@ function normalizeOptions(options = {}) {
       ttlMs: refreshConfig.ttlMs
     }))
     : null;
+
+  /* A browser session that lasts as long as someone uses it: POST /auth/renew, off unless asked for. The access token
+     stays short, so an abandoned session still dies by itself; maxMs counts from the sign-in and is never pushed back. */
+  const renewalConfig = options.sessionRenewal || {};
+  const sessionRenewal = renewalConfig.enabled ? { maxMs: renewalConfig.maxMs === undefined ? DEFAULT_SESSION_MAX_MS : renewalConfig.maxMs } : null;
+  if (sessionRenewal && !(typeof sessionRenewal.maxMs === 'number' && Number.isFinite(sessionRenewal.maxMs) && sessionRenewal.maxMs > 0)) {
+    throw new Error('createSaasApp: options.sessionRenewal.maxMs must be a positive number of milliseconds.');
+  }
 
   /* The reset routes exist only when there is a way to deliver the link.
      Mounting them without a sender would accept requests that go nowhere and
@@ -113,6 +124,7 @@ function normalizeOptions(options = {}) {
     revocationStore,
     devicesStore,
     refreshTokenService,
+    sessionRenewal,
     passwordReset,
     passwordResetStore,
     hashPassword,
@@ -204,6 +216,13 @@ function createSaasApp(options = {}) {
     }
     : presented);
 
+  /* A renewed session leaves earlier tokens of the same sign-in that have not expired yet. They all carry its "sid":
+     signing out revokes that id, so that no copy, older or newer, outlives the session. */
+  const verifySession = normalized.sessionRenewal
+    ? async (decoded) => !(decoded && decoded.sid && await normalized.revocationStore.isRevoked(decoded.sid))
+      && (normalized.verifySession ? Boolean(await normalized.verifySession(decoded)) : true)
+    : normalized.verifySession;
+
   const authMiddleware = createAuthMiddleware({
     // La vérification : un jeu de clés publiques (rotation sans coupure) s'il est donné, sinon la clé des jetons.
     secret: normalized.jwtVerificationKeys || normalized.jwtSecret,
@@ -212,7 +231,7 @@ function createSaasApp(options = {}) {
     algorithms: normalized.jwtAlgorithms,
     issuer: normalized.jwtIssuer,
     audience: normalized.jwtAudience,
-    verifySession: normalized.verifySession,
+    verifySession,
     revocationStore: normalized.revocationStore,
     extractToken
   });

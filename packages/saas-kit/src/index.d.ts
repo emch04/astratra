@@ -151,6 +151,15 @@ export interface CreateSaasAppOptions {
     service?: RefreshTokenService;
   };
   /**
+   * A browser session that lasts while someone uses it. OFF unless enabled. Adds POST /auth/renew (session cookie and
+   * CSRF token): a new access token against one that is still good. Without a renewal the session ends with its token
+   * (jwtExpiresIn, one hour by default). `maxMs` counts from the sign-in, whatever the renewals. Default 12 hours.
+   */
+  sessionRenewal?: {
+    enabled?: boolean;
+    maxMs?: number;
+  };
+  /**
    * Password reset. The routes exist only when `send` is provided — mounting
    * them without a transport would accept requests that go nowhere.
    * Requires `hashPassword`.

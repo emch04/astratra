@@ -246,6 +246,31 @@ n'utilise jamais ne ferait qu'élargir la cible.
 Se déconnecter révoque aussi la chaîne : révoquer le seul jeton d'accès
 laisserait la session revenir au prochain renouvellement.
 
+
+### Une session de navigateur qui dure tant qu'on s'en sert
+
+```js
+createSaasApp({
+  // …
+  sessionRenewal: { enabled: true, maxMs: 12 * 60 * 60 * 1000 } // 12 heures par défaut
+});
+```
+
+Le jeton d'accès vit une heure (`jwtExpiresIn`) : sans rien d'autre, une personne au travail est déconnectée en pleine
+action. `POST /auth/renew` (le cookie de session et le jeton CSRF) rend un jeton neuf contre un jeton **encore bon**, et
+répond `{ expiresAt, endsAt }`, en millisecondes. Le jeton lui-même ne sort que dans le cookie HttpOnly.
+
+- **La page le demande quand la personne agit** (clic, clavier, toucher), jamais sur une minuterie : un onglet oublié
+  s'éteint au bout de l'heure.
+- **`maxMs` compte depuis la connexion** : aucun renouvellement ne la repousse, et le dernier jeton est raccourci pour ne
+  pas la dépasser.
+- **Une session, un identifiant** (`sid`) : « se déconnecter » ferme tous les jetons de cette connexion, plus anciens ou
+  plus récents. Une copie ne rouvre rien. Les autres sessions du compte restent ouvertes.
+- Le compte est relu à chaque fois : un rôle retiré l'est au renouvellement, un compte supprimé ne se renouvelle pas.
+- Une application avec un jeton porteur n'emploie pas cette route : elle a `/auth/refresh`.
+
+Éteint, la route n'existe pas. Un `revocationStore` partagé est nécessaire dès qu'il y a plusieurs processus.
+
 ### Mot de passe oublié
 
 ```js

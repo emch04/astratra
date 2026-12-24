@@ -33,6 +33,11 @@ const binding = attachLive({
 });
 ```
 
+Tell the provider what it is likely to hear, or a short sentence is easily written down in another language:
+`createGeminiLiveAdapter({ …, hearing: { languages: ['fr-FR'], vocabulary: ['Tournesol'] } })`. Without `hearing`, the
+provider guesses.
+
+
 The provider contract is `connect({ instructions, tools, earlier, mode, onEvent, onClose }) -> Promise<line>`. A line implements `sendAudio`, `sendText`, and `close`; image, mute, and interrupt methods are optional. The Gemini adapter accepts an injected WebSocket factory and ordered `{ model, key }` candidates. It sends setup, audio, text, image, and tool response messages using the Gemini Live wire shape, resumes with a handle when possible, and tries later candidates after failure. Supply keys at runtime; do not log adapter URLs.
 
 `transcripts` supports `get(id, userId)`, `latest(userId)`, `create({ userId, updatedAt, turns })`, and `append(id, userId, turns, updatedAt)`. Records must include `id`, `userId`, `updatedAt` in milliseconds, and `turns`. A requested conversation is resumed only while fresh within `resumeWindowMs` (30 minutes by default); lookup failures start a fresh conversation. `resumeTurns` bounds the history sent to a new call (12 turns by default). `transcriptCompleteOnly` and `deferLatestExchange` select whether to wait for a reply or another exchange before persisting. `annotateToolResult(name, result)` can attach host-defined source references or cards to the next assistant turn. After the call, `memory.consolidate(where, { transcript, ref })` is invoked in the background when present.

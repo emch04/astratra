@@ -583,3 +583,10 @@ test('one message of Google gives its events in the order they are heard: the vo
   }).map(event => event.type);
   expect(types).toEqual(['audio', 'text', 'heard', 'said', 'interrupted', 'turn']);
 });
+
+test('the setup says which languages and names to expect, and nothing when it is not told', () => {
+  const hear = hearing => geminiSetup({ model: 'm', voice: 'v', instructions: 'i', hearing }).setup.inputAudioTranscription;
+  expect(hear({ languages: ['fr-FR', ' fr-FR ', ''], vocabulary: ['Tournesol', 4, 'Haddock'] })).toEqual({ languageCodes: ['fr-FR'], customVocabulary: ['Tournesol', 'Haddock'] });
+  for (const nothing of [undefined, null, {}, { languages: 'fr', vocabulary: [] }]) expect(hear(nothing)).toEqual({});
+  expect(hear({ vocabulary: Array.from({ length: 300 }, (_, i) => `mot${i}`) }).customVocabulary).toHaveLength(100);
+});

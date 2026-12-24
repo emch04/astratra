@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const { performance } = require('node:perf_hooks');
 const { signJwt, decodeJwt, hashPassword: defaultHashPassword } = require('@astratra/security');
 const { apiResponse, AppError, asyncHandler, validateMiddleware, body } = require('@astratra/core');
-const { clearSessionCookie, createWebauthnService, rotateCsrfCookie, setSessionCookie } = require('@astratra/security');
+const { DEFAULT_SESSION_COOKIE_NAME, clearSessionCookie, createWebauthnService, rotateCsrfCookie, setSessionCookie } = require('@astratra/security');
 const { pickPublicUser } = require('../utils');
 
 /*
@@ -36,6 +36,8 @@ const maxAgeMsFromJwtExpiresIn = (jwtExpiresIn) => {
   return Number(match[1]) * JWT_EXPIRY_UNITS_MS[match[2]];
 };
 
+const accessTokenLifetimeMs = (claims) => (Number.isFinite(claims.exp - claims.iat) ? (claims.exp - claims.iat) * 1000 : 0);
+
 const cookieOptionsFrom = (options) => {
   const cookieOptions = { ...(options.cookie || {}) };
   if (cookieOptions.maxAgeMs === undefined) {
@@ -60,7 +62,8 @@ function createAuthRoutes(options) {
     passwordResetStore,
     passwordReset,
     hashPassword,
-    serverSessions
+    serverSessions,
+    sessionRenewal
   } = options;
   const cookieOptions = cookieOptionsFrom(options);
   const csrfMiddleware = options.csrfMiddleware || ((req, res, next) => next());
@@ -104,11 +107,11 @@ function createAuthRoutes(options) {
    * One place that mints an access token, because two would drift: the refresh
    * route must produce a token indistinguishable from the login one.
    */
-  const signAccessToken = (publicUser, claims = {}) => signJwt(
+  const signAccessToken = (publicUser, claims = {}, expiresIn = options.jwtExpiresIn || '1h') => signJwt(
     { ...publicUser, jti: crypto.randomUUID(), ...claims },
     jwtSecret,
     {
-      expiresIn: options.jwtExpiresIn || '1h',
+      expiresIn,
       algorithm: options.jwtAlgorithms[0],
       ...(options.jwtKeyId !== undefined ? { keyid: options.jwtKeyId } : {}),
       ...(options.jwtIssuer ? { issuer: options.jwtIssuer } : {}),
@@ -148,7 +151,11 @@ function createAuthRoutes(options) {
 
     /* The family id travels in the access token so that signing out can revoke
        the refresh chain without the client having to hand it back. */
-    const token = await handOut(signAccessToken(publicUser, refresh ? { rfid: refresh.familyId } : {}), user.id);
+    const token = await handOut(signAccessToken(publicUser, {
+      ...(refresh ? { rfid: refresh.familyId } : {}),
+      /* The sign-in this token comes from, and when it was: kept by every renewal (see /renew). */
+      ...(sessionRenewal ? { sid: crypto.randomUUID(), auth_time: Math.floor(Date.now() / 1000) } : {})
+    }), user.id);
     if (res) {
       setSessionCookie(res, token, cookieOptions);
       /* Un jeton CSRF neuf à chaque session ouverte : celui que le navigateur portait avant la connexion (posé par
@@ -215,9 +222,52 @@ function createAuthRoutes(options) {
     }));
   }
 
+  if (sessionRenewal) {
+    const cookieName = cookieOptions.name || DEFAULT_SESSION_COOKIE_NAME;
+    const accessLifetimeMs = maxAgeMsFromJwtExpiresIn(options.jwtExpiresIn || '1h');
+    const ended = () => new AppError('Session expired. Please sign in again.', 401);
+    /*
+     * KEEPING A BROWSER SIGNED IN WHILE SOMEONE IS USING IT.
+     *
+     * The token presented must still be good: an hour without a renewal and the session is over, which is the point.
+     * The page asks for this when the person clicks or types, never on a timer, or an abandoned tab would live on.
+     *
+     * Three rules make it safe. THE COOKIE ONLY: a bearer client has /refresh. THE START NEVER MOVES: `auth_time` is
+     * copied from the presented token, so renewals cannot outlast maxMs, and the last token is cut to fit. ONE SESSION,
+     * ONE ID: every token of a sign-in carries its `sid`, revoked at sign-out, so an older copy cannot reopen it.
+     */
+    router.post('/renew', (req, _res, next) => next(req.cookies && req.cookies[cookieName] ? undefined : ended()),
+      options.authMiddleware, csrfMiddleware, asyncHandler(async (req, res) => {
+        const { sid, auth_time: startedAt, rfid } = req.user;
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        /* A token signed before renewal was turned on says nothing of its start: it lives its hour, no more. */
+        if (typeof sid !== 'string' || !Number.isInteger(startedAt)) throw ended();
+        const remaining = startedAt + Math.floor(sessionRenewal.maxMs / 1000) - nowSeconds;
+        if (remaining <= 0) throw ended();
+
+        const user = await usersStore.findById(req.user.id);
+        if (!user) throw ended();
+
+        const lifetime = accessLifetimeMs === undefined ? remaining : Math.min(remaining, Math.floor(accessLifetimeMs / 1000));
+        const token = await handOut(signAccessToken(pickPublicUser(user, publicUserFields), {
+          ...(rfid ? { rfid } : {}), sid, auth_time: startedAt
+        }, lifetime), user.id);
+        /* The CSRF token stays: another tab of this session holds it. */
+        setSessionCookie(res, token, { ...cookieOptions, maxAgeMs: Math.min(lifetime * 1000, cookieOptions.maxAgeMs === undefined ? Infinity : cookieOptions.maxAgeMs) });
+        return apiResponse(res, 200, 'Session renewed', {
+          expiresAt: (nowSeconds + lifetime) * 1000,
+          endsAt: (startedAt + Math.floor(sessionRenewal.maxMs / 1000)) * 1000
+        });
+      }));
+  }
+
   router.post('/logout', options.authMiddleware, csrfMiddleware, asyncHandler(async (req, res) => {
     if (options.revocationStore && req.user && req.user.jti) {
       await options.revocationStore.revoke(req.user.jti, req.user.exp * 1000);
+    }
+    /* Every other token of this sign-in, for as long as the longest of them could live. */
+    if (sessionRenewal && options.revocationStore && req.user && req.user.sid) {
+      await options.revocationStore.revoke(req.user.sid, Date.now() + Math.max(accessTokenLifetimeMs(req.user), maxAgeMsFromJwtExpiresIn(options.jwtExpiresIn || '1h') || 0));
     }
     /* Revoking the access token alone would leave the refresh token alive —
        the session would come back on the next renewal. */
