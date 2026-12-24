@@ -61,7 +61,7 @@ Chaque package Astratra est versionné indépendamment.
   inconnue (0,7 ms au lieu de 88 ms) et disait ainsi quelles adresses ont un compte. Le compte leurre a toujours une
   empreinte, et tout refus attend d'avoir coûté autant qu'une vérification récente : cela couvre aussi les empreintes
   d'un autre genre et les comptes ouverts avec Google ou Apple. Une connexion réussie n'attend jamais.
-- **create-astratra-app** : les projets générés demandent ces deux versions.
+- **create-astratra-app** : les projets générés demandent security 1.20.1, saas-kit 3.1.0 et payments 1.3.0.
 
 ## 2026-12-17 — `@astratra/live` 1.1.3 (à publier sans attendre)
 
