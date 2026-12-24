@@ -125,6 +125,7 @@ est dans [CHANGELOG.md](CHANGELOG.md).
 |---|---|---|
 | [`@astratra/core`](packages/core/README.md) | 1.3.0 | Réponses d'API, erreurs, journaux, identifiants de requête, configuration par variables d'environnement, jeton d'accès d'un compte de service Google, téléversements, chaînes de validation des requêtes |
 | [`@astratra/security`](packages/security/README.md) | 1.16.0 | JWT et RBAC, limitation de débit (mémoire ou Redis), CSP, WAF heuristique, passkeys WebAuthn, HMAC entre services, journal d'audit chaîné |
+| [`@astratra/sso`](packages/sso/README.md) | 1.0.0 | Connexion d'entreprise : fournisseur de service SAML 2.0 et partie de confiance OpenID Connect, liés au navigateur, XML borné avant toute analyse, garde SSRF |
 | [`@astratra/credentials`](packages/credentials/README.md) | 1.2.1 | Clés de service chiffrées en base, modifiables depuis l'interface sans redémarrage |
 | [`@astratra/entitlements`](packages/entitlements/README.md) | 1.1.0 | Plans, fonctionnalités, gardes de facturation et de statut, isolation par locataire qui échoue fermée, invitations par lien, quotas et budgets d'IA |
 | [`@astratra/flags`](packages/flags/README.md) | 1.1.0 | Drapeaux de fonctionnalités et expériences déterministes : ciblage, déploiement progressif, fournisseur compatible OpenFeature |

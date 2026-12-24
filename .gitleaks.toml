@@ -13,3 +13,9 @@ description = "Les vecteurs publiés des normes (RFC 4226, 6238, 7515, 8291, exe
 paths = [
   '''packages/testkit/src/security/vectors\.js$''',
 ]
+
+[[allowlists]]
+description = "Les clés d'essai du pack sso, tirées une fois par openssl pour signer de fausses réponses SAML dans les essais d'attaque : jamais employées ailleurs."
+paths = [
+  '''packages/sso/__tests__/fixtures/[a-z0-9-]+-essai\.key$''',
+]

@@ -1,0 +1,44 @@
+{
+  "name": "@astratra/sso",
+  "version": "1.0.0",
+  "description": "Connexion d'entreprise : fournisseur de service SAML 2.0 et partie de confiance OpenID Connect, liés au navigateur, bornés avant toute analyse, sans cryptographie écrite à la main.",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "type": "commonjs",
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest"
+  },
+  "jest": {
+    "testMatch": [
+      "**/__tests__/**/*.test.js"
+    ]
+  },
+  "keywords": [
+    "astratra",
+    "sso",
+    "saml",
+    "oidc",
+    "openid-connect"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@node-saml/node-saml": "^5.2.0",
+    "@xmldom/xmldom": "^0.8.15",
+    "openid-client": "^6.9.1",
+    "sax": "^1.6.1"
+  },
+  "devDependencies": {
+    "jest": "30.4.2",
+    "jose": "^6.3.1",
+    "xml-crypto": "^6.4.0"
+  }
+}
