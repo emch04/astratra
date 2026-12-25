@@ -86,8 +86,9 @@ async function verifyPasswordHash(password, hash) {
 }
 
 const DEFAULT_MIN_LENGTH = 8;
-const REGEX_UPPERCASE = /[A-Z]/;
-const REGEX_LOWERCASE = /[a-z]/;
+// \p{Lu} et \p{Ll} : É, À ou Œ sont des majuscules comme les autres.
+const REGEX_UPPERCASE = /\p{Lu}/u;
+const REGEX_LOWERCASE = /\p{Ll}/u;
 const REGEX_DIGIT = /\d/;
 const REGEX_SPECIAL = /[^A-Za-z0-9]/;
 

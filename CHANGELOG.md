@@ -3,6 +3,12 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-26 — `@astratra/security` (à publier avec la prochaine version)
+
+### Corrigé
+- **security** : `isStrongPassword` compte les lettres accentuées comme des lettres. « École 2026! » était refusé faute de
+  majuscule, parce que seules A à Z étaient reconnues. Ce qui était accepté le reste.
+
 ## 2026-12-22 — `@astratra/payments` 1.3.0 (à publier)
 
 ### Ajouté

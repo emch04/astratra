@@ -109,3 +109,27 @@ describe('verifyPasswordHash refuses a forged hash before scrypt allocates for i
     await expect(verifyPasswordHash('anything', hash)).resolves.toBe(false);
   });
 });
+
+describe('isStrongPassword : les lettres accentuées sont des lettres', () => {
+  const { isStrongPassword } = require('../src/passwordHashing');
+
+  test('une majuscule ou une minuscule avec accent compte, composée ou non', () => {
+    for (const mot of ['École 2026!', 'ÀÇÉ 2026é!', 'Œuvre 42 !', 'Žluť 2026!']) {
+      expect(isStrongPassword(mot)).toBe(true);
+      expect(isStrongPassword(mot.normalize('NFD'))).toBe(true);
+    }
+  });
+
+  test('il faut toujours les quatre sortes de caractères', () => {
+    expect(isStrongPassword('école 2026!')).toBe(false);
+    expect(isStrongPassword('ÉCOLE 2026!')).toBe(false);
+    expect(isStrongPassword('École bleue!')).toBe(false);
+    expect(isStrongPassword('Ecole2026')).toBe(false);
+    expect(isStrongPassword('漢字漢字漢字2026!')).toBe(false);
+  });
+
+  test('ce qui était accepté le reste', () => {
+    expect(isStrongPassword('Ecole2026é')).toBe(true);
+    expect(isStrongPassword('Abcdef1!')).toBe(true);
+  });
+});
