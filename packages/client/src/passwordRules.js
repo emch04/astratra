@@ -14,8 +14,8 @@
 
 const DEFAULT_CONDITIONS = [
   { key: 'length', test: (value, { minLength }) => value.length >= minLength },
-  { key: 'lowercase', test: (value) => /[a-z]/.test(value) },
-  { key: 'uppercase', test: (value) => /[A-Z]/.test(value) },
+  { key: 'lowercase', test: (value) => /\p{Ll}/u.test(value) },
+  { key: 'uppercase', test: (value) => /\p{Lu}/u.test(value) },
   { key: 'digit', test: (value) => /\d/.test(value) },
   { key: 'special', test: (value) => /[^A-Za-z\d]/.test(value) }
 ];

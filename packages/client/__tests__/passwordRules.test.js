@@ -84,3 +84,11 @@ describe('configuration', () => {
     expect(() => createPasswordRules({ conditions: [] })).toThrow(/at least one condition/);
   });
 });
+
+test('une lettre accentuée compte comme une lettre, comme sur le serveur', () => {
+  const { createPasswordRules } = require('../src/passwordRules');
+  const rules = createPasswordRules();
+  for (const mot of ['École 2026!', 'École 2026!'.normalize('NFD')]) expect(rules.isValid(mot)).toBe(true);
+  expect(rules.isValid('école 2026!')).toBe(false);
+  expect(rules.isValid('ÉCOLE 2026!')).toBe(false);
+});
