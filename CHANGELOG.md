@@ -3,6 +3,12 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-26 — `@astratra/notify` (à publier avec la prochaine version)
+
+### Ajouté
+- **notify** : `createFcmTransport`, les notifications Android par Firebase (API HTTP v1). L'identifiant d'installation part
+  dans `fid`, l'ancien jeton dans `token`. Un mauvais réglage ou une panne n'efface jamais un appareil.
+
 ## 2026-12-26 — `@astratra/security` et `@astratra/client` (à publier avec la prochaine version)
 
 ### Corrigé

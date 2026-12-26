@@ -310,6 +310,30 @@ await push.send(jetonAppareil, { title: 'Alerte', body: 'Le serveur ne répond p
 
 # La boîte de notifications, côté serveur
 
+## Les notifications Android, en direct : `createFcmTransport`
+
+Firebase Cloud Messaging par son API HTTP v1, sans SDK. L'accès vient de `@astratra/core` ; ce paquet reste sans
+dépendance.
+
+```js
+const { createGoogleServiceAccountAuth } = require('@astratra/core');
+const { createFcmTransport, createPushSender } = require('@astratra/notify');
+
+const auth = createGoogleServiceAccountAuth({
+  credentials: process.env.FCM_SERVICE_ACCOUNT, // le JSON du compte de service
+  scopes: ['https://www.googleapis.com/auth/firebase.messaging']
+});
+const push = createPushSender({ transport: createFcmTransport({ auth }), onGone: (device) => oublier(device) });
+await push.send(installationId, { title: 'Alerte', body: 'Le serveur ne répond plus.', badge: 3, channelId: 'alertes' });
+```
+
+- **L'identifiant d'installation** (`FirebaseMessaging.register()`, `onRegistered`) part dans `fid`. L'ancien jeton
+  (`getToken()`), que Google retirera, part encore dans `token`.
+- **Un téléphone est oublié** seulement si Google dit `UNREGISTERED` ou `SENDER_ID_MISMATCH`. Un 404 sans ce code est un
+  mauvais projet : il n'efface personne.
+- Un texte trop long est coupé pour tenir dans les 4 096 octets de Google.
+- Donnez au compte de service le seul rôle « Administrateur de l'API Firebase Cloud Messaging ».
+
 ## Lire par pages, ranger, et ne jamais toucher au compte d'un autre
 
 Trois défauts, tous du même produit :
@@ -455,7 +479,7 @@ test('le catalogue des notifications', () => {
 
 ## Ce que ce package ne fait pas
 
-- Il n'envoie **rien** lui-même, sauf vers Apple avec `createApnsTransport` et
+- Il n'envoie **rien** lui-même, sauf vers Apple avec `createApnsTransport`, vers Android avec `createFcmTransport` et
   vers les navigateurs avec `createWebPushTransport` : les autres transports
   sont injectés. Aucun SDK — ni nodemailer, ni Twilio, ni web-push — n'est
   importé.

@@ -351,6 +351,32 @@ export function createApnsTransport(options: {
 }): ApnsTransport;
 export function apnsBody(payload: ApnsPayload): string;
 
+/** What createFcmTransport sends to an Android phone. */
+export interface FcmPayload {
+  /** Cut to fit Google's 4096 bytes. */
+  title?: string;
+  body?: string;
+  /** Sent as text; `from`, `message_type`, `google*` and `gcm*` are reserved by Google. */
+  data?: Record<string, unknown>;
+  /** The number on the app icon, on phones that show one. */
+  badge?: number;
+  /** The Android notification channel created by the app. */
+  channelId?: string;
+  /** Default 'high'. */
+  priority?: 'high' | 'normal';
+}
+export type FcmTransport = (device: string | { token: string }, payload: FcmPayload) => Promise<{ status: 200 }>;
+/** Firebase Cloud Messaging, HTTP v1. A dead phone throws 410; a wrong setting never does. */
+export function createFcmTransport(options: {
+  /** createGoogleServiceAccountAuth from @astratra/core, scope https://www.googleapis.com/auth/firebase.messaging. */
+  auth: { request(options: { method?: string; url: string; data?: unknown }): Promise<unknown>; projectId?: string };
+  projectId?: string;
+}): FcmTransport;
+/** The `message` object of messages:send. */
+export function fcmMessage(target: string, payload: FcmPayload): Record<string, unknown>;
+/** True for a Firebase installation id, or a legacy registration token. */
+export function isFcmTarget(value: unknown): value is string;
+
 /** A browser push subscription, as PushSubscription.toJSON() gives it. */
 export interface WebPushSubscription {
   endpoint: string;

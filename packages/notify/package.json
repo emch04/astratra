@@ -1,7 +1,7 @@
 {
   "name": "@astratra/notify",
   "version": "1.3.1",
-  "description": "Outbound messages done once — email, SMS and push. Transport injected, never throws, header-injection safe, loud simulation when unconfigured, dead push subscriptions handed back for pruning. Web Push (RFC 8291, VAPID) and APNs built in, no SDK.",
+  "description": "Outbound messages done once — email, SMS and push. Transport injected, never throws, header-injection safe, loud simulation when unconfigured, dead push subscriptions handed back for pruning. Web Push (RFC 8291, VAPID), APNs and FCM built in, no SDK.",
   "engines": {
     "node": ">=22"
   },
@@ -27,6 +27,7 @@
     "push",
     "web-push",
     "vapid",
+    "fcm",
     "notifications",
     "transactional"
   ],
