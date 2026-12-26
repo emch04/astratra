@@ -8,15 +8,14 @@
  * What it gets right, each one a lesson:
  *  - Google now names a phone by its Firebase installation id (`fid`); the registration token
  *    (`token`) is deprecated and will be removed. Both are accepted, each in its own field;
- *  - only UNREGISTERED and SENDER_ID_MISMATCH mean that THIS phone is dead (410). A bare 404 is a
- *    wrong project: treated as dead, one bad setting erased every phone of every customer;
+ *  - only UNREGISTERED means that THIS phone is dead (410). A bare 404 and SENDER_ID_MISMATCH are
+ *    what a wrong project gets for EVERY phone: treated as dead, one bad setting erased them all;
  *  - a text too long is cut on a character boundary instead of losing the alert.
  */
 
 const INSTALLATION_ID = /^[A-Za-z0-9_-]{22}$/;
 const LEGACY_TOKEN = /^[A-Za-z0-9_-]{8,64}:[A-Za-z0-9_-]{80,1000}$/;
 const PROJECT_ID = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
-const DEAD_CODES = new Set(['UNREGISTERED', 'SENDER_ID_MISMATCH']);
 const RESERVED_KEY = /^(from|message_type|gcm|google)|^(google|gcm)\./i;
 const MAX_TITLE_BYTES = 300;
 const MAX_BODY_BYTES = 2400;
@@ -86,7 +85,7 @@ function createFcmTransport({ auth, projectId } = {}) {
       if (error.statusCode === 400 && !error.response) throw error;
       const details = error?.response?.data?.error?.details;
       const reason = Array.isArray(details) ? details.map((d) => d?.errorCode).find((code) => typeof code === 'string') : undefined;
-      if (DEAD_CODES.has(reason)) throw fcmError('FCM no longer knows this device.', 410, reason);
+      if (reason === 'UNREGISTERED') throw fcmError('FCM no longer knows this device.', 410, reason);
       throw fcmError(`FCM refused the message${reason ? ` (${reason})` : ''}.`, 502, reason);
     }
   };

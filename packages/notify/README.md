@@ -333,8 +333,8 @@ await push.send(installationId, { title: 'Alerte', body: 'Le serveur ne répond 
 
 - **L'identifiant d'installation** (`FirebaseMessaging.register()`, `onRegistered`) part dans `fid`. L'ancien jeton
   (`getToken()`), que Google retirera, part encore dans `token`.
-- **Un téléphone est oublié** seulement si Google dit `UNREGISTERED` ou `SENDER_ID_MISMATCH`. Un 404 sans ce code est un
-  mauvais projet : il n'efface personne.
+- **Un téléphone est oublié** seulement si Google dit `UNREGISTERED`. Un 404 sans ce code et `SENDER_ID_MISMATCH` viennent
+  d'un mauvais projet, pour tous les téléphones à la fois : ils n'effacent personne.
 - Un texte trop long est coupé pour tenir dans les 4 096 octets de Google.
 - Donnez au compte de service le seul rôle « Administrateur de l'API Firebase Cloud Messaging ».
 

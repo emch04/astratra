@@ -35,15 +35,13 @@ describe('createFcmTransport', () => {
     expect(auth.calls[1].data.message).toEqual({ token: TOKEN, notification: { title: 'Alerte' }, android: { priority: 'HIGH' } });
   });
 
-  test('a removed app, or another project, is a dead device', async () => {
-    for (const [status, code] of [[404, 'UNREGISTERED'], [403, 'SENDER_ID_MISMATCH']]) {
-      await expect(createFcmTransport({ auth: fakeAuth(() => refusal(status, code)) })(FID, { title: 'x' })).rejects.toMatchObject({ statusCode: 410, reason: code });
-    }
+  test('a removed app is a dead device', async () => {
+    await expect(createFcmTransport({ auth: fakeAuth(() => refusal(404, 'UNREGISTERED')) })(FID, { title: 'x' })).rejects.toMatchObject({ statusCode: 410, reason: 'UNREGISTERED' });
   });
 
   test('a wrong setting or an outage never prunes a device', async () => {
     const cases = [{ status: 404, data: { error: { status: 'NOT_FOUND' } } }, { status: 404, data: '<html>' }, { status: 403, data: { error: { status: 'PERMISSION_DENIED' } } },
-      refusal(400, 'INVALID_ARGUMENT'), refusal(429, 'QUOTA_EXCEEDED'), refusal(503, 'UNAVAILABLE')];
+      refusal(403, 'SENDER_ID_MISMATCH'), refusal(400, 'INVALID_ARGUMENT'), refusal(429, 'QUOTA_EXCEEDED'), refusal(503, 'UNAVAILABLE')];
     for (const answer of cases) {
       const gone = [];
       const sender = createPushSender({ transport: createFcmTransport({ auth: fakeAuth(() => answer) }), onGone: async (d) => { gone.push(d); } });

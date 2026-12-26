@@ -3,20 +3,23 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
-## 2026-12-26 — `@astratra/notify` (à publier avec la prochaine version)
+## 2026-12-26 — `@astratra/notify` 1.4.0 (à publier)
 
 ### Ajouté
 - **notify** : `createFcmTransport`, les notifications Android par Firebase (API HTTP v1). L'identifiant d'installation part
-  dans `fid`, l'ancien jeton dans `token`. Un mauvais réglage ou une panne n'efface jamais un appareil.
+  dans `fid`, l'ancien jeton dans `token`. Seul `UNREGISTERED` rend un appareil pour suppression : un mauvais projet (404,
+  `SENDER_ID_MISMATCH`) ou une panne n'efface personne.
 
 ### Corrigé
 - **notify** : `createApnsTransport` ne rend plus un appareil pour suppression sur `BadDeviceToken` ni `DeviceTokenNotForTopic`. Apple répond la
   même chose pour tous les appareils quand la passerelle (essai ou production) ou le `topic` est mauvais : un mauvais réglage effaçait
   tout le monde. Ces réponses sont maintenant des échecs (400, avec leur `reason`) ; seul un 410 rend l'appareil.
 
-## 2026-12-26 — `@astratra/security` et `@astratra/client` (à publier avec la prochaine version)
+## 2026-12-26 — `@astratra/security` 1.20.2 et `@astratra/client` 1.2.1 (à publier)
 
 ### Corrigé
+- **security** : `createMongoSanitizeMiddleware` refuse par un 400 un corps imbriqué sur plus de 200 niveaux. Sans être connecté, un corps de moins de
+  100 Ko débordait la pile et donnait une erreur 500.
 - **security**, **client** : `isStrongPassword` et `createPasswordRules` comptent les lettres accentuées comme des lettres. « École 2026! » était refusé faute de
   majuscule, parce que seules A à Z étaient reconnues. Ce qui était accepté le reste.
 
