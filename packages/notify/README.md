@@ -297,8 +297,12 @@ await push.send(jetonAppareil, { title: 'Alerte', body: 'Le serveur ne répond p
   plus d'une heure et ralentit qui en signe un à chaque envoi.
 - **Une seule connexion HTTP/2** porte tous les envois ; fermée ou cassée,
   elle est rouverte au suivant. `transport.close()` la ferme à l'arrêt.
-- **Un appareil mort** (410, `BadDeviceToken`, `Unregistered`) lève une erreur
+- **Un appareil mort** (410 : `Unregistered`, `ExpiredToken`) lève une erreur
   410 : `createPushSender` te le rend pour suppression.
+- **Un mauvais réglage n'efface personne** : avec la mauvaise passerelle
+  (`production`) ou le mauvais `topic`, Apple répond `BadDeviceToken` ou
+  `DeviceTokenNotForTopic` pour tous les appareils. C'est un échec (400), avec
+  sa `reason`, jamais une suppression.
 - `urgent: true` envoie une notification urgente (`time-sensitive`), qui passe
   les modes Concentration ; `badge` pose le nombre sur l'icône ;
   `contentAvailable` fait une notification silencieuse.

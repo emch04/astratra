@@ -6,9 +6,12 @@ const http2 = require('http2');
  * provider token signed ES256 with the team's .p8 key. No SDK, no relay.
  *
  * It is a TRANSPORT for createPushSender: `transport(deviceToken, payload)`
- * throws on failure with `statusCode` on the error, and a dead device (410,
- * BadDeviceToken, Unregistered) throws 410 so createPushSender's default
- * `isGone` hands it back for pruning.
+ * throws on failure with `statusCode` on the error, and a dead device (410:
+ * Unregistered, ExpiredToken) throws 410 so createPushSender's default
+ * `isGone` hands it back for pruning. BadDeviceToken and DeviceTokenNotForTopic
+ * are plain failures (400): Apple answers them for EVERY device when the gateway
+ * (sandbox or production) or the topic is wrong, and a wrong setting must not
+ * erase everyone's phones.
  *
  * What it gets right, each one a lesson:
  *  - the provider token is reused for 50 minutes (Apple refuses one older than
@@ -23,7 +26,6 @@ const JWT_TTL_MS = 50 * 60_000;
 const PRODUCTION_URL = 'https://api.push.apple.com';
 const SANDBOX_URL = 'https://api.sandbox.push.apple.com';
 const DEVICE_TOKEN = /^[0-9a-f]{64,200}$/i;
-const DEAD_REASONS = new Set(['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic']);
 
 function apnsError(message, statusCode, reason) {
   const error = new Error(message);
@@ -134,7 +136,7 @@ function createApnsTransport(options = {}) {
     try { reason = JSON.parse(text).reason || ''; } catch { /* empty body */ }
     /* A provider token Apple calls expired or invalid is dropped, so the next send signs a fresh one. */
     if (reason === 'ExpiredProviderToken' || reason === 'InvalidProviderToken') token = null;
-    if (status === 410 || DEAD_REASONS.has(reason)) throw apnsError(`APNs: device gone (${reason || status}).`, 410, reason || 'Unregistered');
+    if (status === 410) throw apnsError(`APNs: device gone (${reason || status}).`, 410, reason || 'Unregistered');
     throw apnsError(`APNs answered ${status}${reason ? ` ${reason}` : ''}.`, status, reason || undefined);
   }
 

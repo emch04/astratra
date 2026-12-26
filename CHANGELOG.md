@@ -9,6 +9,11 @@ Chaque package Astratra est versionné indépendamment.
 - **notify** : `createFcmTransport`, les notifications Android par Firebase (API HTTP v1). L'identifiant d'installation part
   dans `fid`, l'ancien jeton dans `token`. Un mauvais réglage ou une panne n'efface jamais un appareil.
 
+### Corrigé
+- **notify** : `createApnsTransport` ne rend plus un appareil pour suppression sur `BadDeviceToken` ni `DeviceTokenNotForTopic`. Apple répond la
+  même chose pour tous les appareils quand la passerelle (essai ou production) ou le `topic` est mauvais : un mauvais réglage effaçait
+  tout le monde. Ces réponses sont maintenant des échecs (400, avec leur `reason`) ; seul un 410 rend l'appareil.
+
 ## 2026-12-26 — `@astratra/security` et `@astratra/client` (à publier avec la prochaine version)
 
 ### Corrigé

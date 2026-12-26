@@ -84,8 +84,8 @@ describe('createApnsTransport', () => {
     expect(apple.sessions.size).toBe(1);
   });
 
-  test('a dead device is handed back by createPushSender for pruning (410 and BadDeviceToken)', async () => {
-    apple = await fakeApple((h) => (h[':path'].includes('dead') || h[':path'].endsWith('cd'.repeat(32)) ? { status: 400, reason: 'BadDeviceToken' } : { status: 410, reason: 'Unregistered' }));
+  test('a dead device is handed back by createPushSender for pruning (410 only)', async () => {
+    apple = await fakeApple((h) => ({ status: 410, reason: h[':path'].endsWith('cd'.repeat(32)) ? 'ExpiredToken' : 'Unregistered' }));
     const transport = createApnsTransport({ key: KEY, keyId: 'K', teamId: 'T', topic: 'x', url: apple.url });
     const pruned = [];
     const push = createPushSender({ transport, onGone: async (s) => { pruned.push(s); } });
@@ -93,6 +93,20 @@ describe('createApnsTransport', () => {
     transport.close();
     expect(report).toMatchObject({ gone: 2, delivered: 0, failed: 0 });
     expect(pruned).toEqual([TOKEN, 'cd'.repeat(32)]);
+  });
+
+  /* The wrong gateway (sandbox for production) answers BadDeviceToken for EVERY device, the wrong topic
+     DeviceTokenNotForTopic: a wrong setting must not erase everyone's phones. */
+  test.each(['BadDeviceToken', 'DeviceTokenNotForTopic'])('%s is a failure, never a pruning: a wrong setting answers it for every device', async (reason) => {
+    apple = await fakeApple(() => ({ status: 400, reason }));
+    const transport = createApnsTransport({ key: KEY, keyId: 'K', teamId: 'T', topic: 'x', url: apple.url });
+    const pruned = [];
+    const push = createPushSender({ transport, onGone: async (s) => { pruned.push(s); } });
+    const report = await push.broadcast([TOKEN, 'cd'.repeat(32)], { title: 'x' });
+    await expect(transport(TOKEN, { title: 'x' })).rejects.toMatchObject({ statusCode: 400, reason });
+    transport.close();
+    expect(report).toMatchObject({ gone: 0, delivered: 0, failed: 2 });
+    expect(pruned).toEqual([]);
   });
 
   test('any other refusal is a failure with its status and reason, never a pruning', async () => {
