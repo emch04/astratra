@@ -22,7 +22,7 @@ const services = [
 describe.each(services)('%s', (_name, ask, answer, chosen, declared) => {
   const bodyFor = async (extra) => {
     let body;
-    const fetch = async (_url, init) => { body = JSON.parse(init.body); return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }); };
+    const fetch = async (_url, init) => { body = JSON.parse(init.body); return new globalThis.Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }); };
     await ask({ messages: [{ role: 'user', text: 'q' }], ...extra }, fetch);
     return body;
   };
