@@ -424,6 +424,10 @@ const { text } = await runToolLoop({
 });
 ```
 
+Au dernier tour, `system` et `tools` restent les mêmes : `finalInstruction` devient un message de plus et `turn` reçoit
+`toolChoice: 'none'`, à passer au modèle (`askAnthropicModel`, `askResponsesModel`, `askChatModel` et `askGeminiModel` le
+comprennent). Les modèles Claude 5.6 refusent une conversation dont la consigne ou les outils ont changé en route.
+
 Un outil : `{ name, description, parameters, kind, summary?, run }`, avec
 `perform` pour un outil `confirm` (rien n'est écrit avant qu'un humain
 confirme ; le modèle lit que ça attend) et `undo` pour un outil `write`. Un

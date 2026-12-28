@@ -110,7 +110,7 @@ async function askChatModel(target, request, io = {}) {
       /* null : laissé au service. */
       ...(request.temperature === null ? {} : { temperature: request.temperature === undefined ? 0.4 : request.temperature }),
       ...(request.maxTokens === null ? {} : { max_tokens: request.maxTokens || 1200 }),
-      ...(request.tools && request.tools.length ? { tools: request.tools.map((tool) => ({ type: 'function', function: tool })) } : {}),
+      ...(request.tools && request.tools.length ? { tools: request.tools.map((tool) => ({ type: 'function', function: tool })), ...(request.toolChoice === 'none' ? { tool_choice: 'none' } : {}) } : {}),
       ...extra,
       ...(report ? { stream: true } : {}),
       /* `streamUsage` : le compte des jetons demandé aussi en flux (dernier morceau) ; jamais sans flux, OpenAI le refuse. */

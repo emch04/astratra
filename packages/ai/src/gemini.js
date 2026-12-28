@@ -164,7 +164,8 @@ function requestBody(model, request, noSystemInstruction, search = null, dropFun
   const toolList = [];
   if (request.tools && request.tools.length && !dropFunctions) toolList.push({ functionDeclarations: request.tools.map(geminiDeclaration) });
   if (search) toolList.push({ google_search: {} });
-  const functions = toolList.length ? { tools: toolList } : {};
+  const forbidden = request.toolChoice === 'none' && toolList.some((entry) => entry.functionDeclarations);
+  const functions = toolList.length ? { tools: toolList, ...(forbidden ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}) } : {};
   const system = request.system || '';
   if (!noSystemInstruction(model)) {
     return { ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents, generationConfig, ...functions };

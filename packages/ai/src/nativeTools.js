@@ -238,7 +238,7 @@ function createToolCaller(options = {}) {
  * @param {Function} options.callTool  un appel => le message `tool` (createToolCaller).
  * @param {number} [options.maxTurns]  tours avec outils. Défaut 6.
  * @param {number} [options.maxMs]     budget de temps. Défaut 60 s.
- * @param {string} [options.finalInstruction] ajoutée à la consigne du dernier tour, sans outils.
+ * @param {string} [options.finalInstruction] le dernier message quand les tours ou le temps manquent ; ce tour reçoit `toolChoice: 'none'`.
  * @param {Function} [options.now]
  * @param {AbortSignal} [options.signal]
  * @returns {Promise<{ text: string, turns: number }>}
@@ -278,10 +278,17 @@ async function runToolLoop(options = {}) {
   }
   if (signal && signal.aborted) throw signal.reason;
   turns += 1;
-  const final = typeof options.finalInstruction === 'string' && options.finalInstruction.trim()
-    ? `${system}\n${options.finalInstruction}`
-    : system;
-  return answerOf(await turn({ system: final, messages, tools: [] }));
+  /* La consigne et les outils ne changent pas : un modèle qui signe sa réflexion refuse une conversation dont le début a
+     changé. La phrase finale est un message de plus, et `toolChoice` interdit l'appel. */
+  const last = typeof options.finalInstruction === 'string' && options.finalInstruction.trim()
+    ? [...messages, { role: 'user', text: options.finalInstruction }]
+    : messages;
+  const response = await turn({ system, messages: last, tools, toolChoice: 'none' });
+  if ((response && response.text) || !(response && response.toolCalls && response.toolCalls.length)) return answerOf(response);
+  /* `turn` n'a pas transmis `toolChoice` : un dernier essai sans outils, comme avant. */
+  if (signal && signal.aborted) throw signal.reason;
+  turns += 1;
+  return answerOf(await turn({ system, messages: last, tools: [], toolChoice: 'none' }));
 }
 
 /** A missing risk always waits when a confirmation policy is enabled. */

@@ -49,10 +49,10 @@ test('preparation can request confirmation and auto-perform never happens after 
 test('turn and total-time boundaries finish without tools, and per-tool deadline returns a model-readable error', async () => {
   let time = 0; const seen = [];
   const call = createToolCaller({ tools: [{ ...tool(), name: 'read_slow', kind: 'read', run: async () => new Promise(() => {}) }], timeoutMs: 5 });
-  const turn = async ({ tools }) => { seen.push(tools); return tools.length ? { text: null, toolCalls: [{ id: '1', name: 'read_slow', args: {} }] } : { text: 'final', toolCalls: [] }; };
+  const turn = async ({ toolChoice }) => { seen.push(toolChoice); return toolChoice !== 'none' ? { text: null, toolCalls: [{ id: '1', name: 'read_slow', args: {} }] } : { text: 'final', toolCalls: [] }; };
   const messages = [];
   expect(await runToolLoop({ system: 's', messages, tools: [{}], turn, callTool: async (c) => { const result = await call(c); time = 100; return result; }, maxTurns: 6, maxMs: 50, now: () => time })).toEqual({ text: 'final', turns: 2 });
-  expect(seen[1]).toEqual([]); expect(messages[1].result.error).toContain('too long');
+  expect(seen[1]).toBe('none'); expect(messages[1].result.error).toContain('too long');
 });
 
 test('Existing exposure object and default write result remain unchanged', async () => {

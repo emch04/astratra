@@ -3,12 +3,26 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-28 — `@astratra/ai` 2.3.0 (à publier)
+
+### Ajouté
+- **ai** : `toolChoice: 'none'` dans une demande. Les outils restent déclarés, le modèle ne peut pas les appeler (Messages, Responses,
+  Chat Completions, Gemini).
+
+### Corrigé
+- **ai** : le dernier tour de `runToolLoop` ne change plus ni la consigne ni les outils. Un modèle qui signe sa réflexion (Claude 5.6)
+  refusait la conversation par un 400. `finalInstruction` est maintenant un message, et `turn` reçoit `toolChoice: 'none'`. Un `turn` qui
+  ne le transmet pas garde un dernier essai sans outils.
+
 ## 2026-12-28 — `@astratra/security` 1.21.0, `@astratra/saas-kit` 3.2.0, `@astratra/prerender` 1.2.0 et `create-astratra-app` 1.15.0 (à publier)
 
 ### Ajouté
 - **security**, **saas-kit** : `createSecurityHeadersMiddleware` (monté d'office par `createSaasApp`) et `createCorsMiddleware` (dont la réponse au preflight `OPTIONS` part avant les autres en-têtes) posent l'en-tête `X-Generator: Astratra` une seule fois sur chaque réponse HTTP, erreurs `404` et `500` comprises, sans numéro de version ni donnée, sans option de désactivation, sans remplacer un `X-Generator` non vide déjà posé par l'application et sans toucher une réponse déjà envoyée. Plancher `@astratra/security` de `saas-kit` relevé à `^1.21.0`.
 - **prerender**, **create-astratra-app** : les pages HTML prérendues et `dist/_shell.html`, ainsi que le modèle web généré (`web/index.html`), portent `<meta name="generator" content="Astratra">` dans `<head>`, sans numéro de version et sans option de désactivation. Le prérendu lit l'en-tête comme un navigateur : un commentaire ou un script qui contient `<head>` ou `</head>` ne reçoit jamais la balise. Une balise `generator` déjà posée par l'application est gardée à côté, sauf si elle indique déjà `Humalis` ou `Astratra`. Types `index.d.ts` ajoutés à `prerender`.
 - **create-astratra-app** : planchers `@astratra/notify` (`^1.4.0`) et `@astratra/client` (`^1.2.1`) des projets générés alignés sur l'espace de travail.
+
+### Corrigé
+- **prerender** : quand le navigateur ne démarre pas, le serveur de prévisualisation est fermé et le programme finit. Il restait ouvert sans fin.
 
 ## 2026-12-26 — `@astratra/notify` 1.4.0 (à publier)
 

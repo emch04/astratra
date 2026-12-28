@@ -81,19 +81,21 @@ async function prerender(options = {}) {
   // fixture lui-même.
   const server = await preview({ build: { outDir: output }, preview: { port: 0 } });
   const origin = server.resolvedUrls.local[0].replace(/\/$/, '');
-  const browser = await chromium.launch();
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  let browser;
   const stubbed = new Map();
   let capturing = null;
-  for (const pattern of apiPatterns) {
-    await context.route(pattern, (route) => {
-      if (capturing) stubbed.set(capturing, (stubbed.get(capturing) || 0) + 1);
-      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-    });
-  }
-  await context.route('**/socket.io/**', route => route.abort());
   const pages = [];
   try {
+    // Dans le try : une panne d'ici ferme aussi le serveur et le navigateur.
+    browser = await chromium.launch();
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    for (const pattern of apiPatterns) {
+      await context.route(pattern, (route) => {
+        if (capturing) stubbed.set(capturing, (stubbed.get(capturing) || 0) + 1);
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      });
+    }
+    await context.route('**/socket.io/**', route => route.abort());
     // Phase 1 — capture uniquement, aucune écriture disque ici. vite preview
     // sert dist/ en temps réel depuis le disque : écrire une route pendant
     // qu'on en capture d'autres pollue le repli SPA des routes suivantes.
@@ -176,8 +178,11 @@ async function prerender(options = {}) {
 
     return { pages, warnings, sitemap: sitemapPath };
   } finally {
-    await browser.close();
-    server.httpServer.close();
+    try {
+      if (browser) await browser.close();
+    } finally {
+      server.httpServer.close();
+    }
   }
 }
 

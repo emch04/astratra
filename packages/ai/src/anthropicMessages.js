@@ -134,7 +134,10 @@ function requestBody(target, request, stream) {
     messages
   };
   if (request.temperature !== undefined && request.temperature !== null && !NO_SAMPLING.has(version)) body.temperature = request.temperature;
-  if (request.tools && request.tools.length) body.tools = request.tools.map(toolOf);
+  if (request.tools && request.tools.length) {
+    body.tools = request.tools.map(toolOf);
+    if (request.toolChoice === 'none') body.tool_choice = { type: 'none' };
+  }
   if (request.responseFormat && request.responseFormat.schema) {
     body.output_config = { format: { type: 'json_schema', schema: request.responseFormat.schema } };
   }

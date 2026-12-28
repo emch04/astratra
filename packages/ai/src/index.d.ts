@@ -618,7 +618,7 @@ export function askChatModel(
   /** Sans `key` (ou vide), aucun en-tête Authorization. */
   target: { url: string; key?: string | null; model: string; extra?: Record<string, unknown>; thoughtSignatures?: boolean; streamUsage?: boolean },
   /** `temperature` (défaut 0.4) et `maxTokens` (défaut 1200) à null : rien n'est envoyé, le service décide. */
-  request: { system?: string; messages: ChatMessage[]; tools?: Array<Record<string, unknown>>; maxTokens?: number | null; temperature?: number | null },
+  request: { system?: string; messages: ChatMessage[]; tools?: Array<Record<string, unknown>>; toolChoice?: 'none'; maxTokens?: number | null; temperature?: number | null },
   io: CallTimings & { fetch: FetchLike; onText?: (shown: string) => void; keepTrailingSpace?: boolean; usage?: boolean }
 ): Promise<{ status: number; text?: string | null; toolCalls?: ChatToolCall[]; cut?: boolean; refused?: true; retryAfterMs?: number; usage?: TokenUsage }>;
 
@@ -683,6 +683,8 @@ export interface ChatRequest {
   system?: string;
   messages: ChatMessage[];
   tools?: Array<Record<string, unknown>>;
+  /** 'none' : les outils restent déclarés, le modèle ne peut pas les appeler. */
+  toolChoice?: 'none';
   maxTokens?: number;
   temperature?: number;
   /** Gemini seulement : active la recherche Google intégrée pour cette requête. */
@@ -941,7 +943,8 @@ export function runToolLoop(options: {
   system: string;
   messages: Array<ChatMessage | ToolMessage | Record<string, unknown>>;
   tools?: Array<Record<string, unknown>>;
-  turn: (request: { system: string; messages: any[]; tools: Array<Record<string, unknown>> }) => Awaitable<ToolTurn>;
+  /** Transmets `toolChoice` au modèle : le dernier tour l'emploie pour interdire l'appel d'outil. */
+  turn: (request: { system: string; messages: any[]; tools: Array<Record<string, unknown>>; toolChoice?: 'none' }) => Awaitable<ToolTurn>;
   callTool: (call: NativeToolCall) => Promise<ToolMessage>;
   maxTurns?: number;
   maxMs?: number;

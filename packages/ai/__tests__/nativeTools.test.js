@@ -175,13 +175,27 @@ describe('runToolLoop', () => {
     ]);
   });
 
-  test('out of turns: a last turn without tools, told to answer with what it has', async () => {
+  test('out of turns: a last turn that may not call a tool, told to answer in one more message; system and tools stay as they were', async () => {
     const call = { toolCalls: [{ id: 'a', name: 'read_bible', args: { reference: 'Jean 3:16' } }] };
     const { turn, seen } = scripted(call, call, { text: 'Voici.' });
-    const result = await runToolLoop({ system: 's', messages: [], turn, callTool, maxTurns: 2, finalInstruction: 'Answer now.' });
+    const tools = [{ name: 'read_bible', parameters: { type: 'object', properties: {} } }];
+    const messages = [];
+    const result = await runToolLoop({ system: 's', messages, tools, turn, callTool, maxTurns: 2, finalInstruction: 'Answer now.' });
     expect(result).toEqual({ text: 'Voici.', turns: 3 });
-    expect(seen[2].tools).toEqual([]);
-    expect(seen[2].system).toBe('s\nAnswer now.');
+    /* A model that signs its reasoning refuses a conversation whose system or tools changed: only a message is added. */
+    expect(seen[2]).toMatchObject({ system: 's', tools, toolChoice: 'none' });
+    expect(seen[2].messages.slice(0, -1)).toEqual(messages);
+    expect(seen[2].messages.at(-1)).toEqual({ role: 'user', text: 'Answer now.' });
+    expect(seen[1].toolChoice).toBeUndefined();
+    expect(messages.some((m) => m.text === 'Answer now.')).toBe(false);
+  });
+
+  test('a turn function that ignores toolChoice and calls a tool again gets one more turn without tools', async () => {
+    const call = { toolCalls: [{ id: 'a', name: 'read_bible', args: {} }] };
+    const { turn, seen } = scripted(call, call, { text: 'Enfin.' });
+    const result = await runToolLoop({ system: 's', messages: [], tools: [{ name: 'read_bible' }], turn, callTool, maxTurns: 1 });
+    expect(result).toEqual({ text: 'Enfin.', turns: 3 });
+    expect(seen[2]).toMatchObject({ system: 's', tools: [], toolChoice: 'none' });
   });
 
   test('out of time: the same last turn', async () => {
@@ -190,7 +204,7 @@ describe('runToolLoop', () => {
     const { turn, seen } = scripted(() => { clock += 61_000; return { text: null, ...call }; }, { text: 'Vite.' });
     expect((await runToolLoop({ system: 's', messages: [], turn, callTool, now: () => clock })).text).toBe('Vite.');
     expect(seen).toHaveLength(2);
-    expect(seen[1].tools).toEqual([]);
+    expect(seen[1].toolChoice).toBe('none');
   });
 
   test('a turn with neither text nor tools is no answer', async () => {

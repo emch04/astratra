@@ -96,7 +96,10 @@ function requestBody(target, request, stream) {
   };
   if (target.store !== null) body.store = target.store === undefined ? false : target.store;
   if (request.temperature !== undefined && request.temperature !== null) body.temperature = request.temperature;
-  if (request.tools && request.tools.length) body.tools = request.tools.map(toolOf);
+  if (request.tools && request.tools.length) {
+    body.tools = request.tools.map(toolOf);
+    if (request.toolChoice === 'none') body.tool_choice = 'none';
+  }
   if (request.responseFormat && request.responseFormat.schema) body.text = { format: formatOf(request.responseFormat) };
   /* `extra` règle le service (effort de réflexion…) ; il ne remplace ni la transcription ni le flux, et ne
      rattache pas la conversation à un état gardé chez le service. */
