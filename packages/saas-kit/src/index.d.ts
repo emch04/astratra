@@ -198,7 +198,7 @@ export interface CreateSaasAppOptions {
    * hop; see Express's `trust proxy` docs for other topologies.
    */
   trustProxy?: boolean | number | string | string[];
-  /** X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, HSTS. Every option has a safe default; mounted unconditionally like csp. */
+  /** X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, HSTS, plus the always-on version-free `X-Generator: Astratra` signature (preserving any non-empty `X-Generator` already set by the application). Every option has a safe default; mounted unconditionally like csp. */
   securityHeaders?: SecurityHeadersOptions;
   /**
    * Strips `$`-prefixed/dotted keys from req.body/req.query/req.params

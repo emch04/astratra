@@ -1,3 +1,5 @@
+const { signResponse } = require('./generator');
+
 const DEFAULT_PERMISSIONS_POLICY = 'geolocation=(), camera=(), microphone=(), payment=()';
 const DEFAULT_HSTS_MAX_AGE = 15552000; // 180 days
 
@@ -6,10 +8,12 @@ const isProduction = () => process.env.NODE_ENV === 'production';
 /**
  * The standard response-header hardening set beyond CSP (which
  * createCspMiddleware already covers separately): clickjacking, MIME
- * sniffing, referrer leakage, browser feature access, and HTTP downgrade.
- * Every header here has a safe universal default — unlike CORS, nothing
- * here needs a project-specific decision — so createSaasApp mounts this
- * unconditionally, the same way it already does for CSP and the WAF.
+ * sniffing, referrer leakage, browser feature access, HTTP downgrade, and
+ * the framework's X-Generator signature (never carrying a version, never
+ * overwriting a non-empty X-Generator already set by the application, and
+ * always active). Every header here has a safe universal default — unlike
+ * CORS, nothing here needs a project-specific decision — so createSaasApp
+ * mounts this unconditionally, the same way it already does for CSP and WAF.
  */
 const createSecurityHeadersMiddleware = (options = {}) => {
   const frameOptions = options.frameOptions === undefined ? 'DENY' : options.frameOptions;
@@ -21,6 +25,7 @@ const createSecurityHeadersMiddleware = (options = {}) => {
   const hstsIncludeSubDomains = !(hsts && typeof hsts === 'object' && hsts.includeSubDomains === false);
 
   return (req, res, next) => {
+    signResponse(res);
     if (frameOptions) {
       res.setHeader('X-Frame-Options', frameOptions);
     }

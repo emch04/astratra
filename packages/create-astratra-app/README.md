@@ -33,7 +33,8 @@ Il crée une base prête à lancer avec :
 - une base MongoDB optionnelle via `@astratra/store-mongo` et `mongoose` ;
 - une base IA optionnelle via `@astratra/ai` avec router, tools et agent ;
 - les scripts `dev:api` et `dev:web` ;
-- un `.env.example` pour l'API, la sécurité, CORS, MongoDB et Redis.
+- un `.env.example` pour l'API, la sécurité, CORS, MongoDB et Redis ;
+- la signature automatique d'Astratra (`<meta name="generator" content="Astratra">` dans `web/index.html` et `X-Generator: Astratra` sur l'API, sans numéro de version).
 
 Template API seule :
 

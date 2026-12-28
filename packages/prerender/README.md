@@ -2,6 +2,10 @@
 
 Prérendu SEO générique pour un site Vite + React. Il génère une page HTML par
 route et conserve `dist/_shell.html` pour servir le shell SPA aux visiteurs.
+Chaque page produite (ainsi que `dist/_shell.html`) reçoit automatiquement
+`<meta name="generator" content="Astratra">` dans `<head>` sans numéro de
+version ; une balise `generator` déjà posée par l'application est conservée à
+côté, sauf si elle indique déjà `Humalis` ou `Astratra`.
 
 ## Installation
 

@@ -246,6 +246,7 @@ app.use(createCorsMiddleware({
 Astratra n'impose aucune politique CORS fixe — les origines autorisées sont
 spécifiques à chaque projet. `@astratra/saas-kit` expose cette primitive via
 `options.cors`, montée automatiquement au bon endroit — voir son README.
+La réponse au preflight porte aussi la signature `X-Generator: Astratra`.
 
 Origines `http://127.0.0.1`/`http://localhost` (tout port) autorisées par
 défaut hors `NODE_ENV=production`, désactivable via `allowDevOrigins: false`.
@@ -791,6 +792,7 @@ défaut sûre pour n'importe quel projet — contrairement à CORS, rien ici ne
 demande une décision spécifique au projet, donc `@astratra/saas-kit` le
 monte sans condition, comme CSP :
 
+- `X-Generator: Astratra` — signature du framework (sans numéro de version, toujours active, sans remplacer un `X-Generator` déjà posé par l'application)
 - `X-Frame-Options: DENY` — anti clickjacking
 - `X-Content-Type-Options: nosniff` — anti détection de type MIME
 - `Referrer-Policy: strict-origin-when-cross-origin` — limite la fuite d'URL vers des origines tierces
@@ -798,8 +800,8 @@ monte sans condition, comme CSP :
 - `Strict-Transport-Security` (HSTS) — actif automatiquement seulement si
   `NODE_ENV=production` (le forcer en dev casse le HTTP local)
 
-Chaque en-tête est désactivable/personnalisable individuellement
-(`frameOptions: false`, `hsts: { maxAge, includeSubDomains }`, etc.).
+Chaque en-tête de sécurité est désactivable/personnalisable individuellement
+(`frameOptions: false`, `hsts: { maxAge, includeSubDomains }`, etc.) ; la signature `X-Generator: Astratra` n'est pas désactivable.
 
 ## Journal d'événements de sécurité
 

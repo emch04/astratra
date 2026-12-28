@@ -66,7 +66,9 @@ sécurité (`options.securityAudit`, actif par défaut), parseur de cookies,
 amorçage CSRF, CSP (`default-src 'none'` par défaut, adapté à une API JSON
 — surchargeable via `options.csp`), en-têtes de sécurité standard
 (`options.securityHeaders` — X-Frame-Options, X-Content-Type-Options,
-Referrer-Policy, Permissions-Policy, HSTS en production), parseur JSON, WAF
+Referrer-Policy, Permissions-Policy, HSTS en production, ainsi que la signature
+`X-Generator: Astratra` posée automatiquement sans numéro de version et sans
+écraser un `X-Generator` déjà défini par l'application), parseur JSON, WAF
 heuristique, limiteur API, limiteur de login pour `/auth`, auth JWT (cookie
 ou `Authorization: Bearer`) pour les modules protégés, CSRF pour les routes
 mutantes, puis 404 et gestion d'erreurs.

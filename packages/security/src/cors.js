@@ -1,3 +1,5 @@
+const { signResponse } = require('./generator');
+
 const DEFAULT_ALLOWED_HEADERS = 'content-type, authorization, x-csrf-token';
 const DEFAULT_ALLOWED_METHODS = 'GET,POST,PATCH,PUT,DELETE,OPTIONS';
 
@@ -32,6 +34,8 @@ const createCorsMiddleware = (options = {}) => {
   const allowedMethods = options.allowedMethods || DEFAULT_ALLOWED_METHODS;
 
   return (req, res, next) => {
+    // Le preflight s'arrête ici (204), avant les en-têtes de sécurité : il reçoit la signature lui aussi.
+    signResponse(res);
     const origin = req.headers && (req.headers.origin || req.headers.Origin);
     if (origin && (allowed.has(origin) || (allowDevOrigins && isAllowedDevOrigin(origin)))) {
       res.setHeader('Access-Control-Allow-Origin', origin);

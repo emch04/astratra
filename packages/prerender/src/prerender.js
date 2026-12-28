@@ -1,7 +1,7 @@
-const { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('fs');
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require('fs');
 const { resolve } = require('path');
 const { pathToFileURL } = require('url');
-const { cleanHtml, assertFreshShell } = require('./html');
+const { cleanHtml, signHtml, assertFreshShell } = require('./html');
 const { auditPages } = require('./audit');
 const { buildSitemap, auditSitemap, normalizeRoutes } = require('./sitemap');
 
@@ -53,8 +53,9 @@ async function prerender(options = {}) {
   const output = resolve(process.cwd(), distDir);
   const indexPath = resolve(output, 'index.html');
   if (!existsSync(indexPath)) throw new Error(`Missing ${indexPath}. Run vite build first.`);
-  assertFreshShell(readFileSync(indexPath, 'utf8'));
-  copyFileSync(indexPath, resolve(output, '_shell.html'));
+  const shellHtml = readFileSync(indexPath, 'utf8');
+  assertFreshShell(shellHtml);
+  writeFileSync(resolve(output, '_shell.html'), signHtml(shellHtml), 'utf8');
 
   const viteModule = await dependency('vite');
   const playwrightModule = await dependency('playwright');

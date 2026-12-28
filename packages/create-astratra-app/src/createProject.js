@@ -70,8 +70,8 @@ function packageJson(projectName, template, bricks = []) {
   const dependencies = {
     '@astratra/ai': '^2.2.1',
     '@astratra/core': '^1.3.2',
-    '@astratra/saas-kit': '^3.1.0',
-    '@astratra/security': '^1.20.1'
+    '@astratra/saas-kit': '^3.2.0',
+    '@astratra/security': '^1.21.0'
   };
   // Scaffolded (api/stores/mongo.js, api/db/mongo.js) but not wired into
   // api/server.js by default — the project starts on the in-memory store.
@@ -579,6 +579,7 @@ function webIndex() {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="generator" content="Astratra">
     <title>Astratra App</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

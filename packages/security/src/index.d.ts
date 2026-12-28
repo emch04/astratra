@@ -135,7 +135,9 @@ export interface SecurityHeadersOptions {
 /**
  * The standard header-hardening set beyond CSP: clickjacking (X-Frame-Options),
  * MIME sniffing (X-Content-Type-Options), referrer leakage (Referrer-Policy),
- * browser feature access (Permissions-Policy), and HTTP downgrade (HSTS).
+ * browser feature access (Permissions-Policy), HTTP downgrade (HSTS), and the
+ * `X-Generator: Astratra` framework signature (always active, version-free,
+ * never overwriting a non-empty `X-Generator` already set by the application).
  * Every option has a safe universal default, so createSaasApp mounts this
  * unconditionally.
  */

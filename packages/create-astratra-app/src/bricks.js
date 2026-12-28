@@ -104,7 +104,7 @@ export const tenants = createTenantScope({
 
   notify: {
     package: '@astratra/notify',
-    version: '^1.3.1',
+    version: '^1.4.0',
     summary: 'e-mail, SMS et notifications poussées, transport injecté',
     file: 'api/bricks/notify.js',
     contents: () => `import { createCaptureChannel, createMailer, renderEmail, renderText } from '@astratra/notify';
@@ -339,7 +339,7 @@ export const archive = createArchiveBuilder({
 
   client: {
     package: '@astratra/client',
-    version: '^1.2.0',
+    version: '^1.2.1',
     summary: 'session sur 401, garde de route, mots de passe, file hors ligne',
     file: 'web/src/lib/client.js',
     contents: () => `import { createPasswordRules, createRouteGuard, createSessionClient } from '@astratra/client';
@@ -370,7 +370,7 @@ export const passwordRules = createPasswordRules();
 
   prerender: {
     package: '@astratra/prerender',
-    version: '^1.1.0',
+    version: '^1.2.0',
     summary: 'prérendu SEO + sitemap tiré de la même liste',
     file: 'astratra.prerender.config.cjs',
     contents: () => `// Lancé après le build : "vite build && astratra-prerender"
