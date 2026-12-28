@@ -3,6 +3,11 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-28 — `@astratra/saas-kit` 3.2.1 (à publier)
+
+### Corrigé
+- **saas-kit** : `createSaasApp` n'envoie plus `X-Powered-By: Express`. Seul un proxy qui retirait l'en-tête le cachait.
+
 ## 2026-12-28 — `@astratra/ai` 2.3.0 (à publier)
 
 ### Ajouté

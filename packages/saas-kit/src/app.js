@@ -139,6 +139,8 @@ function normalizeOptions(options = {}) {
 function createSaasApp(options = {}) {
   const normalized = normalizeOptions(options);
   const app = express();
+  // Express announces itself by default; behind no proxy, everyone would see it.
+  app.disable('x-powered-by');
 
   // Off by default — whether an app sits behind a reverse proxy (nginx,
   // an ALB...) is a deployment detail Astratra can't guess, and trusting

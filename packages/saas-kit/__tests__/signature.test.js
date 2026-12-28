@@ -240,3 +240,18 @@ test('keeps an X-Generator header set by the application before createSaasApp or
     await srv.close();
   }
 });
+
+test('an answer never says it runs on Express, mounted or not', async () => {
+  const outer = express();
+  outer.disable('x-powered-by');
+  outer.use(buildSaasApp());
+  for (const app of [buildSaasApp(), outer]) {
+    const server = http.createServer(app);
+    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/nothing-here`);
+      assert.equal(response.headers.get('x-powered-by'), null);
+      assert.equal(response.headers.get('x-generator'), 'Astratra');
+    } finally { await new Promise((resolve) => { server.close(resolve); }); }
+  }
+});
