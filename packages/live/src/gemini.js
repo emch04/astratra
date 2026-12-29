@@ -121,14 +121,25 @@ const GAVE_OUT = /quota|exhausted|rate|limit|api key|permission|billing|unauthor
 function defaultGaveOut({ code, reason }) {
   return code === 1008 || GAVE_OUT.test(String(reason || ''));
 }
-/* What a session that knows nothing is told: the latest part of what was said, one line a turn. */
-function defaultHandover({ kind, turns, maxChars = 6000 }) {
-  const text = turns.map(turn => `${turn.who}: ${String(turn.text).trim()}`).join('\n');
-  return {
-    text: text.length > maxChars ? `…${text.slice(-maxChars)}` : text,
-    /* Picking up a conversation, the assistant speaks first; on another line of the same call, it waits for the person. */
-    turnComplete: kind === 'resume'
-  };
+/*
+ * What a session that knows nothing is told: the latest turns, one line each (a turn cannot imitate another one).
+ * A call that goes on with a conversation waits for the person: given as a finished turn, the history was answered
+ * again at every call, before the person said a word. `opens: 'assistant'` keeps an assistant that speaks first.
+ * On another line of the same call the last question is still open: nothing tells the assistant to stay silent.
+ */
+const REMINDER = 'For reference, here is the end of the conversation before this call. It is already over: do not answer it, do not repeat it, wait for the person to speak.';
+function defaultHandover({ kind, turns, maxChars = 6000, maxTurnChars = 1500, names = {}, opens = 'person' }) {
+  const lines = [];
+  let room = maxChars;
+  for (const { who, text } of [...turns].reverse()) {
+    const line = `${names[who] || who}: ${String(text).replace(/\s+/g, ' ').trim().slice(0, maxTurnChars)}`;
+    room -= line.length + 1;
+    if (room < 0) break;
+    lines.unshift(line);
+  }
+  const first = kind === 'resume' && opens === 'assistant';
+  if (kind === 'resume' && !first && lines.length) lines.unshift(REMINDER);
+  return { text: lines.join('\n'), turnComplete: first };
 }
 function createGeminiLiveAdapter({
   websocketFactory,
@@ -144,7 +155,9 @@ function createGeminiLiveAdapter({
   maxImageChars = Math.ceil(maxImageBytes * 4 / 3) + 4,
   imageEveryMs = 1000,
   gaveOut = defaultGaveOut,
-  handover = defaultHandover,
+  names,
+  opens = 'person',
+  handover = input => defaultHandover({ ...input, names, opens }),
   toolError = () => ({
     result: {
       code: 'TOOL_FAILED'
@@ -153,6 +166,7 @@ function createGeminiLiveAdapter({
   logger = {}
 }) {
   if (typeof websocketFactory !== 'function' || !clock) throw new TypeError('ADAPTER_DEPENDENCY_REQUIRED');
+  if (opens !== 'person' && opens !== 'assistant') throw new TypeError("opens: 'person' or 'assistant'.");
   const resting = new Map();
   /* `candidates` may be a function: the keys of a host that reloads them are read again at every change of line. */
   function ordered() {
@@ -438,5 +452,6 @@ function createGeminiLiveAdapter({
 module.exports = {
   geminiSetup,
   geminiEvents,
-  createGeminiLiveAdapter
+  createGeminiLiveAdapter,
+  defaultHandover
 };

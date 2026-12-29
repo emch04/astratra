@@ -338,7 +338,11 @@ export declare function createGeminiLiveAdapter(options: {
   imageEveryMs?: number;
   /** Whether a session was refused or cut for its key or its quota: the key rests and the next one takes over. */
   gaveOut?(closed: { code?: number; reason?: string }): boolean;
-  /** What a session that knows nothing is told: `resume` at the first line of a call that goes on with a conversation, `switch` on another line of the same call. */
+  /** Who speaks first when a call goes on with a conversation. Default `person`: the history is a reminder, never a question to answer. */
+  opens?: 'person' | 'assistant';
+  /** The names written before each turn of the history (default `person` and `assistant`). */
+  names?: { person?: string; assistant?: string };
+  /** What a session that knows nothing is told (replaces `opens` and `names`): `resume` at the first line of a call that goes on with a conversation, `switch` on another line of the same call. */
   handover?(input: { kind: 'resume' | 'switch'; turns: HandoverTurn[] }): { text: string; turnComplete?: boolean };
   /** The response given to the provider when a tool throws (default: { result: { code: 'TOOL_FAILED' } }). */
   toolError?(error: unknown): Record<string, unknown>;

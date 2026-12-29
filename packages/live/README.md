@@ -87,9 +87,11 @@ that speaks of a quota, a key, a limit): the key rests and the next one takes
 over, otherwise the same key picks the line up with its handle. Once a line
 opens, what failed before may be tried again at the next change. A new session
 knows nothing, so it is told what was said: `handover({ kind, turns })` words it
-(`resume`: the first line of a call that goes on with a conversation, the
-assistant speaks first; `switch`: another line of the same call, it waits for the
-person). The tools Google asks for at once run at once; `toolError(error)` words
+(`resume`: the first line of a call that goes on with a conversation; `switch`:
+another line of the same call). By default it waits for the person in both cases:
+since 1.3.0 the history is a reminder, no longer a question answered again at
+every call. `opens: 'assistant'` keeps an assistant that speaks first; `names`
+gives the names written before each turn (`{ assistant: 'Ada', person: 'Reader' }`). The tools Google asks for at once run at once; `toolError(error)` words
 the answer for one that throws; `maxImageChars` bounds a photo.
 
 ## Confidential path

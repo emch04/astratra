@@ -153,4 +153,4 @@ function findPersonalData(text, types) {
   return found.sort((a, b) => a.start - b.start);
 }
 
-module.exports = { findPersonalData, luhnValid, ibanValid };
+module.exports = { findPersonalData, luhnValid, ibanValid, SECRET_TYPES };

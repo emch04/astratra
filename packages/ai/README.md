@@ -104,7 +104,10 @@ actions by default, `failOpen` possible for read-only runs. Events never carry
 the text. Mocks for tests: `@astratra/ai/guards/testing`. Since 1.13.0, texts
 under `injection.minWords` words (default 3) are not sent to the injection
 model, which scores one or two words at random; the person's own messages go
-through `input()`, never `toolResult(…, { external: true })`.
+through `input()`, never `toolResult(…, { external: true })`. Since 2.4.0,
+`shown(text, run)` is for what the person shows without writing it (the text read
+in a picture they attached): its addresses and numbers may be repeated to them,
+never a key or a token.
 
 ## Routeur de providers
 

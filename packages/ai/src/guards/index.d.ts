@@ -129,6 +129,11 @@ export interface GuardRunSnapshot {
 export interface Guards {
   newRun(options?: { id?: string; mode?: RunMode; sources?: string[]; names?: string[] }): GuardRun;
   input(text: string, run: GuardRun): Promise<InputResult>;
+  /**
+   * What the person shows without writing it (text read in their picture, their voice note transcribed): its personal data may be
+   * repeated to them. Never a secret (API key, token, private key). Pass the text to `toolResult` too: it stays untrusted.
+   */
+  shown(text: string, run: GuardRun): { allowed: number };
   toolResult(result: unknown, run: GuardRun, context?: ToolResultContext): Promise<ToolResultOutcome>;
   output(text: string, run: GuardRun, context?: { sources?: string[] }): Promise<OutputResult>;
   beforeAction(action: { name?: string; [key: string]: unknown }, run: GuardRun, context?: { humanConfirmed?: boolean }): Promise<{ decision: GuardDecision; reason?: string; needsConfirmation: boolean }>;

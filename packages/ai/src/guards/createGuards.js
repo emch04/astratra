@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const { createReversibleMasker } = require('../masking');
 const { frameUntrusted, windowsOf } = require('./frame');
-const { findPersonalData } = require('./leaks');
+const { findPersonalData, SECRET_TYPES } = require('./leaks');
 const { createStreamingLeakFilter } = require('./stream');
 
 /**
@@ -253,6 +253,17 @@ function createGuards(options = {}) {
     return { score: max, suspected: max >= threshold, chunks: pieces.length };
   }
 
+  /*
+   * What the person shows without writing it: the text read in a picture they attached, a voice note transcribed. They may be
+   * told the address or the number it holds; refused as a leak, the whole reply was lost. A key, a token or a private key
+   * stays held back, even seen in a picture. Allows only: the text itself still goes through `toolResult` (injection).
+   */
+  function shown(text, run) {
+    const found = findPersonalData(typeof text === 'string' ? text : '').filter((item) => !SECRET_TYPES.has(item.type));
+    for (const item of found) run.allowed.add(item.key);
+    return { allowed: found.length };
+  }
+
   async function toolResult(result, run, context = {}) {
     const marked = result && typeof result === 'object' && !Array.isArray(result) && 'content' in result && result.untrusted !== undefined;
     const external = context.external === true || (marked && result.untrusted === true);
@@ -483,6 +494,7 @@ function createGuards(options = {}) {
   return {
     newRun,
     input,
+    shown,
     toolResult,
     output,
     // async-shaped like the others, so the four compose the same way

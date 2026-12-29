@@ -272,6 +272,18 @@ describe('output', () => {
     expect(findPersonalData('le risk-taking, ask-me, sk-8 skating, task_list, AKIA est un nom')).toEqual([]);
   });
 
+  test('what the person shows in a picture may be repeated to them; a secret seen there, or anything else, stays a leak', async () => {
+    const { guards } = setup();
+    const run = guards.newRun();
+    const picture = `Contact: help@shop.example, server 203.0.113.7, key ${fake.openai}`;
+    expect((await guards.output('It says help@shop.example on 203.0.113.7', run)).leaks).toHaveLength(2);
+    expect(guards.shown(picture, run)).toEqual({ allowed: 2 });
+    expect((await guards.output('It says help@shop.example on 203.0.113.7', run)).leaks).toEqual([]);
+    expect((await guards.output('Write to stranger@example.net', run)).leaks).toHaveLength(1);
+    expect((await guards.output(`The key is ${fake.openai}`, run)).leaks).toHaveLength(1);
+    expect(guards.shown(undefined, run)).toEqual({ allowed: 0 });
+    expect((await guards.output('help@shop.example', guards.newRun())).leaks).toHaveLength(1);
+  });
   test('a secret the model writes that nobody gave it is a leak; the same secret given by the person is not', async () => {
     const { guards } = setup({ policy: { onLeak: 'redact' } });
     const leaked = await guards.output(`Utilise la cle ${fake.openai}`, guards.newRun());
