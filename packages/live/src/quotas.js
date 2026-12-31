@@ -1,5 +1,9 @@
 'use strict';
 
+/* After a failure the store is left alone this long, then asked again: a passing error must not hand their minutes
+   back, until the next restart, to those who had used them up. */
+const STORE_REST_MS = 30000;
+
 function createMemoryMinuteStore({
   now
 }) {
@@ -36,7 +40,7 @@ function createMinuteQuota({
   const fallback = createMemoryMinuteStore({
     now
   });
-  let storeAvailable = true;
+  let storeRestsUntil = 0;
   function limitFor(ctx) {
     const value = limits[ctx.plan]?.[ctx.role] ?? limits[ctx.plan]?.default ?? limits[ctx.role] ?? limits.default;
     return value == null ? Infinity : Number(value);
@@ -48,13 +52,14 @@ function createMinuteQuota({
   }
   async function use(method, args) {
     try {
-      if (storeAvailable && typeof store?.[method] === 'function') {
+      if (now() >= storeRestsUntil && typeof store?.[method] === 'function') {
         const result = await store[method](...args);
         if (method.startsWith('add')) await fallback[method](...args);
-        return result;
+        /* What was counted here while the store was away still counts. */
+        return method.startsWith('used') ? Math.max(Number(result) || 0, await fallback[method](...args)) : result;
       }
     } catch (_error) {
-      storeAvailable = false;
+      storeRestsUntil = now() + STORE_REST_MS;
     }
     return fallback[method](...args);
   }
@@ -101,7 +106,7 @@ function createDailyCounter({
 }) {
   if (typeof now !== 'function') throw new TypeError('CLOCK_REQUIRED');
   const local = new Map();
-  let storeAvailable = true;
+  let storeRestsUntil = 0;
   function key(id) {
     return JSON.stringify([new Date(now()).toISOString().slice(0, 10), id]);
   }
@@ -112,11 +117,11 @@ function createDailyCounter({
   return {
     async used(id) {
       const name = key(id);
-      if (storeAvailable && store?.get) {
+      if (now() >= storeRestsUntil && store?.get) {
         try {
-          return Number(await store.get(name)) || 0;
+          return Math.max(Number(await store.get(name)) || 0, local.get(name) || 0);
         } catch (_error) {
-          storeAvailable = false;
+          storeRestsUntil = now() + STORE_REST_MS;
         }
       }
       return local.get(name) || 0;
@@ -124,11 +129,11 @@ function createDailyCounter({
     async add(id, amount = 1) {
       const name = key(id);
       local.set(name, (local.get(name) || 0) + Math.max(0, amount));
-      if (storeAvailable && store?.add) {
+      if (now() >= storeRestsUntil && store?.add) {
         try {
           await store.add(name, Math.max(0, amount), untilMidnightMs());
         } catch (_error) {
-          storeAvailable = false;
+          storeRestsUntil = now() + STORE_REST_MS;
         }
       }
       return local.get(name);

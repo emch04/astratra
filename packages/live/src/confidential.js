@@ -260,7 +260,8 @@ function createConfidentialCall({
   function scheduleSegment(samples) {
     const job = processSegment(samples);
     pendingJobs.add(job);
-    void job.finally(() => pendingJobs.delete(job));
+    /* Nobody waits on this one: a failure left unheard would stop the process. */
+    void job.catch(() => {}).finally(() => pendingJobs.delete(job));
   }
   async function receive(message) {
     if (ended) return;
@@ -291,7 +292,10 @@ function createConfidentialCall({
       if (!guarded) return;
       for (const segment of await segmenter.push(guarded)) scheduleSegment(segment);
     });
-    await queue;
+    /* A malformed frame is refused alone: the queue goes on, or the microphone would stay deaf for the whole call. */
+    const heard = queue;
+    queue = queue.catch(() => {});
+    await heard;
     await Promise.all([...pendingJobs]);
   }
   function end() {

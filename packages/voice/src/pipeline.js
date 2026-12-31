@@ -64,6 +64,9 @@ function runProcess(spawn, command, args, options = {}) {
       else reject(new Error(`${command} exited with code ${code}: ${head.trim().slice(0, 200)}`));
     }));
     if (child.stdin) {
+      /* A process that stops before reading everything (failure, or killed on abort) breaks the pipe: unheard, that
+         error would stop the whole server. The outcome is already told by 'error' and 'close'. */
+      if (typeof child.stdin.on === 'function') child.stdin.on('error', () => {});
       if (options.input !== undefined) child.stdin.write(String(options.input));
       child.stdin.end();
     }

@@ -1,11 +1,11 @@
 'use strict';
 
 function normalizeSpeech(value) {
-  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{M}]+/gu, ' ').trim();
 }
 function hasPhrase(text, phrases) {
   const normalized = ` ${normalizeSpeech(text)} `;
-  return phrases.some(phrase => normalized.includes(` ${normalizeSpeech(phrase)} `));
+  return phrases.map(normalizeSpeech).some(phrase => phrase && normalized.includes(` ${phrase} `));
 }
 function createSpokenConfirmation({
   now,

@@ -23,7 +23,9 @@ function decodeWav(bytes) {
   if (!format || !data) throw Object.assign(new Error('INVALID_WAV'), { code: 'INVALID_AUDIO' });
   const { tag, channels, sampleRate, bits } = format;
   const supported = (tag === 1 && bits === 16) || (tag === 3 && bits === 32);
-  if (!supported || channels < 1) throw Object.assign(new Error('UNSUPPORTED_WAV_FORMAT'), { code: 'INVALID_AUDIO' });
+  /* The rate is what the file says of itself. Resampling multiplies by 16000 / rate: a file that claims 100 Hz would
+     turn a few megabytes into gigabytes. */
+  if (!supported || channels < 1 || sampleRate < 4000 || sampleRate > 384000) throw Object.assign(new Error('UNSUPPORTED_WAV_FORMAT'), { code: 'INVALID_AUDIO' });
   const bytesPerSample = bits / 8;
   const frames = Math.floor(data.length / (bytesPerSample * channels));
   if (frames === 0) throw Object.assign(new Error('EMPTY_AUDIO'), { code: 'EMPTY_AUDIO' });

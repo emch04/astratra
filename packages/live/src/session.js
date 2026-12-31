@@ -104,6 +104,24 @@ function createLiveSession({
   let audioQueue = Promise.resolve();
   let turnOver = false;
   const pendingMessages = [];
+  /* The line changes one at a time, in the order asked. Two at once, and the provider's line, slower to open, took the
+     place of the confidential one: the call said « confidential » while the sound went to the provider. */
+  let started = false;
+  let lineChanges = 0;
+  let lineQueue = Promise.resolve();
+  function changeLine(work) {
+    lineChanges += 1;
+    const run = lineQueue.then(work).finally(() => {
+      lineChanges -= 1;
+      if (lineChanges || !line || ended || closing) return;
+      /* What was said while the line changed goes to the line the person asked for last. */
+      for (const raw of pendingMessages.splice(0)) {
+        void receive(raw).catch(error => logger.warn?.('SESSION_RECEIVE_FAILED', { code: error?.code }));
+      }
+    });
+    lineQueue = run.catch(() => {});
+    return run;
+  }
   const turns = [];
   let pendingAnnotations = [];
   const confirmation = createSpokenConfirmation({
@@ -408,7 +426,7 @@ function createLiveSession({
         signal
       }));
       if (textThinker && !localSet.thinker) thinker.undoLast = () => textThinker.undoLast();
-      line = createConfidentialCall({
+      const confidentialCall = createConfidentialCall({
         ...localSet,
         thinker,
         reader,
@@ -432,8 +450,9 @@ function createLiveSession({
         },
         clock,
         repeatText: catalog.repeat?.[context.language],
-        onFallback: async (reason, audio) => {
-          if (closing) return;
+        onFallback: (reason, audio) => changeLine(async () => {
+          /* The person has changed the mode since: their choice stands. */
+          if (closing || line !== confidentialCall) return;
           safeSend({
             type: 'fallback',
             reason
@@ -446,8 +465,9 @@ function createLiveSession({
             }
             line.sendAudio(bytesToBase64(new Uint8Array(32000)));
           }
-        }
+        })
       });
+      line = confidentialCall;
       safeSend({
         type: 'ready',
         mode
@@ -513,6 +533,8 @@ function createLiveSession({
     });
     mode = decision.mode === 'confidential' ? await settle(decision.mode) : decision.mode;
     if (mode === null || closing) return;
+    /* Asked for in confidence, and the policy could not grant it (no local model for this language): never silently. */
+    if (context.mode === 'confidential' && decision.mode !== 'confidential') safeSend({ type: 'fallback', reason: decision.reason });
     const given = typeof toolsOption === 'function' ? await toolsOption(context) : toolsOption;
     if (given) tools = {
       ...given,
@@ -564,6 +586,7 @@ function createLiveSession({
       void tick();
     }, checkMs);
     timer?.unref?.();
+    started = true;
     for (const raw of pendingMessages.splice(0)) await receive(raw);
   }
   /* The microphone's sound, in order: through the filters, then to the local transcription or to the provider. */
@@ -579,11 +602,45 @@ function createLiveSession({
     if (!audio || ended) return;
     if (relay) await relay.push(audio);else line?.sendAudio(audio);
   }
+  async function changeMode(message) {
+    if (closing || ended) return;
+    lastActivity = clock.now();
+    const decision = (policy || createConfidentialPolicy()).decide({
+      role: context.role,
+      language: context.language,
+      requestedMode: message.mode
+    });
+    const settled = await settle(decision.mode);
+    if (settled === null) return;
+    /* Sound said in confidence and still waiting for the local transcription ends there, not at the provider. */
+    if (relay) await audioQueue;
+    if (closing || ended) return;
+    if (settled !== mode) {
+      persist();
+      /* Only the transcription is local: the provider's line stays open, the sound is just sent to the other place. */
+      if (localKind() === 'relay' && line && !line.receive) {
+        mode = settled;
+        relay = null;
+        if (mode === 'confidential') startRelay(voice.createConfidentialSession(policy || createConfidentialPolicy(), {
+          role: context.role,
+          language: context.language,
+          requestedMode: 'confidential',
+          allowCloudFallback: context.allowCloudFallback
+        }));
+      } else await openLine(settled, [...history, ...turns]);
+    }
+    safeSend({
+      type: 'mode',
+      mode,
+      reason: decision.reason
+    });
+  }
   async function receive(raw) {
     if (ended || closing) return;
     const message = decode(raw);
     if (!message) return;
-    if (!line && message.type !== 'end') {
+    if (message.type === 'mode' && started) return changeLine(() => changeMode(message));
+    if ((!line || lineChanges) && message.type !== 'end') {
       if (pendingMessages.length < 200) pendingMessages.push(raw);
       return;
     }
@@ -598,35 +655,7 @@ function createLiveSession({
       });
       return;
     }
-    if (message.type === 'mode') {
-      const decision = (policy || createConfidentialPolicy()).decide({
-        role: context.role,
-        language: context.language,
-        requestedMode: message.mode
-      });
-      const settled = await settle(decision.mode);
-      if (settled === null) return;
-      if (settled !== mode) {
-        persist();
-        /* Only the transcription is local: the provider's line stays open, the sound is just sent to the other place. */
-        if (localKind() === 'relay' && line && !line.receive) {
-          mode = settled;
-          relay = null;
-          if (mode === 'confidential') startRelay(voice.createConfidentialSession(policy || createConfidentialPolicy(), {
-            role: context.role,
-            language: context.language,
-            requestedMode: 'confidential',
-            allowCloudFallback: context.allowCloudFallback
-          }));
-        } else await openLine(settled, [...history, ...turns]);
-      }
-      safeSend({
-        type: 'mode',
-        mode,
-        reason: decision.reason
-      });
-      return;
-    }
+    if (message.type === 'mode') return changeLine(() => changeMode(message));
     if (message.type === 'mute') {
       muted = true;
       line?.mute?.();
