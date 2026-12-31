@@ -204,6 +204,7 @@ function nativeTools(ws, options = {}) {
     parameters: JSON.parse(JSON.stringify(parameters)),
     kind: 'read',
     risk: 'LOW',
+    external: true,
     summary: (args = {}) => (name === 'web_search' ? { query: String(args.query ?? '') }
       : name === 'search_site' ? { url: String(args.url ?? ''), query: String(args.query ?? '') } : { url: String(args.url ?? '') }),
     run: async (args, ctx = {}) => {

@@ -126,6 +126,72 @@ function makeJsonToProse(titleKeys) {
   return jsonToProse;
 }
 
+const isSpace = (char) => char !== undefined && /\s/.test(char);
+const KEY = /"[\wÀ-ÿ_]+"/y;
+const SCALAR = /"[^"]*"|[\d.]+|true|false|null/y;
+const ARRAY_MAX = 20_000;
+
+/* End of a one-line array that opens at `from`, or -1. */
+function arrayEnd(text, from) {
+  let depth = 0;
+  let quoted = false;
+  const stop = Math.min(text.length, from + ARRAY_MAX);
+  for (let at = from; at < stop; at += 1) {
+    const char = text[at];
+    if (char === '\n' || char === '\r') return -1;
+    if (quoted) {
+      if (char === '\\') at += 1;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === '[') depth += 1;
+    else if (char === ']') {
+      depth -= 1;
+      if (depth === 0) return at + 1;
+    }
+  }
+  return -1;
+}
+
+/* End of a JSON object of at least two keys that opens at `from`, or -1. Read once, from left to right: a single
+   regular expression with nested repetitions tried every way of cutting an object that never closes, and one answer
+   of a few hundred characters stopped the whole server. */
+function flatObjectEnd(text, from) {
+  let at = from + 1;
+  const skip = () => { while (isSpace(text[at])) at += 1; };
+  const read = (pattern) => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(text);
+    if (match) at = pattern.lastIndex;
+    return Boolean(match);
+  };
+  for (let keys = 0; ; keys += 1) {
+    skip();
+    if (text[at] === '}') return keys >= 2 ? at + 1 : -1;
+    if (!read(KEY)) return -1;
+    skip();
+    if (text[at] !== ':') return -1;
+    at += 1;
+    skip();
+    if (text[at] === '[' || text[at] === '{') {
+      const end = text[at] === '[' ? arrayEnd(text, at) : text.indexOf('}', at) + 1;
+      if (end <= 0) return -1;
+      at = end;
+    } else if (!read(SCALAR)) return -1;
+    skip();
+    if (text[at] === ',') at += 1;
+  }
+}
+
+/* Where a JSON value begins after a short preamble (a line break, spaces, then a bracket), or -1. */
+function jsonAfterPreamble(text) {
+  for (let at = text.indexOf('\n'); at !== -1 && at < 200; at = text.indexOf('\n', at)) {
+    const start = at;
+    while (isSpace(text[at])) at += 1;
+    if (text[at] === '{' || text[at] === '[') return start;
+  }
+  return -1;
+}
+
 function makeJsonConverter(vocabulary) {
   const jsonToProse = makeJsonToProse(vocabulary.titleKeys);
 
@@ -154,8 +220,8 @@ function makeJsonConverter(vocabulary) {
     }
 
     // A short preamble, then a JSON block.
-    const jsonStart = trimmed.search(/\n\s*[{[]/);
-    if (jsonStart > 0 && jsonStart < 200) {
+    const jsonStart = jsonAfterPreamble(trimmed);
+    if (jsonStart > 0) {
       const preamble = trimmed.slice(0, jsonStart).trim();
       const parsed = lenientParse(trimmed.slice(jsonStart).trim());
       if (parsed) {
@@ -182,14 +248,20 @@ function makeJsonConverter(vocabulary) {
 
   /* JSON fragments pasted in the middle of prose (a tool result copied back). */
   function convertInlineJson(text) {
-    return text.replace(
-      /\{(?:\s*"[\wÀ-ÿ_]+"\s*:\s*(?:"[^"]*"|[\d.]+|true|false|null|\[.*?\]|\{[^}]*\})\s*,?\s*){2,}\}/g,
-      (match) => {
-        const parsed = lenientParse(match);
-        if (!parsed) return match;
-        return render(parsed) || match;
+    let out = '';
+    let from = 0;
+    for (let at = text.indexOf('{'); at !== -1; at = text.indexOf('{', at)) {
+      const end = flatObjectEnd(text, at);
+      const parsed = end === -1 ? null : lenientParse(text.slice(at, end));
+      const rendered = parsed && render(parsed);
+      if (end === -1) { at += 1; continue; }
+      if (rendered) {
+        out += text.slice(from, at) + rendered;
+        from = end;
       }
-    );
+      at = end;
+    }
+    return out + text.slice(from);
   }
 
   return { convertRawJson, convertInlineJson, jsonToProse };
@@ -284,6 +356,8 @@ function createResponseCleaner(options = {}) {
     if (text === null || text === undefined) return '';
     const { rx, json } = forLanguage(cleanOptions.language);
     let out = String(text);
+    // A model that loops can write thousands of blank lines, which every pattern below would read again and again.
+    out = out.replace(/\s{200,}/g, (blank) => (/[\n\r]/.test(blank) ? '\n\n' : ' '));
 
     // Reasoning blocks, closed or cut off mid-stream.
     out = out.replace(/<think>[\s\S]*?<\/think>/gi, '');

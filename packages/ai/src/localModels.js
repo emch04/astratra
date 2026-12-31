@@ -8,6 +8,16 @@ const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const array = (value, max, validate) => Array.isArray(value) && value.length > 0 && value.length <= max && value.every(validate);
 const probability = (value) => finite(value) && value >= 0 && value <= 1;
 
+/* The service counts characters (Python), JavaScript counts UTF-16 units: the two differ after an emoji. */
+function withPlaces(texte, entites) {
+  if (!/[\ud800-\udfff]/.test(texte)) return entites;
+  const at = [];
+  let unit = 0;
+  for (const char of texte) { at.push(unit); unit += char.length; }
+  at.push(unit);
+  return entites.map((e) => (texte.slice(at[e.debut], at[e.fin]) === e.texte ? { ...e, debut: at[e.debut], fin: at[e.fin] } : e));
+}
+
 function validPcmAudio(audio) {
   if (typeof audio !== 'string' || !audio || audio.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(audio)) return false;
   const size = audio.length / 4 * 3 - (audio.endsWith('==') ? 2 : audio.endsWith('=') ? 1 : 0);
@@ -68,7 +78,7 @@ function createLocalModelsClient(options = {}) {
   async function entites(texte, etiquettes, settings = {}) {
     if (!text(texte) || texte.length > 8000 || !array(etiquettes, 10, (label) => text(label) && label.length <= 50)) return invalid('/entites');
     const labels = new Set(etiquettes.map((label) => label.trim()));
-    return call('/entites', { texte, etiquettes }, settings, 800, (data) => Array.isArray(data?.entites) && data.entites.every((e) => typeof e.texte === 'string' && labels.has(e.type) && Number.isInteger(e.debut) && Number.isInteger(e.fin) && e.debut >= 0 && e.fin > e.debut && e.fin <= texte.length && probability(e.score)) ? data.entites : null);
+    return call('/entites', { texte, etiquettes }, settings, 800, (data) => Array.isArray(data?.entites) && data.entites.every((e) => typeof e.texte === 'string' && labels.has(e.type) && Number.isInteger(e.debut) && Number.isInteger(e.fin) && e.debut >= 0 && e.fin > e.debut && e.fin <= texte.length && probability(e.score)) ? withPlaces(texte, data.entites) : null);
   }
   async function vecteurs(textes, settings = {}) {
     if (!array(textes, 32, (t) => text(t) && t.length <= 2000)) return invalid('/vecteurs');

@@ -112,15 +112,23 @@ function createChanges(ctx) {
     if (state.candidate) throw new GovernorError('candidate_exists', 'This object already has a candidate: promote or roll it back first.');
     if (proposal.target.version != null && proposal.target.version !== state.stable) throw new GovernorError('stale_base', `The proposal targets ${proposal.target.version}, the stable version is ${state.stable}.`);
 
-    const number = state.nextNumber;
-    const versionId = `v${number}`;
     const content = copy(proposal.change);
-    const record = {
-      ...at, versionId, number, content, fingerprint: fingerprintOf(content), parent: state.stable, source: 'proposal',
-      proposalId: proposal.id, createdAt: iso(), createdBy: who, approvedBy: proposal.approvals.map((a) => ({ id: a.approver.id, role: a.role ?? null, at: a.at }))
-    };
-    const put = await store.putVersion(record);
-    if (!put.created && put.record.proposalId !== proposal.id) throw new GovernorError('change_conflict', 'Another change is being staged on this object.');
+    let number = state.nextNumber;
+    let versionId, record, put;
+    for (let attempt = 0; ; attempt += 1) {
+      versionId = `v${number}`;
+      record = {
+        ...at, versionId, number, content, fingerprint: fingerprintOf(content), parent: state.stable, source: 'proposal',
+        proposalId: proposal.id, createdAt: iso(), createdBy: who, approvedBy: proposal.approvals.map((a) => ({ id: a.approver.id, role: a.role ?? null, at: a.at }))
+      };
+      put = await store.putVersion(record);
+      if (put.created || put.record.proposalId === proposal.id) break;
+      // The number is taken. Either another change is being staged now, or a process stopped before it could name its
+      // candidate: that version belongs to nobody, and would otherwise block every later change of this object.
+      const current = await loadObject(at);
+      if (current.revision !== state.revision || attempt >= MAX_RETRIES) throw new GovernorError('change_conflict', 'Another change is being staged on this object.');
+      number += 1;
+    }
     const outcome = await mutate(at, (current) => {
       if (current.candidate) {
         if (current.candidate === versionId) return null;

@@ -26,6 +26,7 @@ const SEARCH_ENGINES = Object.freeze([
 ]);
 
 const MAX_QUERY = 200;
+const MAX_TEMPLATE = 2048;
 const TEXT_TYPES = new Set(['', 'text', 'search']);
 
 /** Vrai pour un moteur de recherche (google.fr, www.bing.com, search.brave.com…). */
@@ -45,7 +46,7 @@ function cleanQuery(query) {
 
 function attributes(tag) {
   const out = {};
-  for (const match of tag.matchAll(/([a-zA-Z_:][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+  for (const match of tag.matchAll(/(?<![\w:.-])[\d.-]*([a-zA-Z_:][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
     out[match[1].toLowerCase()] = decodeEntities(match[3] ?? match[4] ?? match[5] ?? '');
   }
   return out;
@@ -53,6 +54,8 @@ function attributes(tag) {
 
 /* Les paramètres OpenSearch connus, remplis avec des valeurs neutres. */
 function fillTemplate(template, query) {
+  /* Une adresse, pas un document : au-delà, des milliers de « { » jamais refermés occuperaient le processus. */
+  if (template.length > MAX_TEMPLATE) return null;
   const known = {
     searchterms: encodeURIComponent(query),
     count: '10',
@@ -86,7 +89,7 @@ function openSearchUrl(xml, { query, pageUrl }) {
   const cleaned = cleanQuery(query);
   if (!cleaned) return null;
   const candidates = [];
-  for (const match of text.matchAll(/<(?:[\w-]+:)?Url\b([^>]*)\/?>/gi)) {
+  for (const match of text.matchAll(/<(?:[\w-]+:)?Url\b([^<>]*)\/?>/gi)) {
     const attrs = attributes(match[1]);
     const type = String(attrs.type || '').toLowerCase().split(';')[0].trim();
     const method = String(attrs.method || 'get').toLowerCase();

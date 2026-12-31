@@ -215,6 +215,7 @@ async function createShadowRunner(options = {}) {
 
     const ticket = await reserve();
     if (!ticket) { stop('budget_exhausted'); bump(stats.skipped, 'budget_exhausted'); return { status: 'skipped', reason: 'budget_exhausted' }; }
+    let executed = false;
     try {
       if (budget.governorAgentId) {
         const spend = await governor.authorizeSpend({ organisationId, id: `shadow:${runKey}`, agentId: budget.governorAgentId, cycleId: shadowId, cost: budget.costPerRun });
@@ -227,6 +228,7 @@ async function createShadowRunner(options = {}) {
       const config = mergeRecordings(sandboxConfig, recordings);
       const started = performance.now();
       stats.executed += 1;
+      executed = true;
       const result = await execute({ governor, organisationId, source, input: { input: request.input, version: verified.content }, config, timeoutMs });
       const durationMs = Math.round(performance.now() - started);
       const incidents = new Set();
@@ -268,10 +270,9 @@ async function createShadowRunner(options = {}) {
         scores, agreement, writeIntentions: intentions, toolCalls: { read: journal.length - writes.length, write: writes.length },
         durationMs, cost, stableCost: stableResult.cost, incidents: [...incidents].sort()
       };
-      if (control.abandoned) { release(ticket); return { status: 'timeout', reason: 'deadline' }; }
+      if (control.abandoned) return { status: 'timeout', reason: 'deadline' };
       // The kill switch is read again right before writing: a run finished after the stop is dropped.
       try { await governorReady(binding); } catch (error) {
-        release(ticket);
         if (isHalt(error)) { stop('governor_halted'); bump(stats.skipped, 'governor_halted'); return { status: 'skipped', reason: 'governor_halted' }; }
         throw error;
       }
@@ -281,7 +282,8 @@ async function createShadowRunner(options = {}) {
       // The acknowledgement carries no output of the candidate: nothing here can be forwarded to a user by mistake.
       return { status: 'recorded', runId: runKey, created };
     } catch (error) {
-      release(ticket);
+      // What ran was spent, whatever happened next: giving it back would let failures run past the budget for ever.
+      if (!executed) release(ticket);
       throw error;
     }
   }

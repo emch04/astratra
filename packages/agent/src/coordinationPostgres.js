@@ -1,6 +1,10 @@
 'use strict';
 // PostgreSQL implementations for the scheduler (lock, run state) and the approval queue (actions).
 // Schema creation is explicit and idempotent; every value goes through SQL parameters.
+/* While a connection is on loan, the pool no longer listens to it: if the database restarts between two queries, its
+   « error » event reaches nobody and stops the whole process. Heard here; the next query fails, and that is enough. */
+const ignoreLost = () => {};
+
 function identifier(name, fallback) {
   const value = name ?? fallback;
   if (typeof value !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_]{0,47}$/.test(value)) throw new Error('table must be a plain SQL identifier of at most 48 characters.');
@@ -20,16 +24,20 @@ function createPostgresLock(pool, options = {}) {
   return {
     async acquire(key) {
       const client = await pool.connect();
+      client.on?.('error', ignoreLost);
+      const giveBack = (broken) => { client.off?.('error', ignoreLost); client.release(broken); };
       const name = `${prefix}${key}`;
       try {
         const { rows: [row] } = await client.query('SELECT pg_try_advisory_lock(hashtext($1)::bigint) AS ok', [name]);
-        if (!row.ok) { client.release(); return null; }
-      } catch (error) { client.release(); throw error; }
+        if (!row.ok) { giveBack(); return null; }
+      } catch (error) { giveBack(true); throw error; }
       let done = false;
       return {
         async release() {
           if (done) return; done = true;
-          try { await client.query('SELECT pg_advisory_unlock(hashtext($1)::bigint)', [name]); } finally { client.release(); }
+          /* An unlock that fails leaves the lock on the connection: closed, it frees it; given back to the pool, it would hold the task forever. */
+          try { await client.query('SELECT pg_advisory_unlock(hashtext($1)::bigint)', [name]); } catch (error) { giveBack(true); throw error; }
+          giveBack();
         }
       };
     }

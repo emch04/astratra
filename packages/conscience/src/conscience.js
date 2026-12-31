@@ -468,7 +468,8 @@ function createConscience(options = {}) {
     for (const envelope of touched.values()) {
       const evidence = envelope.data.evidence.filter((item) => !removedRefs.has(item.ref));
       const data = { ...envelope.data, evidence };
-      data.sampleSize = (await lessonSample({ ...data, minimumSample: data.minimumSample ?? minimumSample })).sampleSize;
+      // Not strict: a proof already gone (an earlier erasure cut halfway) must never stop the erasure of someone else.
+      data.sampleSize = (await lessonSample({ ...data, minimumSample: data.minimumSample ?? minimumSample }, { strict: false })).sampleSize;
       if (data.status === 'verified' && data.sampleSize < Math.max(minimumSample, data.minimumSample ?? minimumSample)) data.status = 'hypothesis';
       if (!evidence.length) { data.status = 'hypothesis'; data.evidenceDegree = 'none'; }
       await store.replace({ ...envelope, evidenceRefs: evidence.map((item) => item.ref), data });
@@ -499,19 +500,29 @@ function createConscience(options = {}) {
     let anonymised = 0;
     if (retention.erasure === 'anonymise') {
       for (const kind of ['decision', 'prediction', 'outcome', 'correction', 'lesson']) {
-        for (const envelope of await listAll(kind, { organisationId, userId })) {
-          await store.replace({ ...envelope, userId: null, data: { ...envelope.data, userId: null, subjectErased: true } });
-          anonymised += 1;
+        // Page after page: one bounded reading would leave the rest of a long history under the person's name.
+        for (;;) {
+          const page = await store.list(kind, { organisationId, userId, limit: PAGE });
+          let changed = 0;
+          for (const envelope of page) {
+            if (await store.replace({ ...envelope, userId: null, data: { ...envelope.data, userId: null, subjectErased: true } })) changed += 1;
+          }
+          anonymised += changed;
+          if (!changed) break;
         }
       }
     } else {
-      const decisions = await listAll('decision', { organisationId, userId });
-      const decisionIds = decisions.map((envelope) => envelope.id);
-      for (const [kind, key] of [['prediction', 'predictions'], ['outcome', 'outcomes'], ['correction', 'corrections']]) {
-        removed[key] += await removeWhere(kind, { organisationId, userId }, removedRefs);
-        if (decisionIds.length) removed[key] += await removeWhere(kind, { organisationId, decisionIds }, removedRefs);
+      const linked = [['prediction', 'predictions'], ['outcome', 'outcomes'], ['correction', 'corrections']];
+      for (const [kind, key] of linked) removed[key] += await removeWhere(kind, { organisationId, userId }, removedRefs);
+      for (;;) {
+        const decisionIds = (await store.list('decision', { organisationId, userId, limit: PAGE })).map((envelope) => envelope.id);
+        if (!decisionIds.length) break;
+        for (const [kind, key] of linked) removed[key] += await removeWhere(kind, { organisationId, decisionIds }, removedRefs);
+        for (const id of decisionIds) removedRefs.add(id);
+        const count = await store.remove('decision', organisationId, decisionIds);
+        removed.decisions += count;
+        if (!count) break;
       }
-      removed.decisions = await removeWhere('decision', { organisationId, userId }, removedRefs);
       removed.lessons = await removeWhere('lesson', { organisationId, userId }, removedRefs);
     }
     const lessonsUpdated = removedRefs.size ? await stripEvidence(organisationId, removedRefs) : 0;

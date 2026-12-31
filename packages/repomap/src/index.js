@@ -232,7 +232,10 @@ async function buildRepoMap(rootDirectory, options = {}) {
       const language = Object.keys(DEFAULT_LANGUAGE_EXTENSIONS).find(key => DEFAULT_LANGUAGE_EXTENSIONS[key].includes(path.extname(item.relative)));
       const parser = await createParser(language, resolver, parserCache);
       const tree = parser.parse(source);
-      const symbols = collectSymbols(tree);
+      let symbols = { definitions: [], references: [], imports: [] };
+      /* Un fichier imbriqué des milliers de fois (écrit pour piéger, ou engendré) épuise la pile : il figure sans ses
+         symboles, au lieu de faire échouer toute la carte. L'arbre vit hors du ramasse-miettes : il se rend à la main. */
+      try { symbols = collectSymbols(tree); } catch (error) { if (!(error instanceof RangeError)) throw error; } finally { tree.delete?.(); }
       const definitions = [];
       const lines = source.split(/\r?\n/);
       for (const { symbol, row } of symbols.definitions) definitions.push({ symbol, line: row + 1, text: lines[row]?.trim() ?? '' });

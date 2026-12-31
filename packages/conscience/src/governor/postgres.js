@@ -3,6 +3,10 @@ const { prefixOf, requireQueryable } = require('./util');
 const { boundedLimit } = require('./stores');
 
 const DEFAULT_PREFIX = 'astratra_governor';
+/* While a connection is on loan, the pool no longer listens to it: if the database restarts between two queries, its
+   « error » event reaches nobody and stops the whole process. Heard here; the next query fails, and that is enough. */
+const ignoreLost = () => {};
+
 const names = (options) => {
   const p = prefixOf(options, DEFAULT_PREFIX);
   return { proposals: `"${p}_proposals"`, audit: `"${p}_audit"`, spend: `"${p}_spend"`, controls: `"${p}_controls"`, objects: `"${p}_objects"`, versions: `"${p}_versions"`, findings: `"${p}_findings"`, raw: p };
@@ -88,6 +92,7 @@ function createPostgresGovernorStore(db, options) {
   async function withTransaction(fn) {
     if (typeof db.connect !== 'function') return fn(db);
     const client = await db.connect();
+    client.on?.('error', ignoreLost);
     try {
       await client.query('BEGIN');
       const result = await fn(client);
@@ -96,7 +101,7 @@ function createPostgresGovernorStore(db, options) {
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
-    } finally { client.release(); }
+    } finally { client.off?.('error', ignoreLost); client.release(); }
   }
 
   return {

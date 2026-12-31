@@ -380,6 +380,8 @@ export interface WebNativeTool {
   parameters: Record<string, unknown>;
   kind: 'read';
   risk: 'LOW';
+  /** Ce que rend l'outil vient du web : les gardes et la règle de confirmation le traitent comme non fiable. */
+  external: true;
   summary(args?: Record<string, unknown>): Record<string, string>;
   /** images : la capture d'écran, seulement avec { screenshots: true }. */
   run(args: Record<string, unknown>, ctx?: { signal?: AbortSignal }): Promise<{ data: string; sources: WebSource[]; images?: ToolImage[] }>;

@@ -2,6 +2,10 @@
 
 // update() is an atomic read/modify/write boundary. Database adapters must
 // serialize it across processes (Redis CAS, PostgreSQL row/advisory locks).
+/* While a connection is on loan, the pool no longer listens to it: if the database restarts between two queries, its
+   « error » event reaches nobody and stops the whole process. Heard here; the next query fails, and that is enough. */
+const ignoreLost = () => {};
+
 function createMemoryRoutingStore() {
   const states = new Map();
   const pending = new Map();
@@ -66,6 +70,7 @@ function createPostgresRoutingStore({ pool, table = 'ai_routing_state' } = {}) {
     },
     async update(key, change) {
       const connection = await pool.connect();
+      connection.on?.('error', ignoreLost);
       try {
         await connection.query('BEGIN');
         // Lock also protects first insertion; SELECT FOR UPDATE alone does not.
@@ -77,9 +82,9 @@ function createPostgresRoutingStore({ pool, table = 'ai_routing_state' } = {}) {
         await connection.query('COMMIT');
         return value;
       } catch (error) {
-        await connection.query('ROLLBACK');
+        await connection.query('ROLLBACK').catch(() => {});
         throw error;
-      } finally { connection.release(); }
+      } finally { connection.off?.('error', ignoreLost); connection.release(); }
     }
   };
 }

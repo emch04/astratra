@@ -130,6 +130,9 @@ async function* readServerSentEvents(body, { maxEventBytes = MAX_MESSAGE, maxStr
   let buffer = '';
   let total = 0;
   let event = { event: 'message', data: [], id: undefined };
+  // La taille de l'événement en cours, tenue au fil des lignes (retour à la ligne compris) : la recompter à chaque ligne
+  // laissait un serveur hostile figer le processus avec des milliers de « data: » vides.
+  let eventSize = 0;
   const reader = body.getReader();
   try {
     for (;;) {
@@ -145,6 +148,7 @@ async function* readServerSentEvents(body, { maxEventBytes = MAX_MESSAGE, maxStr
         if (line === '') {
           if (event.data.length) yield { event: event.event, data: event.data.join('\n'), id: event.id };
           event = { event: 'message', data: [], id: undefined };
+          eventSize = 0;
           continue;
         }
         if (line.startsWith(':')) continue;
@@ -153,8 +157,9 @@ async function* readServerSentEvents(body, { maxEventBytes = MAX_MESSAGE, maxStr
         let content = colon < 0 ? '' : line.slice(colon + 1);
         if (content.startsWith(' ')) content = content.slice(1);
         if (field === 'data') {
+          eventSize += content.length + 1;
+          if (eventSize > maxEventBytes) throw new McpError(ErrorCode.InvalidRequest, `event larger than ${maxEventBytes} bytes`);
           event.data.push(content);
-          if (event.data.reduce((n, d) => n + d.length, 0) > maxEventBytes) throw new McpError(ErrorCode.InvalidRequest, `event larger than ${maxEventBytes} bytes`);
         } else if (field === 'event') event.event = content;
         else if (field === 'id' && !content.includes('\0')) event.id = content;
       }

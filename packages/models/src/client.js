@@ -83,6 +83,17 @@ function base64ByteLength(text) {
   return (text.length / 4) * 3 - padding;
 }
 
+/* The service counts characters (Python), JavaScript counts UTF-16 units: after an emoji the two no longer agree, and
+   a caller that hides a name by its place would hide the wrong letters. */
+function placesIn(text) {
+  if (!/[\ud800-\udfff]/.test(text)) return (_found, start, end) => ({ start, end });
+  const at = [];
+  let unit = 0;
+  for (const char of text) { at.push(unit); unit += char.length; }
+  at.push(unit);
+  return (found, start, end) => (text.slice(at[start], at[end]) === found ? { start: at[start], end: at[end] } : { start, end });
+}
+
 function normaliseBaseUrl(value) {
   const raw = value || 'http://127.0.0.1:5007';
   let url;
@@ -323,8 +334,9 @@ function createModelsClient(options = {}) {
       const valid = (e) => e && typeof e.text === 'string' && typeof e.label === 'string'
         && isOffset(e.start) && isOffset(e.end) && e.start <= e.end && e.end <= text.length && isNumber(e.score);
       if (!Array.isArray(list) || !list.every(valid)) return null;
+      const place = placesIn(text);
       return {
-        entities: list.map((e) => ({ text: e.text, label: e.label, start: e.start, end: e.end, score: e.score })),
+        entities: list.map((e) => ({ text: e.text, label: e.label, ...place(e.text, e.start, e.end), score: e.score })),
         model: typeof data.model === 'string' ? data.model : null
       };
     });

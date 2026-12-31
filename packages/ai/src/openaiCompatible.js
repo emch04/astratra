@@ -149,6 +149,8 @@ async function askChatModel(target, request, io = {}) {
 }
 
 /* Une réponse en flux, rassemblée dans la forme d'une réponse entière (message, appels d'outils, fin). */
+const MAX_CALLS = 4096;
+
 async function readChatStream(response, report, onFirstByte) {
   let content = '';
   let finish = null;
@@ -167,6 +169,8 @@ async function readChatStream(response, report, onFirstByte) {
     }
     for (const part of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
       const index = Number.isInteger(part.index) ? part.index : calls.length;
+      // A far index would leave a huge hole to walk through, and a negative one a call nobody sees.
+      if (index < 0 || index >= MAX_CALLS) continue;
       const call = calls[index] || (calls[index] = { id: '', function: { name: '', arguments: '' } });
       if (part.id) call.id = part.id;
       if (part.function && part.function.name) call.function.name += part.function.name;
