@@ -38,7 +38,7 @@ function visibleText(html) {
     .replace(/<[^>]+>/g, ' ')
     .replace(/&(#?\w+);/g, (whole, name) => {
       if (ENTITIES[name] !== undefined) return ENTITIES[name];
-      if (/^#\d+$/.test(name)) return String.fromCodePoint(Number(name.slice(1)));
+      if (/^#\d{1,7}$/.test(name) && Number(name.slice(1)) <= 0x10ffff) return String.fromCodePoint(Number(name.slice(1)));
       return whole;
     })
     .replace(/\s+/g, ' ')

@@ -1,5 +1,7 @@
 'use strict';
 
+const { URLSearchParams } = require('node:url');
+
 /**
  * Garde-fou : une suite de tests ne doit JAMAIS pouvoir se brancher sur une base
  * de production. Le test qui vide et remplit une collection est exactement le
@@ -34,15 +36,27 @@ const MANAGED_HOSTS = [
 ];
 const PROD_WORD = /(^|[^a-z0-9])(prod|production|live)([^a-z0-9]|$)/i;
 const TEST_WORD = /(^|[^a-z0-9])(test|tests|testing|e2e|ci)([^a-z0-9]|$)/i;
+const CLOUD_SOCKET = /^\/.*cloudsql|^\/[^/]*\/?[^/:]+:[^/:]+:[^/:]+$/;
 const CONFIGURED_URI_VARIABLES = ['MONGODB_URI', 'MONGO_URL', 'MONGO_URI', 'DATABASE_URL', 'POSTGRES_URL', 'POSTGRES_URI'];
 const URI_PATTERN = /^(mongodb(?:\+srv)?|postgres(?:ql)?):\/\/(?:[^@/]*@)?([^/?]+)(?:\/([^?]*))?(?:\?(.*))?$/i;
 
-function splitHost(entry) {
+/* Le pilote suit ces paramètres de l'adresse AVANT l'hôte écrit devant : « postgresql://u:p@localhost/app?host=… », la
+   forme courante de Cloud SQL, vise la vraie base sous un air de localhost. */
+const HOST_PARAMETERS = new Set(['host', 'hostaddr']);
+function hostsOfQuery(query) {
+  return [...new URLSearchParams(query || '')].filter(([name]) => HOST_PARAMETERS.has(name.toLowerCase())).flatMap(([, value]) => value.split(','));
+}
+
+function splitHost(raw) {
+  const entry = decodeURIComponent(raw).trim();
+  if (entry.startsWith('/')) return entry.toLowerCase();
   const host = entry.startsWith('[') ? entry.slice(1, entry.indexOf(']')) : entry.replace(/:\d+$/, '');
   return host.toLowerCase();
 }
 
 function isLocalHost(host) {
+  /* Un chemin est une prise locale, sauf celles que Cloud SQL pose pour une base hébergée (écartées plus haut). */
+  if (host.startsWith('/')) return true;
   return host === 'localhost' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host)
     || host.endsWith('.localhost') || host.endsWith('.test')
     // Un nom sans point est un service de composition (« mongo », « db »), pas Internet.
@@ -53,11 +67,20 @@ function parseDatabaseUri(uri) {
   const match = URI_PATTERN.exec(String(uri ?? '').trim());
   if (!match) return null;
   const scheme = match[1].toLowerCase();
+  const engine = scheme.startsWith('mongodb') ? 'mongodb' : 'postgres';
+  let hosts;
+  let database;
+  try {
+    hosts = [...match[2].split(','), ...(engine === 'postgres' ? hostsOfQuery(match[4]) : [])].map(splitHost).filter(Boolean);
+    database = match[3] ? decodeURIComponent(match[3]) : '';
+  } catch {
+    return null; // un « % » mal écrit : illisible, donc refusée
+  }
   return {
     scheme,
-    engine: scheme.startsWith('mongodb') ? 'mongodb' : 'postgres',
-    hosts: match[2].split(',').map(splitHost).filter(Boolean),
-    database: match[3] ? decodeURIComponent(match[3]) : ''
+    engine,
+    hosts,
+    database
   };
 }
 
@@ -68,7 +91,7 @@ function assertSafeTestDatabaseUri(uri, { env = process.env, allowRemoteHosts = 
   const info = parseDatabaseUri(uri);
   if (!info || !info.hosts.length) throw new UnsafeTestDatabaseError('INVALID_URI', 'URI de base illisible');
 
-  const managed = info.hosts.find((host) => MANAGED_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`)));
+  const managed = info.hosts.find((host) => MANAGED_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`)) || CLOUD_SOCKET.test(host));
   if (managed) throw new UnsafeTestDatabaseError('MANAGED_PROVIDER', `hôte d'une base hébergée refusé (${managed})`);
   if (info.scheme === 'mongodb+srv') throw new UnsafeTestDatabaseError('SRV_CLUSTER', 'schéma mongodb+srv : cluster distant refusé');
 

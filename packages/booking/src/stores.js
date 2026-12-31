@@ -19,6 +19,10 @@ const { randomUUID } = require('node:crypto');
 
 const STORE_METHODS = ['listBookings', 'getBooking', 'transaction'];
 
+/* While a connection is on loan, the pool no longer listens to it: if the database restarts between two queries, its
+   « error » event reaches nobody and stops the whole process. Heard here; the next query fails, and that is enough. */
+const ignoreLost = () => {};
+
 function assertBookingStore(store) {
   for (const methode of STORE_METHODS) {
     if (typeof store?.[methode] !== 'function') throw new TypeError(`store.${methode} doit être une fonction.`);
@@ -219,6 +223,7 @@ function createPostgresBookingStore({ pool, prefix = 'booking_' } = {}) {
       await preparer();
       const ids = ordonner(resourceIds);
       const client = await pool.connect();
+      client.on?.('error', ignoreLost);
       try {
         await client.query('BEGIN');
         for (const id of ids) await client.query(`INSERT INTO ${tVerrous} (resource_id) VALUES ($1) ON CONFLICT DO NOTHING`, [id]);
@@ -230,6 +235,7 @@ function createPostgresBookingStore({ pool, prefix = 'booking_' } = {}) {
         await client.query('ROLLBACK').catch(() => {});
         throw erreur;
       } finally {
+        client.off?.('error', ignoreLost);
         client.release();
       }
     }

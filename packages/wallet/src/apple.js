@@ -6,6 +6,11 @@ const { NOMS_OPTIONS } = require('./pkpass/options');
 const APNS_PRODUCTION = 'https://api.push.apple.com';
 const JETON_DE_NOTIFICATION = /^[0-9a-f]{8,400}$/i;
 
+/* Un 400 dit aussi « mauvais sujet » ou « certificat » : c'est notre réglage, pas l'appareil. Oublier le jeton dans ce
+   cas effacerait toutes les inscriptions d'un coup, et plus aucune carte ne se mettrait à jour. */
+const MOTIFS_DE_JETON = ['BadDeviceToken', 'DeviceTokenNotForTopic', 'Unregistered', 'ExpiredToken'];
+const jetonMort = (error) => error.status === 410 || (error.status === 400 && (!error.reason || MOTIFS_DE_JETON.includes(error.reason)));
+
 /* Un QR code quand le format n'est pas dit ; ce qui n'est pas un objet est
    laissé tel quel, pour être refusé avec un message clair. */
 function avecFormatParDefaut(code) {
@@ -141,7 +146,7 @@ function createApplePasses({
  * Rejette avec `error.status` : 400 et 410 veulent dire que le jeton est mort
  * et doit être oublié.
  */
-function sendApplePassUpdate(pushToken, { certificate, privateKey, passphrase, passTypeIdentifier, connect = http2.connect, host = APNS_PRODUCTION }) {
+function sendApplePassUpdate(pushToken, { certificate, privateKey, passphrase, passTypeIdentifier, connect = http2.connect, host = APNS_PRODUCTION, timeoutMs = 20_000 }) {
   return new Promise((resolve, reject) => {
     /* Le jeton vient d'un appareil, par une route que tout porteur de carte peut appeler : il n'entre dans le chemin
        que s'il a la forme d'un jeton d'appareil. Sinon c'est un jeton à oublier (400), sans rien envoyer. */
@@ -152,23 +157,35 @@ function sendApplePassUpdate(pushToken, { certificate, privateKey, passphrase, p
       return;
     }
     const session = connect(host, { cert: certificate, key: privateKey, passphrase });
-    session.once('error', reject);
+    let fini = false;
+    const terminer = (issue, valeur) => {
+      if (fini) return;
+      fini = true;
+      clearTimeout(limite);
+      if (typeof session.destroy === 'function') session.destroy(); else session.close();
+      issue(valeur);
+    };
+    /* Sans limite, un service muet garderait l'envoi et sa connexion pour toujours. */
+    const limite = setTimeout(() => terminer(reject, new Error(`APNs n'a pas répondu en ${timeoutMs} ms`)), timeoutMs);
+    /* L'écoute reste : une seconde erreur que personne n'entend arrêterait le processus. */
+    session.on('error', (error) => terminer(reject, error));
     const requete = session.request({
       ':method': 'POST',
       ':path': `/3/device/${pushToken}`,
       'apns-topic': passTypeIdentifier
     });
     let statut;
+    let corps = '';
     requete.on('response', (headers) => { statut = Number(headers[':status']); });
-    requete.on('error', reject);
+    requete.on('error', (error) => terminer(reject, error));
+    /* Le corps se lit même quand il ne sert pas : sans lecteur, un refus d'Apple ne finissait jamais. */
+    requete.on('data', (morceau) => { if (corps.length < 4096) corps += morceau; });
     requete.on('end', () => {
-      session.close();
-      if (statut >= 200 && statut < 300) resolve(statut);
-      else {
-        const error = new Error(`APNs a répondu ${statut || 'sans statut'}`);
-        error.status = statut;
-        reject(error);
-      }
+      if (statut >= 200 && statut < 300) return terminer(resolve, statut);
+      const error = new Error(`APNs a répondu ${statut || 'sans statut'}`);
+      error.status = statut;
+      try { error.reason = JSON.parse(corps).reason; } catch { /* refus sans motif lisible */ }
+      return terminer(reject, error);
     });
     requete.end('{}');
   });
@@ -185,7 +202,7 @@ async function notifyApplePass({ registrations, passTypeIdentifier, serialNumber
     try {
       await sendApplePassUpdate(pushToken, { ...apns, passTypeIdentifier });
     } catch (error) {
-      if ([400, 410].includes(error.status)) {
+      if (jetonMort(error)) {
         await registrations.forgetPushToken(pushToken);
         return;
       }

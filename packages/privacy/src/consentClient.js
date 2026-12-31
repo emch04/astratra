@@ -59,6 +59,13 @@ function createConsentClient(options = {}) {
   /* Raised by every decision taken on screen: a load that left before it must
      not overwrite it when it comes back. */
   let generation = 0;
+  /* The person the app is about now. `remote` speaks for whoever is signed in: an answer that arrives after a change of
+     account belongs to the new one, and pushing the old one's « yes » would record a consent nobody gave. */
+  let wanted = null;
+  const stale = (id) => {
+    const signedIn = currentSubject();
+    return wanted !== id || (signedIn !== null && signedIn !== undefined && String(signedIn) !== id);
+  };
 
   function publish(next) {
     state = next;
@@ -106,20 +113,24 @@ function createConsentClient(options = {}) {
 
   /** The account's decision, local and remote merged. Without refresh, a loaded account costs no request. */
   function load(subject, { refresh = false } = {}) {
-    if (subject === null || subject === undefined) return Promise.resolve(null);
+    if (subject === null || subject === undefined) { wanted = null; return Promise.resolve(null); }
     const id = String(subject);
+    wanted = id;
     if (!refresh && state.subject === id && state.loaded) return Promise.resolve(state.decision);
     if (loading && loading.subject === id) return loading.promise;
     const started = generation;
     const promise = (async () => {
       const localCopy = await readLocal(id);
+      if (stale(id)) return localCopy;
       if (started === generation && (state.subject !== id || !state.loaded)) {
         publish({ subject: id, decision: localCopy, loaded: true });
       }
       const remoteCopy = await readRemote();
+      if (stale(id)) return localCopy;
       const { kept, push: mustPush } = mergeDecisions(localCopy, remoteCopy);
       if (started !== generation) return state.subject === id ? state.decision : kept;
       if (kept && kept !== localCopy) await writeLocal(id, kept);
+      if (stale(id)) return kept;
       if (mustPush && kept) void push(kept);
       publish({ subject: id, decision: kept, loaded: true });
       return kept;
@@ -135,6 +146,7 @@ function createConsentClient(options = {}) {
     const id = String(subject);
     const decision = newDecision(Boolean(granted), version, now());
     generation += 1;
+    wanted = id;
     publish({ subject: id, decision, loaded: true });
     await writeLocal(id, decision);
     await push(decision);

@@ -79,7 +79,7 @@ function createCurrencies(extra = {}) {
   return {
     codes: () => Object.keys(decimales),
     decimals(code) {
-      if (!(code in decimales)) throw new LedgerError('UNKNOWN_CURRENCY', `Devise inconnue : ${code}.`);
+      if (!Object.hasOwn(decimales, code)) throw new LedgerError('UNKNOWN_CURRENCY', `Devise inconnue : ${code}.`);
       return decimales[code];
     },
     /** Montant en plus petite unité → texte lisible "1234.56". */

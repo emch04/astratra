@@ -22,6 +22,7 @@ const { createMemoryLedgerStore } = require('./memoryStore');
 
 const TYPES_JOURNAL = Object.freeze(['purchase', 'sale', 'bank', 'cash', 'general', 'opening']);
 const NATURES_ACTEUR = Object.freeze(['human', 'ai', 'system']);
+const NATURES_RESERVEES = Object.freeze(['closing', 'opening', 'reversal', 'exchange-difference']);
 
 function lettres(n) {
   let texte = '';
@@ -127,6 +128,10 @@ function createLedger(options = {}) {
   /** Transforme une saisie en écriture brouillon vérifiée. */
   async function preparer(tx, saisie, id) {
     if (!saisie || typeof saisie !== 'object') throw new LedgerError('INVALID_ENTRY', 'Écriture attendue.');
+    // Ces marques retirent une écriture des états (clôture) ou la rangent dans l'ouverture : seul le grand livre les pose.
+    if (saisie.meta && NATURES_RESERVEES.includes(saisie.meta.kind)) {
+      throw new LedgerError('RESERVED_META', `meta.kind « ${saisie.meta.kind} » est réservé au grand livre.`);
+    }
     const j = await journal(tx, saisie.journal);
     if (j.type === 'opening') throw new LedgerError('RESERVED_JOURNAL', 'Le journal des à-nouveaux est réservé à la clôture.');
     verifierDate(saisie.date);
@@ -797,7 +802,7 @@ function createLedger(options = {}) {
       return ecrire(async (tx) => {
         const c = await compte(tx, account);
         if (c.class !== 5) throw new LedgerError('INVALID_STATEMENT', `Le compte ${account} n'est pas un compte de trésorerie.`);
-        const existantes = new Map((await tx.listStatementLines({ account })).map((l) => [l.id, l]));
+        const existantes = new Map((await tx.listStatementLines({})).map((l) => [l.id, l]));
         const nouvelles = [];
         let ignorees = 0;
         for (const brute of lines || []) {
@@ -814,12 +819,13 @@ function createLedger(options = {}) {
           };
           const deja = existantes.get(ligne.id);
           if (deja) {
-            if (deja.date !== ligne.date || deja.amount !== ligne.amount) {
+            if (deja.account !== account || deja.date !== ligne.date || deja.amount !== ligne.amount) {
               throw new LedgerError('DUPLICATE_STATEMENT_LINE', `La ligne de relevé ${ligne.id} existe avec un autre contenu.`);
             }
             ignorees += 1;
             continue;
           }
+          existantes.set(ligne.id, ligne);
           nouvelles.push(ligne);
         }
         await tx.insertStatementLines(nouvelles);
@@ -831,10 +837,13 @@ function createLedger(options = {}) {
     async matchStatement(idsReleve, idsLignes, { actor } = {}) {
       verifierActeur(actor);
       return ecrire(async (tx) => {
-        const releve = idsReleve.map((idR) => {
+        // Une ligne citée deux fois compterait double, et pointerait un relevé sur la moitié de son montant.
+        const releve = [...new Set(Array.isArray(idsReleve) ? idsReleve : [])].map((idR) => {
           if (typeof idR !== 'string') throw new LedgerError('INVALID_STATEMENT', 'Identifiant de relevé attendu.');
           return idR;
         });
+        const demandees = [...new Set(Array.isArray(idsLignes) ? idsLignes : [])];
+        if (!releve.length || !demandees.length) throw new LedgerError('INVALID_STATEMENT', 'Au moins une ligne de relevé et une ligne du grand livre.');
         const toutes = await tx.listStatementLines({});
         const choisies = releve.map((idR) => {
           const l = toutes.find((x) => x.id === idR);
@@ -844,7 +853,7 @@ function createLedger(options = {}) {
         });
         const compteBanque = choisies[0].account;
         if (choisies.some((l) => l.account !== compteBanque)) throw new LedgerError('INVALID_STATEMENT', 'Lignes de relevé de comptes différents.');
-        const lignes = await lignesParId(tx, idsLignes);
+        const lignes = await lignesParId(tx, demandees);
         if (lignes.some((l) => l.account !== compteBanque)) throw new LedgerError('INVALID_STATEMENT', `Les lignes du grand livre doivent être sur ${compteBanque}.`);
         const dejaPointees = new Set(toutes.flatMap((l) => l.matchedLineIds));
         const conflit = lignes.find((l) => dejaPointees.has(l.id));
@@ -911,16 +920,22 @@ function createLedger(options = {}) {
       verifierDate(date);
       return lire(async (tx) => {
         await compte(tx, account);
-        const releve = (await tx.listStatementLines({ account })).filter((l) => l.date <= date);
-        const pointees = new Set((await tx.listStatementLines({ account })).flatMap((l) => l.matchedLineIds));
+        const toutes = await tx.listStatementLines({ account });
+        const releve = toutes.filter((l) => l.date <= date);
         const livre = [];
         for (const e of await ecrituresValidees(tx, { to: date })) {
           for (const l of e.lines) if (l.account === account) livre.push({ lineId: l.id, number: e.number, date: e.date, label: l.label, amount: l.debit - l.credit });
         }
         const soldeLivre = somme(livre.map((l) => l.amount));
         const soldeReleve = statementBalance === undefined ? somme(releve.map((l) => l.amount)) : verifierMontant(statementBalance, 'statementBalance');
+        // À cette date, un pointage ne compte que si tout son groupe est déjà passé, au livre comme sur le relevé : un
+        // chèque de janvier débité en février reste en suspens au 31 janvier, même pointé depuis.
+        const auLivre = new Set(livre.map((l) => l.lineId));
+        const enSuspens = new Set(toutes.filter((l) => l.date > date || l.matchedLineIds.some((idL) => !auLivre.has(idL))).map((l) => l.matchGroup));
+        const acquises = releve.filter((l) => l.matchedLineIds.length && !enSuspens.has(l.matchGroup));
+        const pointees = new Set(acquises.flatMap((l) => l.matchedLineIds));
         const nonPointeesLivre = livre.filter((l) => !pointees.has(l.lineId));
-        const nonPointeesReleve = releve.filter((l) => !l.matchedLineIds.length);
+        const nonPointeesReleve = releve.filter((l) => !acquises.includes(l));
         const rapproche = soldeLivre - somme(nonPointeesLivre.map((l) => l.amount)) + somme(nonPointeesReleve.map((l) => l.amount));
         return {
           account,
@@ -1034,7 +1049,7 @@ function createLedger(options = {}) {
         if (c.reconcile) {
           if (lettrees.has(l.id)) continue;
           const partiel = partielles.get(l.id);
-          const cle = partiel ? `p|${partiel.code}` : `l|${l.id}`;
+          const cle = partiel ? `p|${partiel.code}|${l.currency}` : `l|${l.id}`; // jamais deux devises dans un même total
           ajouter(cle, { ...base, label: partiel ? `${libelle} (lettrage partiel ${partiel.letters})` : `${libelle} — ${l.label || e.label}` }, l.debit - l.credit, l.amountCurrency, l.id);
         } else {
           ajouter(`s|${l.account}|${l.partner || ''}|${l.currency}`, { ...base, label: libelle }, l.debit - l.credit, l.amountCurrency, null);

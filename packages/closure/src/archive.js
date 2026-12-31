@@ -18,8 +18,25 @@
 const DEFAULT_NEVER_EXPORT = [
   'password', 'passwordHash', 'refreshToken', 'tokenVersion', 'otp',
   'apiKey', 'secretKey', 'webhookSecret', 'privateKey', 'credential',
-  'pushSubscriptions', '__v'
+  'pushSubscriptions', '__v',
+  'refreshTokens', 'accessToken', 'sessionToken', 'tokenHash', 'resetToken', 'resetPasswordToken',
+  'passwordResetToken', 'verificationToken', 'totpSecret', 'otpSecret', 'mfaSecret', 'twoFactorSecret',
+  'recoveryCodes', 'backupCodes', 'clientSecret'
 ];
+
+/* « passwordHash », « password_hash » and « PASSWORD-HASH » are one field: only the way of writing it changes. */
+const nameOf = (field) => String(field).toLowerCase().replace(/(?<=[a-z0-9])[_-]+(?=[a-z0-9])/g, '');
+
+/* A row given as an ORM object (Mongoose, Sequelize) keeps its fields one level down, where the names below would not
+   see them: its plain form is read instead. */
+function plain(document) {
+  for (const method of ['toObject', 'toJSON']) {
+    if (typeof document[method] !== 'function') continue;
+    const row = document[method]();
+    if (row && typeof row === 'object' && !Array.isArray(row)) return row;
+  }
+  return document;
+}
 
 /**
  * @param {object} [options]
@@ -28,6 +45,7 @@ const DEFAULT_NEVER_EXPORT = [
  */
 function createScrubber(options = {}) {
   const banned = new Set([...(options.neverExport || DEFAULT_NEVER_EXPORT), ...(options.alsoNever || [])]);
+  const bannedNames = new Set([...banned].map(nameOf));
 
   /** Strip the banned fields from one document. Shallow on purpose: archives
       are rows, and a row's secrets live at the top level. Nested payloads you
@@ -35,8 +53,8 @@ function createScrubber(options = {}) {
   function scrub(document) {
     if (!document || typeof document !== 'object' || Array.isArray(document)) return document;
     const clean = {};
-    for (const [key, value] of Object.entries(document)) {
-      if (banned.has(key)) continue;
+    for (const [key, value] of Object.entries(plain(document))) {
+      if (bannedNames.has(nameOf(key))) continue;
       clean[key] = value;
     }
     return clean;

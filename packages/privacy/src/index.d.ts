@@ -116,6 +116,8 @@ export interface ErasureStore {
   create(data: Record<string, unknown>): Promise<ErasureRequest>;
   find(id: string): Promise<ErasureRequest | null>;
   update(id: string, patch: Record<string, unknown>): Promise<ErasureRequest | null>;
+  /** Changes the record in one step if its status is still one of these; null otherwise. Give it when several processes share the store. */
+  claim?(id: string, fromStatuses: string[], patch: Record<string, unknown>): Promise<ErasureRequest | null>;
   list?(filter?: Record<string, unknown>): Promise<ErasureRequest[]>;
 }
 

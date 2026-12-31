@@ -73,7 +73,7 @@ function verifierCompte(compte) {
  * (associations, ONG, entités à but non lucratif).
  */
 function loadChart(id) {
-  if (!PROFILS[id]) {
+  if (!Object.hasOwn(PROFILS, id)) {
     throw new LedgerError('UNKNOWN_CHART', `Plan inconnu : ${id}. Plans livrés : ${Object.keys(PROFILS).join(', ')}.`);
   }
   if (!cache.has(id)) {

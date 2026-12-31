@@ -16,6 +16,10 @@
  *   numéro est unique par entité (contrainte UNIQUE).
  */
 
+/* While a connection is on loan, the pool no longer listens to it: if the database restarts between two queries, its
+   « error » event reaches nobody and stops the whole process. Heard here; the next query fails, and that is enough. */
+const ignoreLost = () => {};
+
 function verifierPrefixe(prefixe) {
   if (!/^[a-z_][a-z0-9_]{0,40}$/.test(prefixe)) throw new Error(`@astratra/ledger : préfixe de table invalide « ${prefixe} ».`);
   return prefixe;
@@ -213,6 +217,7 @@ function createPostgresLedgerStore({ pool, tablePrefix = 'ledger' } = {}) {
     kind: 'postgres',
     async transaction(entite, fn) {
       const client = await pool.connect();
+      client.on?.('error', ignoreLost);
       try {
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${p}:${entite}`]);
@@ -220,9 +225,10 @@ function createPostgresLedgerStore({ pool, tablePrefix = 'ledger' } = {}) {
         await client.query('COMMIT');
         return resultat;
       } catch (erreur) {
-        await client.query('ROLLBACK');
+        await client.query('ROLLBACK').catch(() => {});
         throw erreur;
       } finally {
+        client.off?.('error', ignoreLost);
         client.release();
       }
     },

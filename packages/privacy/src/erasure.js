@@ -74,6 +74,31 @@ function createErasureWorkflow(options = {}) {
     throw new ErasureError(`This request has already been ${record.status}.`, 409);
   }
 
+  /*
+   * ONE DECISION PER REQUEST. Read as pending, then written: two people deciding together both read "pending", and an
+   * operation nobody can undo ran twice. In this process a request is decided by one call at a time; between processes
+   * the store decides in one step, with claim(id, fromStatuses, patch) — the record, or null when it is no longer pending.
+   */
+  const deciding = new Set();
+  async function take(id, patch) {
+    if (deciding.has(String(id))) throw new ErasureError('This request is already being decided.', 409);
+    deciding.add(String(id));
+    if (typeof store.claim !== 'function') return null;
+    let claimed;
+    try {
+      claimed = await store.claim(id, [PENDING], patch);
+      if (!claimed) assertPending(await load(id));
+    } catch (error) {
+      deciding.delete(String(id));
+      throw error;
+    }
+    if (!claimed) {
+      deciding.delete(String(id));
+      throw new ErasureError('This request is already being decided.', 409);
+    }
+    return claimed;
+  }
+
   /**
    * A human approves — and the erasure runs.
    *
@@ -95,6 +120,7 @@ function createErasureWorkflow(options = {}) {
     }
 
     const decided = { reviewedBy, reviewedAt: now(), reviewNote: note || null };
+    await take(id, { ...decided, status: APPROVED });
 
     try {
       const result = await erase(record);
@@ -105,6 +131,8 @@ function createErasureWorkflow(options = {}) {
       await store.update(id, { ...decided, status: FAILED, failedAt: now(), failureReason: error.message });
       logger.error(`[privacy] erasure FAILED for ${record.subject}: ${error.message}`);
       throw error;
+    } finally {
+      deciding.delete(String(id));
     }
   }
 
@@ -117,11 +145,15 @@ function createErasureWorkflow(options = {}) {
       throw new ErasureError('A rejection must record who rejected it.');
     }
 
-    const done = await store.update(id, {
-      status: REJECTED, reviewedBy, reviewedAt: now(), reviewNote: note || null
-    });
-    logger.info(`[privacy] erasure rejected for ${record.subject} (by ${reviewedBy})`);
-    return done;
+    const decision = { status: REJECTED, reviewedBy, reviewedAt: now(), reviewNote: note || null };
+    const claimed = await take(id, decision);
+    try {
+      const done = claimed || await store.update(id, decision);
+      logger.info(`[privacy] erasure rejected for ${record.subject} (by ${reviewedBy})`);
+      return done;
+    } finally {
+      deciding.delete(String(id));
+    }
   }
 
   /** What is waiting for a human. */

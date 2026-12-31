@@ -106,7 +106,7 @@ const DEFAULT_PATTERNS = [
      "[ABC]" must still go. */
   {
     name: 'inline-secret',
-    pattern: new RegExp(`\\b(${SECRET_LABEL})(["']?\\s*[:=]\\s*["']?)(?!\\[(?:REDACTED|API KEY|JWT|PRIVATE KEY)\\])([^"'\\s,;}]+)`, 'gi'),
+    pattern: new RegExp(`(?<![A-Za-z0-9_-])(${SECRET_LABEL})(["']?\\s*[:=]\\s*["']?)(?!\\[(?:REDACTED|API KEY|JWT|PRIVATE KEY)\\])([^"'\\s,;}]+)`, 'gi'),
     replacement: (_match, label, separator) => `${label}${separator}[REDACTED]`
   },
   { name: 'email', pattern: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, replacement: '[EMAIL]' },
@@ -134,6 +134,80 @@ const DEFAULT_PATTERNS = [
     validate: (match) => !LOOKS_LIKE_DATE.test(match)
   }
 ];
+
+/*
+ * A LOG LINE IS WRITTEN BY WHOEVER SENDS THE REQUEST. Read as they are written, five of these patterns start again at
+ * every character of a long run and cost the square of its length: 100 KB of "a-a-a-" held the process ten seconds.
+ * Each one has a reader below that finds the same matches in one pass; the pattern stays the public description, and a
+ * caller's own patterns run as given.
+ */
+const byName = (name) => DEFAULT_PATTERNS.find((entry) => entry.name === name).pattern;
+const sticky = (source, flags = '') => new RegExp(source, `y${flags}`);
+const matchAt = (regex, text, index) => {
+  regex.lastIndex = index;
+  return regex.exec(text);
+};
+
+/* From an anchor every match holds ("@", "://"), back over the characters that may precede it, never past the last match. */
+function findAround(text, anchor, before, after, startOf = (start) => start) {
+  const found = [];
+  let floor = 0;
+  for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) {
+    const tail = matchAt(after, text, at);
+    if (!tail) continue;
+    let start = at;
+    while (start > floor && before.test(text[start - 1])) start -= 1;
+    start = startOf(start, at, text);
+    if (start >= at) continue;
+    const end = at + tail[0].length;
+    found.push({ index: start, end, groups: [text.slice(start, at + anchor.length)] });
+    floor = end;
+    at = end - 1;
+  }
+  return found;
+}
+
+const WORD = /[A-Za-z0-9_]/;
+/* The first letter of the scheme that opens a word, as "\b[a-z]" does. */
+const schemeStart = (start, at, text) => {
+  for (let i = start; i < at; i += 1) if (/[a-z]/i.test(text[i]) && (i === 0 || !WORD.test(text[i - 1]))) return i;
+  return at;
+};
+
+function findPrivateKeys(text) {
+  const found = [];
+  const begin = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
+  const finish = /-----END [A-Z ]*PRIVATE KEY-----/g;
+  for (let head = begin.exec(text); head; head = begin.exec(text)) {
+    finish.lastIndex = begin.lastIndex;
+    const foot = finish.exec(text);
+    if (!foot) break;
+    found.push({ index: head.index, end: finish.lastIndex, groups: [] });
+    begin.lastIndex = finish.lastIndex;
+  }
+  return found;
+}
+
+/* Three runs joined by dots, the second opening with "eyJ"; the token starts at the first "eyJ" of the first run that opens a word. */
+function findJwts(text) {
+  const found = [];
+  const runs = /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]+)\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+/g;
+  for (let match = runs.exec(text); match; match = runs.exec(text)) {
+    const first = match[1];
+    let start = first.indexOf('eyJ');
+    while (start > 0 && WORD.test(first[start - 1])) start = first.indexOf('eyJ', start + 1);
+    if (start !== -1 && first.length - start >= 8) found.push({ index: match.index + start, end: runs.lastIndex, groups: [] });
+    else runs.lastIndex = match.index + first.length + 1;
+  }
+  return found;
+}
+
+const READERS = new Map([
+  [byName('private-key'), findPrivateKeys],
+  [byName('jwt'), findJwts],
+  [byName('url-credentials'), (text) => findAround(text, '://', /[a-z0-9+.-]/i, sticky('://[^\\s/:@]+:[^\\s/@]+@'), schemeStart)],
+  [byName('email'), (text) => findAround(text, '@', /[a-zA-Z0-9._%+-]/, sticky('@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}'))]
+]);
 
 /** Field names whose VALUE is always a secret, whatever it looks like. */
 const DEFAULT_SECRET_KEYS = [
@@ -185,12 +259,21 @@ function createRedactor(options = {}) {
     /* A global regex carries lastIndex between calls; reusing one without
        resetting it skips matches on every second string. */
     pattern.lastIndex = 0;
-    return text.replace(pattern, (...args) => {
+    const put = (...args) => {
       const match = args[0];
       if (validate && !validate(match)) return match;
       if (onHit) onHit(entry);
       return typeof replacement === 'function' ? replacement(...args) : replacement;
-    });
+    };
+    const reader = READERS.get(pattern);
+    if (!reader) return text.replace(pattern, put);
+    let out = '';
+    let from = 0;
+    for (const { index, end, groups } of reader(text)) {
+      out += text.slice(from, index) + put(text.slice(index, end), ...groups, index, text);
+      from = end;
+    }
+    return out + text.slice(from);
   }
 
   function redactString(text, onHit) {

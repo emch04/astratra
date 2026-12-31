@@ -26,6 +26,12 @@ function createMemoryErasureStore() {
       Object.assign(record, patch);
       return clone(record);
     },
+    async claim(id, fromStatuses, patch) {
+      const record = records.get(String(id));
+      if (!record || !fromStatuses.includes(record.status)) return null;
+      Object.assign(record, patch);
+      return clone(record);
+    },
     async list(filter = {}) {
       return [...records.values()]
         .filter((record) => Object.entries(filter).every(([key, value]) => record[key] === value))

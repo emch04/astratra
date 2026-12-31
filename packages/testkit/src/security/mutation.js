@@ -41,7 +41,7 @@ function runMutations({ cwd = process.cwd(), cases, command = ['npm', ['test']],
     process.once('SIGTERM', onSignal);
     let run;
     try {
-      fs.writeFileSync(file, original.replace(mutation.before, mutation.after));
+      fs.writeFileSync(file, original.replace(mutation.before, () => mutation.after));
       run = spawnSync(program, args, { cwd, env, encoding: 'utf8', timeout: timeoutMs, shell: false });
     } finally {
       restore();

@@ -197,6 +197,8 @@ export interface ApnsOptions {
   passTypeIdentifier: string;
   connect?: (...args: unknown[]) => unknown;
   host?: string;
+  /** Au-delà, l'envoi est abandonné (20 s par défaut). */
+  timeoutMs?: number;
 }
 
 export function sendApplePassUpdate(pushToken: string, options: ApnsOptions): Promise<number>;
