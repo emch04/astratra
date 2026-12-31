@@ -68,9 +68,9 @@ function assertCanCreate(targetDir, force) {
 
 function packageJson(projectName, template, bricks = []) {
   const dependencies = {
-    '@astratra/ai': '^2.2.1',
+    '@astratra/ai': '^2.4.0',
     '@astratra/core': '^1.3.2',
-    '@astratra/saas-kit': '^3.2.0',
+    '@astratra/saas-kit': '^3.2.1',
     '@astratra/security': '^1.21.0'
   };
   // Scaffolded (api/stores/mongo.js, api/db/mongo.js) but not wired into

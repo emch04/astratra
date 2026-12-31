@@ -34,8 +34,10 @@ function NotificationBridge() {
   useEffect(() => {
     if (!user || IN_EXPO_GO) return undefined;
     let stop: (() => void) | undefined;
-    void push.startListeners(user.role).then((dispose) => { stop = dispose; });
-    return () => { if (stop) stop(); };
+    let gone = false;
+    // Signed out before the listeners were ready: they are removed as soon as they are.
+    void push.startListeners(user.role).then((dispose) => { if (gone) dispose(); else stop = dispose; });
+    return () => { gone = true; if (stop) stop(); };
   }, [user]);
 
   return null;
