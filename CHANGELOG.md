@@ -3,6 +3,46 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
+## 2026-12-31 — Revue de sécurité : vingt-trois paquets (à publier)
+
+`security` 1.22.0, `native` 1.2.0, `privacy` 1.2.0, `wallet` 1.3.0, `testkit` 2.1.2, `mcp` 1.1.2, `ai` 2.4.1, `agent` 1.6.1, `conscience` 1.5.4,
+`models` 1.3.2, `i18n-server` 1.1.1, `closure` 1.1.1, `voice` 1.2.1, `live` 1.3.1, `react` 1.1.1, `saas-kit` 3.2.2, `saas-kit-ui` 1.5.1,
+`store-postgres` 1.2.2, `booking` 1.1.2, `ledger` 1.1.1, `repomap` 1.1.1, `web-search` 1.2.4 et `create-astratra-app` 1.15.1.
+
+### Ajouté
+- **security** : `isFamilyRevoked(familyId)`, facultatif, dans le magasin des jetons de renouvellement. À donner avec toute base partagée.
+- **privacy** : `claim(id, fromStatuses, patch)`, facultatif, dans le magasin des effacements. À donner quand plusieurs processus le partagent.
+- **native** : `clear()` sur le cache des médias et celui des images, à appeler à la déconnexion ; `mark()` et `save(tokens, { since })` sur la
+  session. `save` rend `false` quand la session a été fermée entre-temps.
+- **wallet** : `timeoutMs` pour les envois à Apple (20 s par défaut).
+
+### Corrigé
+- **security** : un jeton de renouvellement volé et renouvelé sans arrêt ne survit plus à « tout déconnecter » ni à un nouveau mot de passe. Deux
+  inscriptions simultanées ne cassent plus la chaîne du journal scellé.
+- **saas-kit** : une connexion ou un renouvellement commencés avant une révocation et finis après ne donnent plus de session. Plancher
+  `@astratra/security` relevé à `^1.22.0`.
+- **ai** : une réponse contenant un objet JSON jamais refermé, ou un appel d'outil à un rang démesuré, ne bloque plus le serveur. Les places d'un
+  nom trouvé restent justes après un emoji (**models** aussi).
+- **mcp** : un flux fait de milliers de lignes vides ne fige plus le processus.
+- **live** : deux changements de mode rapprochés ne font plus sortir le son d'un appel confidentiel. Sans modèle local pour la langue, un message
+  « fallback » le dit. Les minutes épuisées le restent après une panne de la base. La confirmation parlée lit toutes les écritures.
+- **voice** : un Piper en panne ou une longue lecture annulée n'arrêtent plus le serveur ; la cadence d'un WAV est limitée (4 à 384 kHz).
+- **native**, **react**, **saas-kit-ui** : une réponse partie avant la déconnexion ne rouvre plus la session. Un chemin « //hôte » n'envoie plus
+  le jeton CSRF à un autre site. La page de connexion de `saas-kit-ui` arrive vide, et la déconnexion ferme aussi la session du serveur.
+- **privacy** : le nettoyage des journaux lit le texte en une passe ; deux approbations simultanées ne lancent plus deux effacements ; un
+  consentement reste au compte qui l'a donné.
+- **ledger** : les marques de clôture sont réservées au grand livre ; une ligne pointée deux fois ne compte qu'une fois ; le rapprochement à une
+  date passée est juste ; un report de lettrage par devise.
+- **closure** : l'archive ne contient plus l'empreinte du mot de passe, ni le second facteur, quelle que soit l'écriture du champ.
+- **conscience** : effacer une personne va jusqu'au bout au-delà de 10 000 éléments ; un essai qui a tourné reste compté dans le budget.
+- **wallet** : un refus d'Apple est rendu tout de suite ; un mauvais réglage n'efface plus les inscriptions.
+- **agent**, **ai**, **booking**, **conscience**, **ledger**, **store-postgres** : une base PostgreSQL qui redémarre n'arrête plus le processus.
+- **web-search** : la description de recherche d'un site est lue sans retour en arrière ; les outils de `nativeTools` sont marqués `external`.
+- **i18n-server** : une entité HTML hors limites ne fait plus échouer le contrôle des fuites de langue.
+- **repomap** : un fichier trop imbriqué ne fait plus échouer la carte du dépôt.
+- **testkit** : la garde des bases d'essai lit aussi `?host=` : une base hébergée ne passe plus pour locale.
+- **create-astratra-app** : les écouteurs de notifications sont retirés après une déconnexion rapide ; versions demandées alignées.
+
 ## 2026-12-28 — `@astratra/saas-kit` 3.2.1 (à publier)
 
 ### Corrigé

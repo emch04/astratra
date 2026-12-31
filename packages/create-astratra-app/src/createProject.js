@@ -68,10 +68,10 @@ function assertCanCreate(targetDir, force) {
 
 function packageJson(projectName, template, bricks = []) {
   const dependencies = {
-    '@astratra/ai': '^2.4.0',
+    '@astratra/ai': '^2.4.1',
     '@astratra/core': '^1.3.2',
-    '@astratra/saas-kit': '^3.2.1',
-    '@astratra/security': '^1.21.0'
+    '@astratra/saas-kit': '^3.2.2',
+    '@astratra/security': '^1.22.0'
   };
   // Scaffolded (api/stores/mongo.js, api/db/mongo.js) but not wired into
   // api/server.js by default — the project starts on the in-memory store.
@@ -85,7 +85,7 @@ function packageJson(projectName, template, bricks = []) {
   const devDependencies = {};
 
   if (template === 'fullstack') {
-    dependencies['@astratra/saas-kit-ui'] = '^1.5.0';
+    dependencies['@astratra/saas-kit-ui'] = '^1.5.1';
     dependencies.react = '^19.0.0';
     dependencies['react-dom'] = '^19.0.0';
     devDependencies['@vitejs/plugin-react'] = '^4.3.4';

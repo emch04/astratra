@@ -179,7 +179,7 @@ export const webhook = createWebhookHandler({
 
   privacy: {
     package: '@astratra/privacy',
-    version: '^1.1.0',
+    version: '^1.2.0',
     summary: 'droit d’accès, droit à l’oubli, nettoyage des journaux',
     file: 'api/bricks/privacy.js',
     contents: () => `import {
@@ -250,7 +250,7 @@ export async function fetchWithGuards(key, call) {
 
   'i18n-server': {
     package: '@astratra/i18n-server',
-    version: '^1.1.0',
+    version: '^1.1.1',
     summary: 'messages du serveur traduits, audit de lisibilité',
     file: 'api/bricks/i18n.js',
     contents: () => `import {
@@ -313,7 +313,7 @@ export function renderInvoice(doc, invoice) {
 
   closure: {
     package: '@astratra/closure',
-    version: '^1.1.0',
+    version: '^1.1.1',
     summary: 'clôture de période et archives sans identifiants',
     file: 'api/bricks/closure.js',
     contents: () => `import { createArchiveBuilder, createClosureChecklist, createScrubber } from '@astratra/closure';
