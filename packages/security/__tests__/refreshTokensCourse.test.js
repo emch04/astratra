@@ -28,7 +28,11 @@ describe('rotation simultanée du même jeton', () => {
     const b = createRefreshTokenService({ store: magasin });
     const { token } = await a.issue({ userId: 'u1' });
     const resultats = await Promise.allSettled([a.rotate(token), b.rotate(token)]);
-    expect(resultats.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    /* Le rejeu révoque la famille : au plus un jeton neuf est rendu, et il ne vaut plus rien, quel que soit l'ordre. */
+    const reussies = resultats.filter((r) => r.status === 'fulfilled');
+    expect(reussies.length).toBeLessThanOrEqual(1);
+    expect((await magasin.all()).every((ligne) => ligne.revokedAt)).toBe(true);
+    for (const { value } of reussies) await expect(a.rotate(value.token)).rejects.toMatchObject({ code: 'REFRESH_TOKEN_INVALID' });
   });
 
   test('le magasin en mémoire consomme une seule fois', async () => {

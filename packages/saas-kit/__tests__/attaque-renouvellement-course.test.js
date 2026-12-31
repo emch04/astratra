@@ -95,7 +95,7 @@ test('un jeton rejoué APRÈS coup reste refusé et tue la famille (comportement
   }
 });
 
-test('deux serveurs sur la même base, le même jeton présenté aux deux en même temps : un seul jeton neuf', async () => {
+test('deux serveurs sur la même base, le même jeton présenté aux deux en même temps : au plus un jeton neuf, et la session est finie', async () => {
   const db = baseSqlite();
   const comptes = magasinComptesSqlite(db, [{ email: 'alice@example.test', role: 'member' }]);
   const magasin = magasinRenouvellementSqlite(db);
@@ -112,7 +112,13 @@ test('deux serveurs sur la même base, le même jeton présenté aux deux en mê
     const connexion = await requete(a.base, 'POST', '/auth/login', { body: { email: 'alice@example.test', password: TEST_PASSWORD } });
     const { refreshToken } = connexion.body.data;
     const reponses = await Promise.all([a, b, a, b].map((s) => requete(s.base, 'POST', '/auth/refresh', { body: { refreshToken } })));
-    assert.equal(reponses.filter((r) => r.status === 200).length, 1);
+    /* Un rejeu tue la session : le premier servi est refusé tout de suite, ou ne tient qu'un jeton déjà mort. */
+    const servis = reponses.filter((r) => r.status === 200);
+    assert.ok(servis.length <= 1);
+    for (const servi of servis) {
+      const suite = await requete(b.base, 'POST', '/auth/refresh', { body: { refreshToken: servi.body.data.refreshToken } });
+      assert.equal(suite.status, 401);
+    }
   } finally {
     await a.fermer();
     await b.fermer();

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import { apiFetch } from '../lib/api.js';
+import { apiFetch, closeSession } from '../lib/api.js';
 
 const AuthContext = createContext(null);
 
@@ -7,10 +7,15 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(null);
   const [user, setUser] = useState(null);
 
-  const logout = useCallback(() => {
+  const forget = useCallback(() => {
     setToken(null);
     setUser(null);
   }, []);
+
+  const logout = useCallback(() => {
+    void closeSession(token);
+    forget();
+  }, [forget, token]);
 
   const login = useCallback(async ({ email, password }) => {
     const data = await apiFetch('/auth/login', {
@@ -25,8 +30,8 @@ export function AuthProvider({ children }) {
   const request = useCallback((path, options = {}) => apiFetch(path, {
     ...options,
     token,
-    onUnauthorized: logout
-  }), [logout, token]);
+    onUnauthorized: forget
+  }), [forget, token]);
 
   const value = useMemo(() => ({
     isAuthenticated: Boolean(token),

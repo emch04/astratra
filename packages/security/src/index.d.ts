@@ -761,6 +761,8 @@ export interface RefreshTokenStore {
   /** false si le jeton était déjà consommé (comparer puis écrire d'un seul geste) ; un magasin qui ne rend rien reste accepté. */
   markConsumed(id: string, at: number): Promise<boolean | void>;
   revokeFamily(familyId: string, at: number): Promise<unknown>;
+  /** True as soon as one row of the family is revoked. Give it with any shared database: without it, a renewal in progress can escape a revocation. */
+  isFamilyRevoked?(familyId: string): Promise<boolean>;
   revokeAllForUser(userId: string, at: number): Promise<unknown>;
   deleteExpired?(before: number): Promise<number>;
 }

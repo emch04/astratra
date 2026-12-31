@@ -47,6 +47,14 @@ function createSecureSession(options = {}) {
 
   let cachedAccess = null;
 
+  /* Each sign-out opens a new generation. A read or a renewal begun before it must not bring the old tokens back:
+     the phone would reopen the closed session, or put one account's token under another's. */
+  let generation = 0;
+  let saves = 0;
+  /* The keystore is written in order: a slow write must not land after the removal that follows it. */
+  let writes = Promise.resolve();
+  const inOrder = (work) => { writes = writes.then(work, work); return writes; };
+
   async function read(key) {
     try {
       const value = await keystore.getItemAsync(key);
@@ -77,7 +85,10 @@ function createSecureSession(options = {}) {
 
     /** The bearer token, from memory after the first read. */
     async getAccessToken() {
-      if (cachedAccess === null) cachedAccess = await read(accessKey);
+      if (cachedAccess !== null) return cachedAccess;
+      const began = generation;
+      const stored = await read(accessKey);
+      if (began === generation && cachedAccess === null) cachedAccess = stored;
       return cachedAccess;
     },
 
@@ -90,18 +101,30 @@ function createSecureSession(options = {}) {
      * Store a fresh pair. A refresh response that returns only an access token
      * must NOT wipe the refresh token — omitting it leaves the stored one.
      */
-    async save({ accessToken, refreshToken } = {}) {
-      if (accessToken) {
-        cachedAccess = String(accessToken);
-        await write(accessKey, cachedAccess);
-      }
-      if (refreshToken) await write(refreshKey, String(refreshToken));
+    async save({ accessToken, refreshToken } = {}, { since } = {}) {
+      if (since !== undefined && since !== generation) return false;
+      saves += 1;
+      const access = accessToken ? String(accessToken) : null;
+      if (access) cachedAccess = access;
+      await inOrder(async () => {
+        if (access) await write(accessKey, access);
+        if (refreshToken) await write(refreshKey, String(refreshToken));
+      });
+      return true;
     },
+
+    /** Taken before a renewal, given back to `save` as `since`: tokens renewed for a session closed meanwhile are dropped. */
+    mark: () => generation,
+
+    /** How many times tokens were saved since the last sign-out. */
+    savesSinceSignOut: () => saves,
 
     /** Sign out: both tokens and the biometric choice, everywhere. */
     async clear() {
       cachedAccess = null;
-      await Promise.all([remove(accessKey), remove(refreshKey), remove(biometricKey)]);
+      generation += 1;
+      saves = 0;
+      await inOrder(() => Promise.all([remove(accessKey), remove(refreshKey), remove(biometricKey)]));
     },
 
     /** Drop the in-memory copy without touching the keystore. Tests, mostly. */

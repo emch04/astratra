@@ -147,16 +147,42 @@ function createApiClient(options = {}) {
   /* One promise for the whole client. createSessionClient makes each shape
      single-flight on its own; sharing this makes them single-flight together. */
   let pending = null;
+  let closedMeanwhile = false;
+  const mark = () => (typeof session.mark === 'function' ? session.mark() : null);
+
+  /* The person signed out while the renewal was on its way: its tokens go nowhere, and whoever signed in since keeps
+     their session. `save`, handed to `refresh`, drops them by itself; a `refresh` that calls session.save directly is
+     undone here, as long as nobody else saved. */
+  async function renew() {
+    const since = mark();
+    let guarded = false;
+    const save = (tokens) => {
+      guarded = true;
+      return session.save(tokens, since === null ? {} : { since });
+    };
+    try {
+      const answer = await options.refresh({ save });
+      closedMeanwhile = mark() !== since;
+      if (closedMeanwhile && !guarded && session.savesSinceSignOut() === 1) await session.clear();
+      if (!closedMeanwhile) return answer;
+    } catch (error) {
+      closedMeanwhile = mark() !== since;
+      throw error;
+    }
+    throw new ApiError('SIGNED_OUT', 401);
+  }
   function refreshOnce() {
     if (!pending) {
       pending = Promise.resolve()
-        .then(() => options.refresh())
+        .then(renew)
         .finally(() => { pending = null; });
     }
     return pending;
   }
 
   function expired(cause) {
+    /* Already closed by the person: nothing to clear, and maybe someone else's session by now. */
+    if (closedMeanwhile) return;
     void session.clear();
     if (typeof options.onSessionExpired === 'function') options.onSessionExpired(cause);
   }

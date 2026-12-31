@@ -24,7 +24,11 @@ export interface SecureSession {
   readonly keys: Readonly<{ access: string; refresh: string; biometric: string }>;
   getAccessToken(): Promise<string | null>;
   getRefreshToken(): Promise<string | null>;
-  save(tokens?: SessionTokens): Promise<void>;
+  /** False when `since` (see `mark`) names a session closed in between: nothing is kept. */
+  save(tokens?: SessionTokens, options?: { since?: number }): Promise<boolean>;
+  /** Changes at each sign-out. Taken before a renewal, given back to `save` as `since`. */
+  mark(): number;
+  savesSinceSignOut(): number;
   clear(): Promise<void>;
   forget(): void;
 }
@@ -274,7 +278,8 @@ export function createApiClient(options: {
   fetch?: typeof fetch;
   language?: () => string | null | undefined;
   platform?: string;
-  refresh?: () => Promise<void>;
+  /** Keep the renewed tokens with the `save` received: it drops them if the person signed out meanwhile. */
+  refresh?: (help: { save(tokens: SessionTokens): Promise<boolean> }) => Promise<unknown>;
   excluded?: string[];
   loginPath?: string;
   refreshPath?: string;
@@ -455,6 +460,10 @@ export interface MediaCache {
   resolve(key: string, download: () => Promise<{ extension: string; write: MediaWriter }>): Promise<string>;
   /** Resolves the names deleted. */
   tidy(): Promise<string[]>;
+  /** Deletes every file, and whatever a download under way would still bring. Call it at sign-out. */
+  clear(): Promise<void>;
+  /** How many times the cache was cleared. */
+  clearings(): number;
 }
 
 export function createMediaCache(options: {
@@ -577,6 +586,8 @@ export interface PictureFiles {
     options?: { fallback?: string; query?: PictureQuery; version?: string | number }
   ): Promise<string>;
   tidy(): Promise<string[]>;
+  /** Deletes every picture, shared copies included. Call it at sign-out: the next account must not find them. */
+  clear(): Promise<void>;
 }
 
 export function createPictureFiles(options: {

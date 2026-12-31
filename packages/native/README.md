@@ -34,6 +34,10 @@ await session.save({ accessToken, refreshToken });
 const token = await session.getAccessToken();
 ```
 
+Pendant un renouvellement, garde les jetons avec le `save` que `createApiClient` donne à `refresh` :
+`refresh: async ({ save }) => save(await renouveler())`. Si la personne s'est déconnectée entre-temps, ils sont jetés au lieu
+de rouvrir la session fermée. À la déconnexion, vide aussi les images et les médias : `await pictures.clear()`.
+
 Deux décisions, chacune née d'un vrai défaut.
 
 **Le jeton d'accès est gardé en mémoire.** Lire le trousseau est un aller-retour

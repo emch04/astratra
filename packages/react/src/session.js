@@ -1,4 +1,4 @@
-import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 const SessionContext = createContext(null);
 
@@ -15,8 +15,11 @@ function normalizeSession(session) {
 export function SessionProvider({ children, getSession, signIn, signOut }) {
   const [session, setSession] = useState(null);
   const [status, setStatus] = useState('loading');
+  /* Seule la dernière demande décide : une lecture de session partie avant la déconnexion ne la rouvre pas à l'écran. */
+  const turn = useRef(0);
 
   const refresh = useCallback(async () => {
+    const mine = ++turn.current;
     if (typeof getSession !== 'function') {
       setSession(null);
       setStatus('anonymous');
@@ -26,10 +29,12 @@ export function SessionProvider({ children, getSession, signIn, signOut }) {
     setStatus('loading');
     try {
       const nextSession = normalizeSession(await getSession());
+      if (mine !== turn.current) return null;
       setSession(nextSession);
       setStatus(nextSession ? 'authenticated' : 'anonymous');
       return nextSession;
     } catch {
+      if (mine !== turn.current) return null;
       setSession(null);
       setStatus('anonymous');
       return null;
@@ -45,6 +50,7 @@ export function SessionProvider({ children, getSession, signIn, signOut }) {
       throw new Error('SessionProvider requires signIn to authenticate a user.');
     }
     const nextSession = normalizeSession(await signIn(credentials));
+    turn.current += 1;
     setSession(nextSession);
     setStatus(nextSession ? 'authenticated' : 'anonymous');
     return nextSession;
@@ -52,6 +58,7 @@ export function SessionProvider({ children, getSession, signIn, signOut }) {
 
   const logout = useCallback(async () => {
     if (typeof signOut === 'function') await signOut();
+    turn.current += 1;
     setSession(null);
     setStatus('anonymous');
   }, [signOut]);

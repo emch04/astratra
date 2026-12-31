@@ -461,8 +461,8 @@ describe('ES256 avec les clés JWK de generateJwtKeyPair (correctif 1.16.1)', ()
     delete sansAlg.alg;
     expect(() => signJwt({ sub: 'u1' }, sansAlg, { algorithm: 'ES384' })).toThrow('"alg" parameter "ES384" requires curve "secp384r1"');
     expect(() => signJwt({ sub: 'u1' }, privateJwk, { algorithm: 'HS256' })).toThrow();
-    // La partie privée d'une autre clé avec la partie publique de celle-ci : Node la lit, le pack la refuse.
-    expect(() => signJwt({ sub: 'u1' }, { ...privateJwk, d: generateJwtKeyPair('ES256').privateJwk.d }, { algorithm: 'ES256' })).toThrow('the private and public parts of the ES256 JWK do not match');
+    // La partie privée d'une autre clé avec la partie publique de celle-ci : refusée par le pack, ou par Node (24.24 et plus) dès la lecture.
+    expect(() => signJwt({ sub: 'u1' }, { ...privateJwk, d: generateJwtKeyPair('ES256').privateJwk.d }, { algorithm: 'ES256' })).toThrow(/do not match|cannot be read/);
     expect(() => signJwt({ sub: 'u1' }, { ...privateJwk, d: 'abc' }, { algorithm: 'ES256' })).toThrow(/cannot be read|do not match/);
     expect(() => signJwt({ sub: 'u1' }, { ...privateJwk, d: undefined, kty: 'EC' }, { algorithm: 'ES256' })).toThrow('a private key is needed to sign with ES256');
     // Une clé RSA en JWK aussi (RS256), et une partie privée d'une autre clé RSA refusée.

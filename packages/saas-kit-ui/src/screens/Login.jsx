@@ -5,8 +5,8 @@ import styles from './Login.module.css';
 
 export default function Login({ onLoggedIn }) {
   const { login } = useAuth();
-  const [email, setEmail] = useState('owner@example.test');
-  const [password, setPassword] = useState('password');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -43,11 +43,11 @@ export default function Login({ onLoggedIn }) {
         <form className={styles.form} onSubmit={handleSubmit}>
           <label>
             email
-            <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required />
+            <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="username" required />
           </label>
           <label>
             mot de passe
-            <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required />
+            <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="current-password" required />
           </label>
           <button type="submit" disabled={loading}>{loading ? 'connexion...' : '[ se connecter ]'}</button>
         </form>

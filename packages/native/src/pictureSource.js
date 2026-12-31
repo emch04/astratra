@@ -596,7 +596,7 @@ function createPictureFiles(options = {}) {
     if (status < 200 || status >= 300) throw new PictureSourceError('http', undefined, status);
   }
 
-  async function download(address, key, found, query) {
+  async function download(address, key, found, query, began) {
     await fs.makeDirectoryAsync(directory, { intermediates: true });
     counter += 1;
     const temporary = `${directory}${key}.${now()}-${counter}.tmp`;
@@ -607,6 +607,7 @@ function createPictureFiles(options = {}) {
       const type = sniffPictureType(decodeBase64(head));
       if (!type) throw new PictureSourceError('not_a_picture');
       extension = type.extension;
+      if (began !== cache.clearings()) throw new PictureSourceError('cleared');
     } catch (error) {
       await discard(temporary);
       throw error;
@@ -639,10 +640,11 @@ function createPictureFiles(options = {}) {
     if (found.kind === 'refused') return Promise.reject(new PictureSourceError('refused', found.reason));
     const key = sources.cacheKey(address, { variant: 'original', version: originalOptions.version });
     if (pending.has(key)) return pending.get(key);
+    const began = cache.clearings();
     const job = (async () => {
       const known = await cache.lookup(key);
-      return known || download(address, key, found, originalOptions.query);
-    })().finally(() => pending.delete(key));
+      return known || download(address, key, found, originalOptions.query, began);
+    })().finally(() => { if (pending.get(key) === job) pending.delete(key); });
     pending.set(key, job);
     return job;
   }
@@ -671,7 +673,13 @@ function createPictureFiles(options = {}) {
     return destination;
   }
 
-  return { directory, original, named, tidy: cache.tidy };
+  /** At sign-out: every picture of the account, shared copies included. */
+  async function clear() {
+    pending.clear();
+    await cache.clear();
+  }
+
+  return { directory, original, named, tidy: cache.tidy, clear };
 }
 
 module.exports = {

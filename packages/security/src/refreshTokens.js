@@ -79,6 +79,12 @@ function createMemoryRefreshTokenStore() {
         if (record.familyId === familyId) record.revokedAt = record.revokedAt || at;
       }
     },
+    async isFamilyRevoked(familyId) {
+      for (const record of records.values()) {
+        if (record.familyId === familyId && record.revokedAt) return true;
+      }
+      return false;
+    },
     async revokeAllForUser(userId, at) {
       for (const record of records.values()) {
         if (record.userId === userId) record.revokedAt = record.revokedAt || at;
@@ -109,6 +115,8 @@ function createMemoryRefreshTokenStore() {
  *   jeton l'était déjà (en SQL : UPDATE … SET consumedAt = ? WHERE id = ? AND
  *   consumedAt IS NULL, puis « une ligne changée ? »). Un magasin qui ne rend
  *   rien reste accepté : la course est alors fermée dans ce processus seulement.
+ *   isFamilyRevoked(familyId), to give with any shared database: true as soon as ONE row of the family is revoked
+ *   (SELECT 1 … WHERE familyId = ? AND revokedAt IS NOT NULL). See rotateOnce.
  * @param {number} [options.ttlMs]  Lifetime of each token. Default 30 days.
  * @param {Function} [options.now]  Clock, for tests.
  * @param {Function} [options.randomToken]  Token factory, for tests.
@@ -193,11 +201,19 @@ function createRefreshTokenService(options = {}) {
     }
   }
 
+  /*
+   * ONE REVOKED ROW CONDEMNS THE FAMILY. "Revoke everything" updates the rows it sees when it starts; in a database, a
+   * token saved while it runs is not one of them, and the update itself is invisible until it commits. A thief renewing
+   * without pause always had such a token, and kept the session through a new password. The older rows of the chain,
+   * though, ARE revoked: asking for the family, not for the row, closes the gap whatever the order.
+   */
+  const familyRevoked = async (familyId) => (typeof store.isFamilyRevoked === 'function' ? Boolean(await store.isFamilyRevoked(familyId)) : false);
+
   async function rotateOnce(hash) {
     const record = await store.findByHash(hash);
     if (!record) throw new RefreshTokenError('Unknown refresh token.', 'REFRESH_TOKEN_INVALID');
 
-    if (record.revokedAt) {
+    if (record.revokedAt || await familyRevoked(record.familyId)) {
       throw new RefreshTokenError('This session has been revoked.', 'REFRESH_TOKEN_INVALID');
     }
 
@@ -223,7 +239,15 @@ function createRefreshTokenService(options = {}) {
         'REFRESH_TOKEN_REUSED'
       );
     }
-    return mint({ userId: record.userId, familyId: record.familyId });
+    const next = await mint({ userId: record.userId, familyId: record.familyId });
+    /* Revoked between the read above and this save: the new token is refused at once rather than at its next use. The
+       spent row says it too, for a store without isFamilyRevoked. */
+    const spent = await store.findByHash(hash);
+    if ((spent && spent.revokedAt) || await familyRevoked(record.familyId)) {
+      await store.revokeFamily(record.familyId, now());
+      throw new RefreshTokenError('This session has been revoked.', 'REFRESH_TOKEN_INVALID');
+    }
+    return next;
   }
 
   /** Sign out one device: that chain, and nothing else. */

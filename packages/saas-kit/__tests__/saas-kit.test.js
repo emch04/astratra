@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { PassThrough, Readable, Writable } = require('node:stream');
+const { IncomingMessage } = require('node:http');
+const { PassThrough, Writable } = require('node:stream');
 // Les jetons des essais passent par le module de @astratra/security (jsonwebtoken retiré).
 const { signJwt, verifyJwt, decodeJwt } = require('@astratra/security');
 const jwt = { sign: signJwt, verify: (token, key, options = {}) => verifyJwt(token, key, { algorithms: ['HS256'], ...options }), decode: decodeJwt };
@@ -51,22 +52,16 @@ function request(app, method, url, options = {}) {
     ...(options.headers || {})
   };
 
-  const req = new Readable({
-    read() {
-      if (body) {
-        this.push(body);
-      }
-      this.push(null);
-    }
-  });
+  // La vraie classe de Node : Express donne son prototype à la requête, et Node 24.24 compte sur ce que pose son constructeur.
+  const socket = new PassThrough();
+  socket.remoteAddress = '127.0.0.1';
+  const req = new IncomingMessage(socket);
+  if (body) req.push(body);
+  req.push(null);
   req.method = method;
   req.url = url;
   req.originalUrl = url;
   req.headers = headers;
-  const socket = new PassThrough();
-  socket.remoteAddress = '127.0.0.1';
-  req.connection = socket;
-  req.socket = socket;
 
   return new Promise((resolve, reject) => {
     const chunks = [];

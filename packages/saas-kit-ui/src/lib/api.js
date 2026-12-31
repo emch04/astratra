@@ -12,7 +12,7 @@ export class ApiError extends Error {
 
 function joinUrl(apiUrl, path) {
   const base = String(apiUrl || DEFAULT_API_URL).replace(/\/+$/, '');
-  const suffix = String(path || '').startsWith('/') ? path : `/${path}`;
+  const suffix = `/${String(path || '').replace(/^[/\\]+/, '')}`;
   return `${base}${suffix}`;
 }
 
@@ -62,4 +62,15 @@ export async function apiFetch(path, {
   }
 
   return payload?.data;
+}
+
+/** Closes the session on the server too: forgetting the token here leaves it valid for whoever holds a copy. Best effort. */
+export async function closeSession(token, options = {}) {
+  if (!token) return false;
+  try {
+    await apiFetch('/auth/logout', { ...options, method: 'POST', token });
+    return true;
+  } catch {
+    return false;
+  }
 }

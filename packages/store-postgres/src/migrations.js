@@ -1,5 +1,9 @@
 const DEFAULT_MIGRATIONS_TABLE = 'astratra_migrations';
 
+/* While a connection is on loan, the pool no longer listens to it: if the database restarts between two queries, its
+   « error » event reaches nobody and stops the whole process. Heard here; the next query fails, and that is enough. */
+const ignoreLost = () => {};
+
 function isValidIdentifier(name) {
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name);
 }
@@ -79,6 +83,7 @@ function createPostgresMigrationRunner(options = {}) {
         if (alreadyApplied.has(migration.id)) continue;
 
         const client = await pool.connect();
+        client.on?.('error', ignoreLost);
         try {
           await client.query('BEGIN');
           await migration.up(client);
@@ -86,9 +91,10 @@ function createPostgresMigrationRunner(options = {}) {
           await client.query('COMMIT');
           applied.push(migration.id);
         } catch (error) {
-          await client.query('ROLLBACK');
+          await client.query('ROLLBACK').catch(() => {});
           throw new Error(`Migration "${migration.id}" failed and was rolled back: ${error.message}`, { cause: error });
         } finally {
+          client.off?.('error', ignoreLost);
           client.release();
         }
       }

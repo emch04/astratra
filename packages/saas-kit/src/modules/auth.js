@@ -103,6 +103,17 @@ function createAuthRoutes(options) {
     return { id: '', email: String(email), role: '', decoy: true, ...(hash ? { passwordHash: hash, password: hash } : {}) };
   };
 
+  /*
+   * A DOOR THAT CLOSES WHILE SOMEONE IS WALKING THROUGH IT. Checking a password takes a tenth of a second: a sign-in with
+   * the OLD password, begun before a reset and finished after it, opened a session dated after the revocation, hence
+   * alive. So every way in asks, once its session exists, whether the account was revoked since it began. The same
+   * second counts as revoked, as for any token.
+   */
+  const endTokens = options.endTokens;
+  const startedNow = () => Math.floor(Date.now() / 1000);
+  const revokedSince = async (userId, startedAt) => Boolean(options.revocationStore && typeof options.revocationStore.isRevokedForUser === 'function'
+    && await options.revocationStore.isRevokedForUser(userId, startedAt));
+
   /**
    * One place that mints an access token, because two would drift: the refresh
    * route must produce a token indistinguishable from the login one.
@@ -171,6 +182,7 @@ function createAuthRoutes(options) {
   }
 
   router.post('/login', loginLimiter, validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
+    const begunAt = startedNow();
     const user = await usersStore.findByEmail(req.body.email);
     const decoy = user ? null : await decoyAccount(req.body.email);
     const startedAt = performance.now();
@@ -189,7 +201,18 @@ function createAuthRoutes(options) {
       throw new AppError('Invalid credentials.', 401);
     }
 
-    return apiResponse(res, 200, 'Login successful', await issueSession(res, user));
+    if (await revokedSince(user.id, begunAt)) throw new AppError('Invalid credentials.', 401);
+    const session = await issueSession(res, user);
+    if (await revokedSince(user.id, begunAt)) {
+      if (session.refreshToken) {
+        /* Its own chain only: another device may have signed in with the new password meanwhile. */
+        await refreshTokenService.rotate(session.refreshToken).then((next) => refreshTokenService.revokeFamily(next.familyId), () => {});
+      }
+      if (serverSessions) await serverSessions.close(session.token);
+      clearSessionCookie(res, cookieOptions);
+      throw new AppError('Invalid credentials.', 401);
+    }
+    return apiResponse(res, 200, 'Login successful', session);
   }));
 
   if (refreshTokenService) {
@@ -198,6 +221,7 @@ function createAuthRoutes(options) {
        No CSRF either — this route is for Bearer clients, which cookies-based
        CSRF does not apply to, and a cookie client never needs it. */
     router.post('/refresh', asyncHandler(async (req, res) => {
+      const begunAt = startedNow();
       let rotated;
       try {
         rotated = await refreshTokenService.rotate(req.body && req.body.refreshToken);
@@ -211,7 +235,9 @@ function createAuthRoutes(options) {
       if (!user) throw new AppError('Session expired. Please sign in again.', 401);
 
       const publicUser = pickPublicUser(user, publicUserFields);
-      const token = await handOut(signAccessToken(publicUser, { rfid: rotated.familyId }), user.id);
+      const signed = signAccessToken(publicUser, { rfid: rotated.familyId });
+      if (await revokedSince(user.id, begunAt)) throw new AppError('Session expired. Please sign in again.', 401);
+      const token = await handOut(signed, user.id);
       setSessionCookie(res, token, cookieOptions);
 
       return apiResponse(res, 200, 'Session refreshed', {
@@ -249,9 +275,15 @@ function createAuthRoutes(options) {
         if (!user) throw ended();
 
         const lifetime = accessLifetimeMs === undefined ? remaining : Math.min(remaining, Math.floor(accessLifetimeMs / 1000));
-        const token = await handOut(signAccessToken(pickPublicUser(user, publicUserFields), {
+        const signed = signAccessToken(pickPublicUser(user, publicUserFields), {
           ...(rfid ? { rfid } : {}), sid, auth_time: startedAt
-        }, lifetime), user.id);
+        }, lifetime);
+        /* Signed out, everywhere or here, while the account was being read: the new token would be dated after the
+           revocation and escape it. Asked again once it is dated: a later revocation covers it by its date. */
+        const { revocationStore } = options;
+        if (revocationStore && (await revocationStore.isRevoked(sid)
+          || (typeof revocationStore.isRevokedForUser === 'function' && await revocationStore.isRevokedForUser(req.user.id, req.user.iat)))) throw ended();
+        const token = await handOut(signed, user.id);
         /* The CSRF token stays: another tab of this session holds it. */
         setSessionCookie(res, token, { ...cookieOptions, maxAgeMs: Math.min(lifetime * 1000, cookieOptions.maxAgeMs === undefined ? Infinity : cookieOptions.maxAgeMs) });
         return apiResponse(res, 200, 'Session renewed', {
@@ -280,12 +312,7 @@ function createAuthRoutes(options) {
   }));
 
   router.post('/logout-all', options.authMiddleware, csrfMiddleware, asyncHandler(async (req, res) => {
-    if (options.revocationStore && req.user && req.user.id !== undefined && req.user.id !== null && typeof options.revocationStore.revokeAllForUser === 'function') {
-      await options.revocationStore.revokeAllForUser(req.user.id, Date.now());
-    }
-    if (refreshTokenService && req.user && req.user.id !== undefined && req.user.id !== null) {
-      await refreshTokenService.revokeAllForUser(String(req.user.id));
-    }
+    if (req.user && req.user.id !== undefined && req.user.id !== null) await endTokens(req.user.id);
     if (serverSessions && req.user && req.user.id !== undefined) await serverSessions.closeAllForUser(String(req.user.id));
     clearSessionCookie(res, cookieOptions);
     return res.status(200).json({ success: true });
@@ -351,12 +378,7 @@ function createAuthRoutes(options) {
       /* The step everyone forgets. Someone resetting a password may be
          recovering a stolen account: leaving the thief's sessions alive makes
          the whole exercise pointless. */
-      if (options.revocationStore && typeof options.revocationStore.revokeAllForUser === 'function') {
-        await options.revocationStore.revokeAllForUser(record.userId, Date.now());
-      }
-      if (refreshTokenService) {
-        await refreshTokenService.revokeAllForUser(record.userId);
-      }
+      await endTokens(record.userId);
       await passwordResetStore.deleteForUser(record.userId);
 
       return apiResponse(res, 200, 'Password updated. Please sign in again.', null);

@@ -153,6 +153,7 @@ function createMediaCache(options = {}) {
 
   let tempCounter = 0;
   let tidying = null;
+  let cleared = 0;
 
   /**
    * The finished file for a key, or null.
@@ -183,6 +184,7 @@ function createMediaCache(options = {}) {
    * @returns {Promise<string>}  The finished file's URI.
    */
   async function store(key, extension, write) {
+    const began = cleared;
     if (!extensions.includes(extension)) {
       throw new Error(`createMediaCache: extension "${extension}" is not one of this cache's extensions.`);
     }
@@ -192,6 +194,8 @@ function createMediaCache(options = {}) {
     const temporary = `${directory}${key}.${now()}-${tempCounter}${TEMP_SUFFIX}`;
     try {
       await write(temporary);
+      /* Cleared while downloading (a sign-out): this file belongs to nobody any more. */
+      if (began !== cleared) throw new Error('MEDIA_CACHE_CLEARED');
     } catch (error) {
       await fs.deleteAsync(temporary, { idempotent: true }).catch(() => undefined);
       throw error;
@@ -248,7 +252,15 @@ function createMediaCache(options = {}) {
     return tidying;
   }
 
-  return { directory, lookup, store, resolve, tidy };
+  /* The media of an account stay on the phone after it signs out, and the next account would find them: sign-out
+     empties the folder. */
+  async function clear() {
+    cleared += 1;
+    if (tidying) await tidying.catch(() => undefined);
+    await fs.deleteAsync(directory, { idempotent: true });
+  }
+
+  return { directory, lookup, store, resolve, tidy, clear, clearings: () => cleared };
 }
 
 module.exports = {

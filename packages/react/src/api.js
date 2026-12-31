@@ -14,7 +14,8 @@ const DEFAULT_CSRF_HEADER_NAME = 'x-csrf-token';
 
 function joinUrl(baseUrl, path) {
   const base = String(baseUrl || '').replace(/\/+$/, '');
-  const suffix = String(path || '').startsWith('/') ? path : `/${path}`;
+  /* « //hôte/… » (ou « /\hôte ») est une adresse d'un autre site : le jeton CSRF ne part jamais ailleurs. */
+  const suffix = `/${String(path || '').replace(/^[/\\]+/, '')}`;
   return `${base}${suffix}`;
 }
 

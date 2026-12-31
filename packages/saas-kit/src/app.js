@@ -269,8 +269,22 @@ function createSaasApp(options = {}) {
     next();
   };
 
+  /*
+   * Every token of an account: said before AND after the refresh chain is cut. Before, so that whoever is on the way in
+   * and saves a chain the cut did not see finds the mark; after, so that an access token handed out meanwhile is older.
+   */
+  const endTokens = async (userId) => {
+    const mark = async () => {
+      if (typeof normalized.revocationStore.revokeAllForUser === 'function') await normalized.revocationStore.revokeAllForUser(userId, Date.now());
+    };
+    await mark();
+    if (normalized.refreshTokenService) await normalized.refreshTokenService.revokeAllForUser(String(userId));
+    await mark();
+  };
+
   const authRoutes = createAuthRoutes({
     ...normalized,
+    endTokens,
     authMiddleware,
     csrfMiddleware,
     loginLimiter
@@ -282,8 +296,7 @@ function createSaasApp(options = {}) {
 
   /* Ferme toutes les sessions d'un compte : jetons d'accès, chaîne de renouvellement, sessions côté serveur. */
   const endSessions = async (userId) => {
-    if (typeof normalized.revocationStore.revokeAllForUser === 'function') await normalized.revocationStore.revokeAllForUser(userId, Date.now());
-    if (normalized.refreshTokenService) await normalized.refreshTokenService.revokeAllForUser(String(userId));
+    await endTokens(userId);
     if (normalized.serverSessions) await normalized.serverSessions.closeAllForUser(String(userId));
   };
 

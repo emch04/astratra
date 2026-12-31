@@ -62,7 +62,16 @@ function createAuditChain(options = {}) {
    * it was recording — losing the trace is bad, losing the payment is worse.
    * The failure is reported instead, loudly.
    */
-  async function record(event = {}) {
+  /* One entry after the other: two entries recorded together read the same last one, and the second broke the chain —
+     a false alarm, behind which a real deletion no longer shows. Between processes, the store must lock last+append. */
+  let queue = Promise.resolve();
+  function record(event = {}) {
+    const written = queue.then(() => recordOne(event));
+    queue = written.then(() => {}, () => {});
+    return written;
+  }
+
+  async function recordOne(event) {
     try {
       const previous = await store.last();
       const previousHash = (previous && previous.hash) || GENESIS_HASH;
