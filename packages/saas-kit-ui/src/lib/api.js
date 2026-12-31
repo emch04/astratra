@@ -64,6 +64,16 @@ export async function apiFetch(path, {
   return payload?.data;
 }
 
+/** Which token is the open session's: a late 401 for the previous person must not sign the next one out. */
+export function createTokenGuard() {
+  let current = null;
+  return {
+    open(token) { current = token ?? null; },
+    close() { current = null; },
+    isCurrent: (token) => token !== null && token !== undefined && token === current
+  };
+}
+
 /** Closes the session on the server too: forgetting the token here leaves it valid for whoever holds a copy. Best effort. */
 export async function closeSession(token, options = {}) {
   if (!token) return false;

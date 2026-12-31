@@ -192,6 +192,8 @@ function createApiClient(options = {}) {
       request: (path, init) => call(path, init),
       refresh: refreshOnce,
       excluded,
+      /* Each sign-out changes the mark: a request left behind by one person never leaves with the next one's token. */
+      currentSubject: mark,
       isAuthError: (error) => error instanceof ApiError && error.status === 401,
       onSessionExpired: expired
     });

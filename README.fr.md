@@ -123,74 +123,74 @@ est dans [CHANGELOG.md](CHANGELOG.md).
 
 | Paquet | Version | Rôle |
 |---|---|---|
-| [`@astratra/core`](packages/core/README.md) | 1.3.0 | Réponses d'API, erreurs, journaux, identifiants de requête, configuration par variables d'environnement, jeton d'accès d'un compte de service Google, téléversements, chaînes de validation des requêtes |
-| [`@astratra/security`](packages/security/README.md) | 1.16.0 | JWT et RBAC, limitation de débit (mémoire ou Redis), CSP, WAF heuristique, passkeys WebAuthn, HMAC entre services, journal d'audit chaîné |
+| [`@astratra/core`](packages/core/README.md) | 1.3.2 | Réponses d'API, erreurs, journaux, identifiants de requête, configuration par variables d'environnement, jeton d'accès d'un compte de service Google, téléversements, chaînes de validation des requêtes |
+| [`@astratra/security`](packages/security/README.md) | 1.22.0 | JWT et RBAC, limitation de débit (mémoire ou Redis), CSP, WAF heuristique, passkeys WebAuthn, HMAC entre services, journal d'audit chaîné |
 | [`@astratra/sso`](packages/sso/README.md) | 1.0.0 | Connexion d'entreprise : fournisseur de service SAML 2.0 et partie de confiance OpenID Connect, liés au navigateur, XML borné avant toute analyse, garde SSRF |
-| [`@astratra/credentials`](packages/credentials/README.md) | 1.2.1 | Clés de service chiffrées en base, modifiables depuis l'interface sans redémarrage |
-| [`@astratra/entitlements`](packages/entitlements/README.md) | 1.1.0 | Plans, fonctionnalités, gardes de facturation et de statut, isolation par locataire qui échoue fermée, invitations par lien, quotas et budgets d'IA |
-| [`@astratra/flags`](packages/flags/README.md) | 1.1.0 | Drapeaux de fonctionnalités et expériences déterministes : ciblage, déploiement progressif, fournisseur compatible OpenFeature |
-| [`@astratra/privacy`](packages/privacy/README.md) | 1.1.0 | Droit d'accès, droit à l'effacement avec validation humaine, anonymisation, nettoyage des journaux |
+| [`@astratra/credentials`](packages/credentials/README.md) | 1.2.2 | Clés de service chiffrées en base, modifiables depuis l'interface sans redémarrage |
+| [`@astratra/entitlements`](packages/entitlements/README.md) | 1.1.1 | Plans, fonctionnalités, gardes de facturation et de statut, isolation par locataire qui échoue fermée, invitations par lien, quotas et budgets d'IA |
+| [`@astratra/flags`](packages/flags/README.md) | 1.1.1 | Drapeaux de fonctionnalités et expériences déterministes : ciblage, déploiement progressif, fournisseur compatible OpenFeature |
+| [`@astratra/privacy`](packages/privacy/README.md) | 1.2.0 | Droit d'accès, droit à l'effacement avec validation humaine, anonymisation, nettoyage des journaux |
 | [`@astratra/resilience`](packages/resilience/README.md) | 1.2.0 | Disjoncteur, cache TTL qui se dégrade au lieu d'échouer, relance avec gigue, verrou de tâche à l'échelle du cluster |
-| [`@astratra/i18n-server`](packages/i18n-server/README.md) | 1.1.0 | Traduction des messages d'API, résolution de la langue, audit de lisibilité des messages d'erreur |
+| [`@astratra/i18n-server`](packages/i18n-server/README.md) | 1.1.1 | Traduction des messages d'API, résolution de la langue, audit de lisibilité des messages d'erreur |
 
 ### IA
 
 | Paquet | Version | Rôle |
 |---|---|---|
-| [`@astratra/ai`](packages/ai/README.md) | 2.0.1 | Routage multi-fournisseur avec quotas et repli, registre d'outils, boucle d'agent, niveaux de risque avec confirmation, fournisseur llama.cpp local |
-| [`@astratra/agent`](packages/agent/README.md) | 1.4.2 | Tâches durables, budgets, plans, vérifications de fin, résumés de contexte, suivi de la consommation, retours utilisateur (👍/👎), ordonnanceur de tâches à heure fixe et file d'actions en attente d'approbation |
-| [`@astratra/models`](packages/models/README.md) | 1.3.1 | Service local de modèles sur CPU (vecteurs, reclassement, NLI, entités, transcription) et son client Node ; catalogue des prix et calcul du coût |
-| [`@astratra/conscience`](packages/conscience/README.md) | 1.5.2 | Mémoire documentée des décisions d'un agent (résultats, corrections, leçons avec preuves, modèle de soi, traçabilité, effacement) sous un gouverneur déterministe sans aucun modèle de langage |
-| [`@astratra/memory`](packages/memory/README.md) | 2.1.1 | Souvenirs par personne pour un assistant : rappel hybride, fusion des doublons, corrections annulables, magasin PostgreSQL |
-| [`@astratra/rag`](packages/rag/README.md) | 1.1.0 | Recherche dans des documents : découpage, vecteurs injectés, recherche mixte, vérification des sources, lecture de documents par un service optionnel |
-| [`@astratra/voice`](packages/voice/README.md) | 1.2.0 | Synthèse vocale côté serveur (Piper, ffmpeg), caches versionnés, chaîne de fournisseurs avec rotation des clés, transcription locale |
-| [`@astratra/live`](packages/live/README.md) | 1.1.1 | Sessions d'appel vocal en temps réel et aides au protocole côté client |
+| [`@astratra/ai`](packages/ai/README.md) | 2.4.1 | Routage multi-fournisseur avec quotas et repli, registre d'outils, boucle d'agent, niveaux de risque avec confirmation, fournisseur llama.cpp local |
+| [`@astratra/agent`](packages/agent/README.md) | 1.6.1 | Tâches durables, budgets, plans, vérifications de fin, résumés de contexte, suivi de la consommation, retours utilisateur (👍/👎), ordonnanceur de tâches à heure fixe et file d'actions en attente d'approbation |
+| [`@astratra/models`](packages/models/README.md) | 1.3.2 | Service local de modèles sur CPU (vecteurs, reclassement, NLI, entités, transcription) et son client Node ; catalogue des prix et calcul du coût |
+| [`@astratra/conscience`](packages/conscience/README.md) | 1.5.4 | Mémoire documentée des décisions d'un agent (résultats, corrections, leçons avec preuves, modèle de soi, traçabilité, effacement) sous un gouverneur déterministe sans aucun modèle de langage |
+| [`@astratra/memory`](packages/memory/README.md) | 2.1.2 | Souvenirs par personne pour un assistant : rappel hybride, fusion des doublons, corrections annulables, magasin PostgreSQL |
+| [`@astratra/rag`](packages/rag/README.md) | 1.1.1 | Recherche dans des documents : découpage, vecteurs injectés, recherche mixte, vérification des sources, lecture de documents par un service optionnel |
+| [`@astratra/voice`](packages/voice/README.md) | 1.2.1 | Synthèse vocale côté serveur (Piper, ffmpeg), caches versionnés, chaîne de fournisseurs avec rotation des clés, transcription locale |
+| [`@astratra/live`](packages/live/README.md) | 1.3.1 | Sessions d'appel vocal en temps réel et aides au protocole côté client |
 | [`@astratra/app-guide`](packages/app-guide/README.md) | 1.1.0 | Guide d'usage filtré par rôle, généré depuis la configuration des écrans, avec contrôle de couverture |
-| [`@astratra/repomap`](packages/repomap/README.md) | 1.1.0 | Carte pondérée des symboles d'un dépôt, pour explorer du code dans un budget de jetons |
-| [`@astratra/web-search`](packages/web-search/README.md) | 1.2.1 | Recherche web pour les agents : plusieurs moteurs avec repli, fusion des classements sans mélange des contenus (une entrée = une page = un site), passages mot pour mot, lecture des pages protégée contre le SSRF, navigateur intégré isolé (pages en JavaScript, liens, recherche interne d'un site), définitions d'outils et serveur MCP |
+| [`@astratra/repomap`](packages/repomap/README.md) | 1.1.1 | Carte pondérée des symboles d'un dépôt, pour explorer du code dans un budget de jetons |
+| [`@astratra/web-search`](packages/web-search/README.md) | 1.2.4 | Recherche web pour les agents : plusieurs moteurs avec repli, fusion des classements sans mélange des contenus (une entrée = une page = un site), passages mot pour mot, lecture des pages protégée contre le SSRF, navigateur intégré isolé (pages en JavaScript, liens, recherche interne d'un site), définitions d'outils et serveur MCP |
 
 ### Métier
 
 | Paquet | Version | Rôle |
 |---|---|---|
-| [`@astratra/payments`](packages/payments/README.md) | 1.2.0 | Tuyau des webhooks de paiement : signature sur corps brut, protection contre les rejeux, réponses adaptées aux prestataires |
-| [`@astratra/shipping`](packages/shipping/README.md) | 1.2.0 | Étiquettes d'expédition sans les pièges : contrat de transporteur, adaptateur Sendcloud (étiquettes, points relais, suivi), webhook de suivi signé et protégé contre les rejeux, mode test sans frais |
-| [`@astratra/ledger`](packages/ledger/README.md) | 1.1.0 | Comptabilité en partie double : écritures équilibrées et immuables, numérotation sans trou, clôture, rapprochement, plans OHADA |
-| [`@astratra/booking`](packages/booking/README.md) | 1.1.0 | Moteur de créneaux sans base imposée : disponibilités, exceptions, fuseaux, capacité, réservation atomique par magasin injecté |
-| [`@astratra/collab`](packages/collab/README.md) | 1.1.0 | Édition collaborative en temps réel : serveur Hocuspocus branché sur ton authentification, instantanés Yjs, versions nommées |
+| [`@astratra/payments`](packages/payments/README.md) | 1.3.0 | Tuyau des webhooks de paiement : signature sur corps brut, protection contre les rejeux, réponses adaptées aux prestataires |
+| [`@astratra/shipping`](packages/shipping/README.md) | 1.2.1 | Étiquettes d'expédition sans les pièges : contrat de transporteur, adaptateur Sendcloud (étiquettes, points relais, suivi), webhook de suivi signé et protégé contre les rejeux, mode test sans frais |
+| [`@astratra/ledger`](packages/ledger/README.md) | 1.1.1 | Comptabilité en partie double : écritures équilibrées et immuables, numérotation sans trou, clôture, rapprochement, plans OHADA |
+| [`@astratra/booking`](packages/booking/README.md) | 1.1.2 | Moteur de créneaux sans base imposée : disponibilités, exceptions, fuseaux, capacité, réservation atomique par magasin injecté |
+| [`@astratra/collab`](packages/collab/README.md) | 1.1.2 | Édition collaborative en temps réel : serveur Hocuspocus branché sur ton authentification, instantanés Yjs, versions nommées |
 | [`@astratra/srs`](packages/srs/README.md) | 1.1.0 | Répétition espacée sur FSRS : cartes, notation, échéances, file du jour, statistiques |
 | [`@astratra/fhir`](packages/fhir/README.md) | 1.1.0 | Aides FHIR R4 sur les types officiels Medplum : validation minimale, références, constructeurs |
 | [`@astratra/loyalty`](packages/loyalty/README.md) | 1.1.0 | Cartes à tampons et cartes à quota mensuel, calculées sans base de données |
-| [`@astratra/wallet`](packages/wallet/README.md) | 1.2.2 | Cartes Apple Wallet et Google Wallet tenues à jour (fidélité, billets, embarquement) : signature, service web, lien d'ajout, retrait |
+| [`@astratra/wallet`](packages/wallet/README.md) | 1.3.0 | Cartes Apple Wallet et Google Wallet tenues à jour (fidélité, billets, embarquement) : signature, service web, lien d'ajout, retrait |
 | [`@astratra/pdf`](packages/pdf/README.md) | 1.1.0 | Primitives de mise en page PDFKit : texte qui tient dans sa case, tableaux paginés, planches de cartes avec QR vectoriel |
-| [`@astratra/mcp`](packages/mcp/README.md) | 1.0.0 | Model Context Protocol sans dépendance : client, serveur, stdio et Streamable HTTP ; en-tête Origin vérifié, limites de taille et de temps ; parle avec le SDK officiel |
+| [`@astratra/mcp`](packages/mcp/README.md) | 1.1.2 | Model Context Protocol sans dépendance : client, serveur, stdio et Streamable HTTP ; en-tête Origin vérifié, limites de taille et de temps ; parle avec le SDK officiel |
 | [`@astratra/qr`](packages/qr/README.md) | 1.0.0 | Codes QR sans dépendance, Node et navigateur : tous les modes, L/M/Q/H, versions 1 à 40, meilleur masque ; SVG, PNG, adresse data: |
 | [`@astratra/s3`](packages/s3/README.md) | 1.0.0 | Client S3 sans dépendance (AWS S3, R2, MinIO, SeaweedFS) : objets, plages, flux, listes, suppression groupée, liens signés en lecture et en dépôt ; signature v4 avec node:crypto |
-| [`@astratra/closure`](packages/closure/README.md) | 1.1.0 | Liste de clôture de période à points bloquants et reconnus, archive sans aucun identifiant |
-| [`@astratra/notify`](packages/notify/README.md) | 1.3.0 | Messages sortants : e-mail, SMS, push ; transport injecté, protégé contre l'injection d'en-têtes, ne lève jamais ; Web Push et APNs sans SDK |
+| [`@astratra/closure`](packages/closure/README.md) | 1.1.1 | Liste de clôture de période à points bloquants et reconnus, archive sans aucun identifiant |
+| [`@astratra/notify`](packages/notify/README.md) | 1.4.0 | Messages sortants : e-mail, SMS, push ; transport injecté, protégé contre l'injection d'en-têtes, ne lève jamais ; Web Push et APNs sans SDK |
 
 ### Web et mobile
 
 | Paquet | Version | Rôle |
 |---|---|---|
-| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 2.2.0 | Démarrage côté serveur : `createSaasApp()` assemble utilisateurs, authentification, réglages, notifications et tableau de bord |
-| [`@astratra/store-mongo`](packages/store-mongo/README.md) | 1.2.0 | Adaptateurs de persistance MongoDB (Mongoose) pour les magasins du SaaS |
-| [`@astratra/store-postgres`](packages/store-postgres/README.md) | 1.2.0 | Adaptateurs de persistance PostgreSQL (`pg`) pour les magasins du SaaS |
-| [`@astratra/saas-kit-ui`](packages/saas-kit-ui/README.md) | 1.5.0 | Tableau de bord React pour `@astratra/saas-kit`, barre de retours 👍/👎 |
-| [`@astratra/react`](packages/react/README.md) | 1.1.0 | Primitives React nues pour sessions, permissions et appels d'API, sans tableau de bord imposé |
-| [`@astratra/client`](packages/client/README.md) | 1.2.0 | Plomberie côté client indépendante du framework : rafraîchissement sur 401, garde de route, règles de mot de passe, file hors ligne |
-| [`@astratra/prerender`](packages/prerender/README.md) | 1.1.0 | Prérendu SEO pour un site Vite et React : un HTML par route, sitemap issu de la même liste |
-| [`@astratra/native`](packages/native/README.md) | 1.1.0 | Plomberie mobile : session dans le trousseau, verrou biométrique, enregistrement des notifications, retour de paiement |
-| [`@astratra/native-ui`](packages/native-ui/README.md) | 1.3.0 | Kit d'interface React Native et Expo, dont la logique pure se teste dans Node, barre de retours 👍/👎 |
+| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 3.2.2 | Démarrage côté serveur : `createSaasApp()` assemble utilisateurs, authentification, réglages, notifications et tableau de bord |
+| [`@astratra/store-mongo`](packages/store-mongo/README.md) | 1.2.1 | Adaptateurs de persistance MongoDB (Mongoose) pour les magasins du SaaS |
+| [`@astratra/store-postgres`](packages/store-postgres/README.md) | 1.2.2 | Adaptateurs de persistance PostgreSQL (`pg`) pour les magasins du SaaS |
+| [`@astratra/saas-kit-ui`](packages/saas-kit-ui/README.md) | 1.5.1 | Tableau de bord React pour `@astratra/saas-kit`, barre de retours 👍/👎 |
+| [`@astratra/react`](packages/react/README.md) | 1.1.1 | Primitives React nues pour sessions, permissions et appels d'API, sans tableau de bord imposé |
+| [`@astratra/client`](packages/client/README.md) | 1.3.0 | Plomberie côté client indépendante du framework : rafraîchissement sur 401, garde de route, règles de mot de passe, file hors ligne |
+| [`@astratra/prerender`](packages/prerender/README.md) | 1.2.0 | Prérendu SEO pour un site Vite et React : un HTML par route, sitemap issu de la même liste |
+| [`@astratra/native`](packages/native/README.md) | 1.2.0 | Plomberie mobile : session dans le trousseau, verrou biométrique, enregistrement des notifications, retour de paiement |
+| [`@astratra/native-ui`](packages/native-ui/README.md) | 1.3.1 | Kit d'interface React Native et Expo, dont la logique pure se teste dans Node, barre de retours 👍/👎 |
 | [`@astratra/app-version`](packages/app-version/README.md) | 1.1.0 | Annonces de nouvelles versions d'applications mobiles : route publique des versions, une annonce par version |
-| [`create-astratra-app`](packages/create-astratra-app/README.md) | 1.12.2 | Générateur de projets : pile complète, API seule ou application Expo, briques optionnelles |
+| [`create-astratra-app`](packages/create-astratra-app/README.md) | 1.15.1 | Générateur de projets : pile complète, API seule ou application Expo, briques optionnelles |
 
 ### Supervision et outillage
 
 | Paquet | Version | Rôle |
 |---|---|---|
-| [`@astratra/tooling`](packages/tooling/README.md) | 1.7.1 | Audit de l'espace de travail (secrets, routes, traductions), lanceur de tests, déploiement avec retour arrière, publication d'applications, évaluation d'IA |
-| [`@astratra/testkit`](packages/testkit/README.md) | 2.0.0 | Essais de sécurité sans dépendance (fuzz, catalogue d'attaques, ReDoS, bombes de ressources, différentiel, vecteurs officiels, temps constant, secrets dans les journaux, matrice d'autorisations, courses, pannes, mutations, verrou npm), bases de test MongoDB ou PostgreSQL jetables, fausses données reproductibles par pays, garde contre les bases de production |
+| [`@astratra/tooling`](packages/tooling/README.md) | 1.7.2 | Audit de l'espace de travail (secrets, routes, traductions), lanceur de tests, déploiement avec retour arrière, publication d'applications, évaluation d'IA |
+| [`@astratra/testkit`](packages/testkit/README.md) | 2.1.2 | Essais de sécurité sans dépendance (fuzz, catalogue d'attaques, ReDoS, bombes de ressources, différentiel, vecteurs officiels, temps constant, secrets dans les journaux, matrice d'autorisations, courses, pannes, mutations, verrou npm), bases de test MongoDB ou PostgreSQL jetables, fausses données reproductibles par pays, garde contre les bases de production |
 
 L'exemple [`examples/dashboard-ui`](examples/dashboard-ui/README.md) montre
 `@astratra/saas-kit-ui` branché sur l'API `saas-kit`. Il n'est pas publié.

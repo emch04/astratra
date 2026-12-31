@@ -3,11 +3,11 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
-## 2026-12-31 — Revue de sécurité : vingt-trois paquets (à publier)
+## 2026-12-31 — Revue de sécurité : vingt-quatre paquets (à publier)
 
 `security` 1.22.0, `native` 1.2.0, `privacy` 1.2.0, `wallet` 1.3.0, `testkit` 2.1.2, `mcp` 1.1.2, `ai` 2.4.1, `agent` 1.6.1, `conscience` 1.5.4,
 `models` 1.3.2, `i18n-server` 1.1.1, `closure` 1.1.1, `voice` 1.2.1, `live` 1.3.1, `react` 1.1.1, `saas-kit` 3.2.2, `saas-kit-ui` 1.5.1,
-`store-postgres` 1.2.2, `booking` 1.1.2, `ledger` 1.1.1, `repomap` 1.1.1, `web-search` 1.2.4 et `create-astratra-app` 1.15.1.
+`store-postgres` 1.2.2, `booking` 1.1.2, `ledger` 1.1.1, `repomap` 1.1.1, `web-search` 1.2.4, `client` 1.3.0 et `create-astratra-app` 1.15.1.
 
 ### Ajouté
 - **security** : `isFamilyRevoked(familyId)`, facultatif, dans le magasin des jetons de renouvellement. À donner avec toute base partagée.
@@ -15,8 +15,14 @@ Chaque package Astratra est versionné indépendamment.
 - **native** : `clear()` sur le cache des médias et celui des images, à appeler à la déconnexion ; `mark()` et `save(tokens, { since })` sur la
   session. `save` rend `false` quand la session a été fermée entre-temps.
 - **wallet** : `timeoutMs` pour les envois à Apple (20 s par défaut).
+- **client** : `currentSubject`, facultatif, sur la file hors ligne et sur `createSessionClient`. À donner dès que deux comptes peuvent se
+  servir du même appareil.
 
 ### Corrigé
+- **client** : avec `currentSubject`, une action faite hors ligne attend la personne qui l'a faite et ne part qu'avec sa session ; une demande
+  refusée après le départ de son auteur n'est plus renvoyée sous la session de la personne suivante.
+- **native** : la même protection, sans rien régler (plancher `@astratra/client` relevé à `^1.3.0`). **saas-kit-ui** : un refus arrivé en
+  retard pour l'ancienne session ne déconnecte plus la nouvelle.
 - **security** : un jeton de renouvellement volé et renouvelé sans arrêt ne survit plus à « tout déconnecter » ni à un nouveau mot de passe. Deux
   inscriptions simultanées ne cassent plus la chaîne du journal scellé.
 - **saas-kit** : une connexion ou un renouvellement commencés avant une révocation et finis après ne donnent plus de session. Plancher

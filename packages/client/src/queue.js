@@ -20,6 +20,11 @@
  *   action is wrong, and holding the whole queue hostage behind it strands
  *   every action after it forever. Rejected actions are set aside — visibly.
  *
+ *   AN ACTION BELONGS TO WHO MADE IT. Two people share a tablet: what the
+ *   first one did offline must never leave under the second one's session.
+ *   Give `currentSubject` and each action carries its author, waits for them,
+ *   and travels with their session only.
+ *
  * Storage is injected: IndexedDB on the web, SQLite or AsyncStorage on
  * mobile, memory in tests. Same logic.
  */
@@ -57,6 +62,8 @@ function createMemoryQueueStore() {
  * @param {Function} [options.onRejected]  (action, error) => void — the user
  *   must LEARN that something they did offline was refused. Silence here means
  *   work they believe is saved, is not.
+ * @param {Function} [options.currentSubject] () => the signed-in person's id, null when nobody is.
+ *   Give it as soon as two accounts can use the same device.
  * @param {object} [options.logger]
  */
 function createOfflineQueue(options = {}) {
@@ -77,6 +84,21 @@ function createOfflineQueue(options = {}) {
   const onRejected = options.onRejected || null;
   const logger = options.logger || NOOP_LOGGER;
 
+  const currentSubject = options.currentSubject;
+  if (currentSubject !== undefined && typeof currentSubject !== 'function') {
+    throw new Error('createOfflineQueue: options.currentSubject must be a function.');
+  }
+  /* The id as a store gives it back: some keep numbers, some only text. */
+  const subjectNow = () => {
+    const subject = currentSubject ? currentSubject() : null;
+    return subject === null || subject === undefined ? null : String(subject);
+  };
+  const isOwned = (action) => Object.prototype.hasOwnProperty.call(action, 'subject') && action.subject !== undefined;
+  const listFor = async (subject) => {
+    const actions = await store.list();
+    return currentSubject ? actions.filter((action) => isOwned(action) && action.subject === subject) : actions;
+  };
+
   /* One replay at a time. Two concurrent replays — a sync event and a
      manual retry — would apply the same actions twice. */
   let replaying = null;
@@ -88,14 +110,20 @@ function createOfflineQueue(options = {}) {
          now, while the caller can still see the mistake. */
       throw new Error(`"${type}" has no handler — it could never be replayed.`);
     }
-    return store.append({ type, payload, queuedAt: new Date().toISOString() });
+    return store.append({ type, payload, queuedAt: new Date().toISOString(), ...(currentSubject ? { subject: subjectNow() } : {}) });
   }
 
-  async function runReplay() {
+  async function runReplay(subject) {
     const report = { applied: 0, rejected: 0, halted: false, remaining: 0, error: null };
-    const actions = await store.list();
+    const actions = await listFor(subject);
 
     for (const action of actions) {
+      if (currentSubject && subjectNow() !== subject) {
+        /* The account changed meanwhile: the rest waits for its author. */
+        report.halted = true;
+        report.error = 'the signed-in person changed';
+        break;
+      }
       const handler = handlers[action.type];
       if (!handler) {
         /* Queued under an old version of the app. Set aside as rejected:
@@ -128,21 +156,27 @@ function createOfflineQueue(options = {}) {
       }
     }
 
-    report.remaining = (await store.list()).length;
+    report.remaining = (await listFor(subject)).length;
+    /* Recorded before the queue knew its people: nobody can say whose they are, so they are kept and never sent. */
+    if (currentSubject) report.unowned = (await store.list()).filter((action) => !isOwned(action)).length;
     return report;
   }
 
-  /** Replay the queue. Concurrent calls share one run. */
+  /** Replay the queue. Concurrent calls share one run — a run of the same person: the next one waits, then gets theirs. */
   function replay() {
-    if (!replaying) {
-      replaying = runReplay().finally(() => { replaying = null; });
+    const subject = subjectNow();
+    if (!replaying || replaying.subject !== subject) {
+      const before = replaying ? replaying.promise.catch(() => {}) : Promise.resolve();
+      const mine = { subject, promise: null };
+      mine.promise = before.then(() => runReplay(subject)).finally(() => { if (replaying === mine) replaying = null; });
+      replaying = mine;
     }
-    return replaying;
+    return replaying.promise;
   }
 
   /** What waits — for a badge in the interface. */
   async function pending() {
-    return store.list();
+    return listFor(subjectNow());
   }
 
   return { enqueue, replay, pending };

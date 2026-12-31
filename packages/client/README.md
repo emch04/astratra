@@ -128,6 +128,10 @@ const session = createSessionClient({
   // Une seule fois par expiration définitive : vider le stockage, router
   // vers l'écran de connexion.
   onSessionExpired: () => router.replace('/login'),
+
+  // Qui est connecté maintenant (rien : personne). Une demande dont l'auteur
+  // est parti n'est jamais renvoyée sous la session de la personne suivante.
+  currentSubject: () => storage.userId,
 });
 
 const eleves = await session.call('/students');
@@ -227,6 +231,14 @@ toujours tout ce qui suit. Les actions refusées sont mises de côté —
 **visiblement** : l'utilisateur doit apprendre qu'un travail qu'il croit
 sauvegardé ne l'est pas.
 
+**Une action appartient à qui l'a faite.** Deux personnes partagent une
+tablette : ce que la première a fait hors ligne ne doit jamais partir sous la
+session de la seconde. Avec `currentSubject`, chaque action porte son auteur
+(`subject`, que ton stockage doit garder), l'attend, et ne part qu'avec sa
+session. À donner dès que deux comptes peuvent se servir du même appareil. Une
+action enregistrée avant ce réglage n'a pas d'auteur : elle est gardée, comptée
+dans `unowned`, et n'est pas envoyée.
+
 ## Mise en place de la file
 
 ```js
@@ -239,6 +251,7 @@ const queue = createOfflineQueue({
     sign_assignment: (payload) => api.post('/assignments/sign', payload),
   },
   onRejected: (action, error) => toast.warn(`Refusé : ${error.message}`),
+  currentSubject: () => session.userId, // rien quand personne n'est connecté
 });
 
 // Hors ligne : on enregistre au lieu d'échouer.

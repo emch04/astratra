@@ -23,6 +23,11 @@
  *   successful refresh. If it fails again, that is a real answer, not a token
  *   problem.
  *
+ *   THE REPLAY UNDER SOMEONE ELSE. The person signs out while their request is
+ *   on its way, someone else signs in, the 401 arrives: replayed now, the first
+ *   one's payment goes out under the second one's session. With
+ *   `currentSubject`, a request whose author has left is dropped.
+ *
  * Transport and storage are injected: axios or fetch, cookie or SecureStore,
  * web or mobile — same logic.
  */
@@ -50,6 +55,9 @@ class SessionExpiredError extends Error {
  * @param {Function} [options.isRefusal] (refreshError) => boolean. Only a refusal
  *   ends the session. Default: the server answered 400, 401 or 403. A network cut,
  *   a 5xx or a 429 keeps the session: the next call will try again.
+ * @param {Function} [options.currentSubject] () => who is signed in now (an id, a session
+ *   number), null while nobody is known. A request whose author has left meanwhile is neither
+ *   renewed nor replayed, and ends nobody else's session: it rejects with SessionExpiredError.
  */
 function createSessionClient(options = {}) {
   const request = options.request;
@@ -67,31 +75,47 @@ function createSessionClient(options = {}) {
   const isRefusal = options.isRefusal
     || ((error) => Boolean(error) && [400, 401, 403].includes(error.status));
 
+  const currentSubject = options.currentSubject;
+  if (currentSubject !== undefined && typeof currentSubject !== 'function') {
+    throw new Error('createSessionClient: options.currentSubject must be a function.');
+  }
+  const subjectNow = () => (currentSubject ? currentSubject() : null);
+
   /* The single flight. Everybody who hits a 401 while a refresh is running
      awaits the SAME promise — one refresh-token spend, not five. */
   let inFlight = null;
 
   function refreshOnce() {
-    if (!inFlight) {
-      inFlight = Promise.resolve()
-        .then(refresh)
-        .finally(() => { inFlight = null; });
+    const subject = subjectNow();
+    if (!inFlight || inFlight.subject !== subject) {
+      /* A renewal begun for the previous person says nothing about this one: theirs comes after. */
+      const before = inFlight ? inFlight.promise.catch(() => {}) : Promise.resolve();
+      const mine = { subject, promise: null };
+      mine.promise = before
+        .then(() => refresh())
+        .finally(() => { if (inFlight === mine) inFlight = null; });
+      inFlight = mine;
     }
-    return inFlight;
+    return inFlight.promise;
   }
 
   /**
    * Make a request; on an auth failure, refresh and replay it once.
    */
   async function call(path, init) {
+    const author = subjectNow();
+    const authorLeft = () => author !== null && author !== undefined && subjectNow() !== author;
     try {
       return await request(path, init);
     } catch (error) {
       if (!isAuthError(error) || excluded.has(path)) throw error;
+      if (authorLeft()) throw new SessionExpiredError(error);
 
       try {
         await refreshOnce();
       } catch (refreshError) {
+        /* Someone else's session by now: this refusal does not end theirs. */
+        if (authorLeft()) throw new SessionExpiredError(refreshError);
         /* A failed renewal is not always the end: offline, a server restarting or
            a busy limiter must not throw a person out of the app. Only a refusal does. */
         if (!isRefusal(refreshError)) throw refreshError;
@@ -102,6 +126,8 @@ function createSessionClient(options = {}) {
         }
         throw new SessionExpiredError(refreshError);
       }
+
+      if (authorLeft()) throw new SessionExpiredError(error);
 
       /* Once. A second 401 after a fresh session is a real answer —
          a permission, not a token. */

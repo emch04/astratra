@@ -12,4 +12,6 @@ export class ApiError extends Error {
   data?: unknown;
   error?: unknown;
 }
+/** Which token is the open session's: a late 401 for the previous person must not sign the next one out. */
+export function createTokenGuard(): { open(token: string | null | undefined): void; close(): void; isCurrent(token: string | null | undefined): boolean };
 export function apiFetch<T = unknown>(path: string, options?: ApiFetchOptions): Promise<T>;

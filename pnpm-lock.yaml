@@ -572,7 +572,7 @@ importers:
   packages/native:
     dependencies:
       '@astratra/client':
-        specifier: workspace:^1.0.0
+        specifier: workspace:^1.3.0
         version: link:../client
     devDependencies:
       jest:

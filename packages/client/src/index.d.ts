@@ -31,6 +31,11 @@ export function createSessionClient<Response = unknown, Init = unknown>(options:
    * Anything else (offline, 5xx, 429) is rethrown and the session is kept.
    */
   isRefusal?: (refreshError: unknown) => boolean;
+  /**
+   * Who is signed in now, null while nobody is known. A request whose author has left meanwhile is neither
+   * renewed nor replayed under the next person's session: it rejects with SessionExpiredError.
+   */
+  currentSubject?: () => string | number | null | undefined;
 }): SessionClient<Response, Init>;
 
 export interface RouteGuard {
@@ -82,6 +87,8 @@ export interface QueuedAction {
   type: string;
   payload: unknown;
   queuedAt: string;
+  /** Who made it, when the queue has `currentSubject`; null when nobody was signed in. Your store must keep it. */
+  subject?: string | null;
   [key: string]: unknown;
 }
 
@@ -101,6 +108,8 @@ export interface ReplayReport {
   halted: boolean;
   remaining: number;
   error: string | null;
+  /** With `currentSubject`: actions recorded without an author. Kept, never sent. */
+  unowned?: number;
 }
 
 export interface OfflineQueue {
@@ -120,6 +129,11 @@ export function createOfflineQueue(options: {
   isRejection?: (error: unknown) => boolean;
   /** The user must LEARN that offline work was refused — silence means work they believe is saved, is not. */
   onRejected?: (action: QueuedAction, error: unknown) => void;
+  /**
+   * The signed-in person's id, null when nobody is. Each action then waits for its author and leaves with
+   * their session only. Give it as soon as two accounts can use the same device.
+   */
+  currentSubject?: () => string | number | null | undefined;
   logger?: { warn?(m: string): void; error?(m: string): void };
 }): OfflineQueue;
 
