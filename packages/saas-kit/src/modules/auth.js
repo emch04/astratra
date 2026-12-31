@@ -113,6 +113,11 @@ function createAuthRoutes(options) {
   const startedNow = () => Math.floor(Date.now() / 1000);
   const revokedSince = async (userId, startedAt) => Boolean(options.revocationStore && typeof options.revocationStore.isRevokedForUser === 'function'
     && await options.revocationStore.isRevokedForUser(userId, startedAt));
+  /* A token carries whole seconds, so one minted in the second of a revocation is born dead: the next second is waited for. */
+  const secondAfter = async (startedAt) => {
+    while (startedNow() <= startedAt) await new Promise((done) => { setTimeout(done, 1000 - (Date.now() % 1000) + 1); });
+    return startedNow();
+  };
 
   /**
    * One place that mints an access token, because two would drift: the refresh
@@ -182,8 +187,14 @@ function createAuthRoutes(options) {
   }
 
   router.post('/login', loginLimiter, validateMiddleware(loginValidation), asyncHandler(async (req, res) => {
-    const begunAt = startedNow();
-    const user = await usersStore.findByEmail(req.body.email);
+    let begunAt = startedNow();
+    let user = await usersStore.findByEmail(req.body.email);
+    /* Revoked in this very second, but BEFORE this sign-in: someone who has just chosen a new password. The sign-in starts
+       over in the next second, and reads the account THEN: whatever is revoked from that moment on still closes the door. */
+    if (user && await revokedSince(user.id, begunAt)) {
+      begunAt = await secondAfter(begunAt);
+      user = await usersStore.findByEmail(req.body.email);
+    }
     const decoy = user ? null : await decoyAccount(req.body.email);
     const startedAt = performance.now();
     let valid = false;

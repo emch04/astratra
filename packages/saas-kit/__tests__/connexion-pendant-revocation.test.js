@@ -17,8 +17,12 @@ async function monter() {
   const passer = async (nom) => { if (etat.ou === nom) { etat.ou = null; etat.arrive(); await etat.porte; } };
   const app = createSaasApp({
     jwtSecret: 'secret-des-essais-de-session',
-    usersStore: { ...usersStore, async findById(id) { const u = await usersStore.findById(id); await passer('refresh'); return u; } },
-    verifyPassword: async (user, password) => { const bon = await verifyTestPassword(user, password); await passer('login'); return bon; },
+    usersStore: { ...usersStore, async findByEmail(email) { const u = await usersStore.findByEmail(email); await passer('lecture'); return u; }, async findById(id) { const u = await usersStore.findById(id); await passer('refresh'); return u; } },
+    verifyPassword: async (user, password) => {
+      const bon = user.password ? user.password === `neuf:${password}` : await verifyTestPassword(user, password);
+      await passer('login');
+      return bon;
+    },
     hashPassword: async (p) => `neuf:${p}`,
     passwordReset: { send: async ({ token }) => { etat.lien = token; } },
     refreshTokens: { enabled: true },
@@ -38,7 +42,8 @@ async function monter() {
   };
   await poster('/auth/forgot-password', { email: 'alice@example.test' });
   await attendre(20);
-  return { serveur, poster, retenir, reinitialiser };
+  const toutDeconnecter = async (token) => { assert.equal((await requete(serveur.base, 'POST', '/auth/logout-all', { body: {}, token })).status, 200); };
+  return { toutDeconnecter, serveur, poster, retenir, reinitialiser };
 }
 
 test('une connexion avec l’ancien mot de passe, finie après la réinitialisation, est refusée', async () => {
@@ -70,5 +75,57 @@ test('un /auth/refresh fini après la réinitialisation ne rend pas de jeton d�
     const reponse = await vol;
     assert.equal(reponse.status, 401);
     assert.doesNotMatch(JSON.stringify(reponse.body), /"token"/);
+  } finally { await serveur.fermer(); }
+});
+
+/** Attend le début d'une seconde : la suite tient alors dans la même, où un jeton neuf passerait pour révoqué. */
+const debutDeSeconde = () => attendre(1000 - (Date.now() % 1000) + 5);
+
+test('juste après la réinitialisation, dans la même seconde, le nouveau mot de passe ouvre une session vivante', async () => {
+  const { serveur, poster, reinitialiser } = await monter();
+  try {
+    await debutDeSeconde();
+    await reinitialiser();
+    const entree = await poster('/auth/login', { email: 'alice@example.test', password: 'Nouveau-Mot-2026!' });
+    assert.equal(entree.status, 200, JSON.stringify(entree.body));
+    const moi = await requete(serveur.base, 'GET', '/auth/me', { headers: { authorization: `Bearer ${entree.body.data.token}` } });
+    assert.equal(moi.status, 200, JSON.stringify(moi.body));
+  } finally { await serveur.fermer(); }
+});
+
+test('juste après la réinitialisation, dans la même seconde, l’ancien mot de passe reste refusé', async () => {
+  const { serveur, poster, reinitialiser } = await monter();
+  try {
+    await debutDeSeconde();
+    await reinitialiser();
+    assert.equal((await poster('/auth/login', { email: 'alice@example.test', password: TEST_PASSWORD })).status, 401);
+  } finally { await serveur.fermer(); }
+});
+
+test('une connexion commencée avec l’ancien mot de passe est refusée même si tout tient dans la même seconde', async () => {
+  const { serveur, poster, retenir, reinitialiser } = await monter();
+  try {
+    await debutDeSeconde();
+    const { enAttente, lacher } = retenir('login');
+    const vol = poster('/auth/login', { email: 'alice@example.test', password: TEST_PASSWORD });
+    await enAttente;
+    await reinitialiser();
+    lacher();
+    assert.equal((await vol).status, 401);
+  } finally { await serveur.fermer(); }
+});
+
+test('deux révocations dans la même seconde : l’ancien mot de passe, vérifié entre les deux, est refusé', async () => {
+  const { serveur, poster, retenir, reinitialiser, toutDeconnecter } = await monter();
+  try {
+    const entree = await poster('/auth/login', { email: 'alice@example.test', password: TEST_PASSWORD });
+    await debutDeSeconde();
+    await toutDeconnecter(entree.body.data.token);
+    const { enAttente, lacher } = retenir('login');
+    const vol = poster('/auth/login', { email: 'alice@example.test', password: TEST_PASSWORD });
+    await enAttente;
+    await reinitialiser();
+    lacher();
+    assert.equal((await vol).status, 401);
   } finally { await serveur.fermer(); }
 });

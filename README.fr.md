@@ -173,7 +173,7 @@ est dans [CHANGELOG.md](CHANGELOG.md).
 
 | Paquet | Version | Rôle |
 |---|---|---|
-| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 3.2.2 | Démarrage côté serveur : `createSaasApp()` assemble utilisateurs, authentification, réglages, notifications et tableau de bord |
+| [`@astratra/saas-kit`](packages/saas-kit/README.md) | 3.2.3 | Démarrage côté serveur : `createSaasApp()` assemble utilisateurs, authentification, réglages, notifications et tableau de bord |
 | [`@astratra/store-mongo`](packages/store-mongo/README.md) | 1.2.1 | Adaptateurs de persistance MongoDB (Mongoose) pour les magasins du SaaS |
 | [`@astratra/store-postgres`](packages/store-postgres/README.md) | 1.2.2 | Adaptateurs de persistance PostgreSQL (`pg`) pour les magasins du SaaS |
 | [`@astratra/saas-kit-ui`](packages/saas-kit-ui/README.md) | 1.5.1 | Tableau de bord React pour `@astratra/saas-kit`, barre de retours 👍/👎 |

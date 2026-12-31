@@ -3,7 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Chaque package Astratra est versionné indépendamment.
 
-## 2026-12-31 — Revue de sécurité : vingt-quatre paquets (à publier)
+## 2026-12-31 — `saas-kit` 3.2.3 (à publier)
+
+### Corrigé
+- **saas-kit** : juste après un nouveau mot de passe, la connexion était refusée jusqu'à la seconde suivante (« Invalid credentials »).
+  Elle attend maintenant cette seconde, relit le compte, puis ouvre une session valable. Une connexion commencée avant la révocation reste
+  refusée.
+
+## 2026-12-31 — Revue de sécurité : vingt-quatre paquets
 
 `security` 1.22.0, `native` 1.2.0, `privacy` 1.2.0, `wallet` 1.3.0, `testkit` 2.1.2, `mcp` 1.1.2, `ai` 2.4.1, `agent` 1.6.1, `conscience` 1.5.4,
 `models` 1.3.2, `i18n-server` 1.1.1, `closure` 1.1.1, `voice` 1.2.1, `live` 1.3.1, `react` 1.1.1, `saas-kit` 3.2.2, `saas-kit-ui` 1.5.1,
